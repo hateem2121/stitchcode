@@ -17,7 +17,7 @@ import {
 } from "lucide-react";
 import type { QRType, FormState } from "../lib/payloads";
 import { QR_TYPE_META } from "../lib/payloads";
-import { IndustrialCard, Tele, Tip, useToast } from "./ui";
+import { IndustrialCard, Seg, Tele, Tip, useToast } from "./ui";
 
 const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
   url: LinkIcon,
@@ -232,11 +232,19 @@ export function ContentForms({
                   onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, ssid: v } }))}
                   placeholder="Studio-Guest"
                 />
-                <div className="grid grid-cols-2 gap-3">
-                  <SegEnc
-                    value={forms.wifi.encryption}
-                    onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, encryption: v } }))}
-                  />
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Security</span>
+                    <Seg<"WPA" | "WEP" | "nopass">
+                      value={forms.wifi.encryption}
+                      onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, encryption: v } }))}
+                      options={[
+                        { value: "WPA", label: "WPA/WPA2" },
+                        { value: "WEP", label: "WEP" },
+                        { value: "nopass", label: "Open" },
+                      ]}
+                    />
+                  </div>
                   <TextInput
                     label="Password"
                     value={forms.wifi.password}
@@ -434,40 +442,6 @@ function TextArea({
         rows={rows}
         className="w-full resize-none rounded-[12px] border-[1.5px] border-ink bg-surface px-4 py-2.5 text-[13px] font-semibold leading-relaxed text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
       />
-    </div>
-  );
-}
-
-function SegEnc({
-  value,
-  onChange,
-}: {
-  value: "WPA" | "WEP" | "nopass";
-  onChange: (v: "WPA" | "WEP" | "nopass") => void;
-}) {
-  const opts: Array<{ value: "WPA" | "WEP" | "nopass"; label: string }> = [
-    { value: "WPA", label: "WPA/WPA2" },
-    { value: "WEP", label: "WEP" },
-    { value: "nopass", label: "Open" },
-  ];
-  return (
-    <div>
-      <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Security</span>
-      <div className="inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1">
-        {opts.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            aria-pressed={value === o.value}
-            onClick={() => onChange(o.value)}
-            className={`flex-1 rounded-full px-1 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.03em] transition-colors ${
-              value === o.value ? "bg-ink text-bg" : "text-ink-dim hover:text-ink"
-            }`}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
     </div>
   );
 }
