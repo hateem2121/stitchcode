@@ -121,6 +121,7 @@ export function ContentForms({
   patch: (fn: (f: FormState) => FormState) => void;
 }) {
   const toast = useToast();
+  const securityLabelId = useId();
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     patch((f) => ({ ...f, [key]: value }));
 
@@ -234,8 +235,14 @@ export function ContentForms({
                 />
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Security</span>
+                    <span
+                      id={securityLabelId}
+                      className="mb-1.5 block text-[12px] font-bold text-ink-dim"
+                    >
+                      Security
+                    </span>
                     <Seg<"WPA" | "WEP" | "nopass">
+                      aria-labelledby={securityLabelId}
                       value={forms.wifi.encryption}
                       onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, encryption: v } }))}
                       options={[
