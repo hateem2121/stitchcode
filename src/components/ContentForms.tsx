@@ -9,7 +9,7 @@ import {
   MessageSquare,
   Phone,
   ShieldCheck,
-  Wand2,
+  WandSparkles,
   Dice5,
   Map,
   BookOpen,
@@ -33,7 +33,7 @@ const ORDER: QRType[] = ["url", "text", "wifi", "vcard", "email", "sms", "phone"
 
 /* one-tap starters — friendly payloads a beginner can load instantly */
 const IDEAS: Array<{
-  icon: typeof Wand2;
+  icon: typeof WandSparkles;
   label: string;
   type: QRType;
   apply: (f: FormState) => FormState;
@@ -45,7 +45,7 @@ const IDEAS: Array<{
     apply: (f) => ({ ...f, url: "wikipedia.org/wiki/QR_code" }),
   },
   {
-    icon: Wand2,
+    icon: WandSparkles,
     label: "Joke",
     type: "text",
     apply: (f) => ({
@@ -180,7 +180,7 @@ export function ContentForms({
           {/* quick ideas — one tap to fill the form */}
           <div className="mb-5 flex flex-wrap items-center gap-1.5">
             <span className="mr-1 flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-ink-muted">
-              <Wand2 size={11} /> quick ideas
+              <WandSparkles size={11} /> quick ideas
             </span>
             {IDEAS.map((idea) => {
               const Ico = idea.icon;
