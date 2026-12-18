@@ -79,21 +79,17 @@ jobs:
 
   osv:
     name: Dependency vulnerability scan
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - name: Check out the code
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - name: Scan lockfile for known vulnerabilities
-        # Non-blocking until the dependency cleanup lands (jsqr/qrcode swaps);
-        # findings are visible in the job log and will gate CI after Phase 2.
-        continue-on-error: true
-        uses: google/osv-scanner-action/osv-scanner-action@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
-        with:
-          scan-args: |-
-            -r
-            ./
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
+    with:
+      scan-args: |-
+        -r
+        ./
+      fail-on-vuln: true
+      upload-sarif: ${{ github.event_name != 'pull_request' }}
 
   docker-build:
     name: Docker build & nginx config check
