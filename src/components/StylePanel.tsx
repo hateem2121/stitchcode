@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { ArrowDownUp, Upload, Trash2, AlertTriangle, Palette, Sparkles } from "lucide-react";
 import type { ECLevel, DotStyle, CornerStyle, FrameStyle, LogoEdge } from "../lib/qr";
 import { contrastRatio, EC_INFO, FRAME_CAPTION_MAX, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
@@ -48,6 +48,11 @@ export function StylePanel({
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const dotShapeId = useId();
+  const cornerStyleId = useId();
+  const frameStyleId = useId();
+  const mixStyleId = useId();
+  const logoEdgeId = useId();
   const patch = (p: Partial<StyleState>) => setStyle((s) => ({ ...s, ...p }));
 
   const applyLogo = (logo: string, doneMsg: string) => {
@@ -96,8 +101,9 @@ export function StylePanel({
           <ColorField label="Paper colour" value={style.bg} onChange={(v) => patch({ bg: v })} />
         </div>
         <button
+          type="button"
           onClick={() => patch({ fg: style.bg, bg: style.fg })}
-          className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
+          className="mt-2.5 inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
         >
           <ArrowDownUp size={12} /> Swap colours
         </button>
@@ -111,9 +117,11 @@ export function StylePanel({
               return (
                 <button
                   key={p.name}
+                  type="button"
+                  aria-pressed={active}
                   title={p.name}
                   onClick={() => patch({ fg: p.fg, bg: p.bg })}
-                  className={`flex items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
+                  className={`flex min-h-[28px] items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
                     active
                       ? "border-ink bg-ink text-bg shadow-brutal-accent"
                       : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
@@ -133,8 +141,11 @@ export function StylePanel({
         {/* module geometry */}
         <div className="mt-5 space-y-3.5">
           <div>
-            <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Dot shape</span>
+            <span id={dotShapeId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+              Dot shape
+            </span>
             <Seg<DotStyle>
+              aria-labelledby={dotShapeId}
               value={style.dotStyle}
               onChange={(v) => patch({ dotStyle: v })}
               options={[
@@ -145,11 +156,15 @@ export function StylePanel({
             />
           </div>
           <div>
-            <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-              Corner squares
-              <Tip text="The three big squares cameras lock onto first. Square reads fastest — rounding is purely a style choice." />
-            </span>
+            <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+              <span id={cornerStyleId}>Corner squares</span>
+              <Tip
+                label="Corner squares"
+                text="The three big squares cameras lock onto first. Square reads fastest — rounding is purely a style choice."
+              />
+            </div>
             <Seg<CornerStyle>
+              aria-labelledby={cornerStyleId}
               value={style.cornerStyle}
               onChange={(v) => patch({ cornerStyle: v })}
               options={[
@@ -197,11 +212,15 @@ export function StylePanel({
 
         {/* vector CTA frame */}
         <div className="mt-5 rounded-[12px] border-[1.5px] border-line bg-surface2/40 p-3.5">
-          <span className="mb-2 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-            Frame &amp; label
-            <Tip text="Add a print-ready border and call-to-action label around your code. The frame always sits strictly outside the blank border so scanning stays reliable." />
-          </span>
+          <div className="mb-2 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+            <span id={frameStyleId}>Frame &amp; label</span>
+            <Tip
+              label="Frame & label"
+              text="Add a print-ready border and call-to-action label around your code. The frame always sits strictly outside the blank border so scanning stays reliable."
+            />
+          </div>
           <Seg<FrameStyle>
+            aria-labelledby={frameStyleId}
             value={style.frameStyle}
             onChange={(v) => patch({ frameStyle: v })}
             options={FRAME_OPTIONS}
@@ -235,7 +254,7 @@ export function StylePanel({
                         type="button"
                         aria-pressed={active}
                         onClick={() => patch({ frameText: chip })}
-                        className={`rounded-full border-[1.5px] px-2.5 py-0.5 text-[10.5px] font-extrabold transition-all ${
+                        className={`min-h-[28px] rounded-full border-[1.5px] px-2.5 py-1 text-[10.5px] font-extrabold transition-all ${
                           active
                             ? "border-ink bg-ink text-bg shadow-brutal-accent"
                             : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
@@ -289,7 +308,10 @@ export function StylePanel({
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
               Your picture in the code
-              <Tip text="Your picture actually becomes part of the code — it's not just stuck on top! Make it bigger or fade it, and the live proof tells you right away if it still scans." />
+              <Tip
+                label="Your picture in the code"
+                text="Your picture actually becomes part of the code — it's not just stuck on top! Make it bigger or fade it, and the live proof tells you right away if it still scans."
+              />
             </span>
             {style.logo ? (
               <Pill variant="ghost" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={() => patch({ logo: null })}>
@@ -326,11 +348,15 @@ export function StylePanel({
               />
               <div className="flex-1 space-y-3">
                 <div>
-                  <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-                    Mix style
-                    <Tip text="'Behind the code' keeps every part of the code on top of your picture, so it always scans — safe at any size, even 100%. 'Into the code' lets your picture replace some of the dots — bolder look, but keep it smaller. Either way, the code's special squares (the corners, rings and timing lines) are never touched." />
-                  </span>
+                  <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+                    <span id={mixStyleId}>Mix style</span>
+                    <Tip
+                      label="Mix style"
+                      text="'Behind the code' keeps every part of the code on top of your picture, so it always scans — safe at any size, even 100%. 'Into the code' lets your picture replace some of the dots — bolder look, but keep it smaller. Either way, the code's special squares (the corners, rings and timing lines) are never touched."
+                    />
+                  </div>
                   <Seg<"stitch" | "inlay">
+                    aria-labelledby={mixStyleId}
                     value={style.logoMode}
                     onChange={(v) => {
                       /* Inlay erases data modules — always raise safety to H */
@@ -367,7 +393,7 @@ export function StylePanel({
                       type="button"
                       onClick={() => patch({ logoScale: p / 100 })}
                       aria-pressed={Math.round(style.logoScale * 100) === p}
-                      className={`rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-[9.5px] font-bold transition-all ${
+                      className={`min-h-[24px] rounded-full border-[1.5px] px-2.5 py-1 font-mono text-[9.5px] font-bold transition-all ${
                         Math.round(style.logoScale * 100) === p
                           ? "border-ink bg-ink text-surface shadow-brutal-accent"
                           : "border-line text-ink-muted hover:border-ink hover:text-ink"
@@ -418,11 +444,15 @@ export function StylePanel({
                   format={(v) => `${v}%`}
                 />
                 <div>
-                  <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-                    Picture style
-                    <Tip text="Photo gives smooth, soft shading. Dotty gives a fun pattern of dots. Sharp gives hard, crisp edges." />
-                  </span>
+                  <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+                    <span id={logoEdgeId}>Picture style</span>
+                    <Tip
+                      label="Picture style"
+                      text="Photo gives smooth, soft shading. Dotty gives a fun pattern of dots. Sharp gives hard, crisp edges."
+                    />
+                  </div>
                   <Seg<LogoEdge>
+                    aria-labelledby={logoEdgeId}
                     value={style.logoEdge}
                     onChange={(v) => patch({ logoEdge: v })}
                     options={[

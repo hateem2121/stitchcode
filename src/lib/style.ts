@@ -1,5 +1,16 @@
-import type { ECLevel, DotStyle, CornerStyle, FrameStyle, QRRenderOptions, LogoEdge } from "./qr";
-import { FRAME_CAPTION_MAX } from "./qr";
+import {
+  createMatrix,
+  FRAME_CAPTION_MAX,
+  logoRegionModules,
+  logoToGrid,
+  renderSVG,
+  type ECLevel,
+  type DotStyle,
+  type CornerStyle,
+  type FrameStyle,
+  type QRRenderOptions,
+  type LogoEdge,
+} from "./qr";
 
 const VALID_FRAME_STYLES: ReadonlySet<FrameStyle> = new Set([
   "none",
@@ -101,6 +112,11 @@ export function normalizeStyle(partial?: Partial<StyleState> | null): StyleState
   return merged;
 }
 
+/** Sub-pixels per module for a logo mode ("stitch": 3× halftone, "inlay": 1×). */
+export function logoResolution(mode: StyleState["logoMode"]): number {
+  return mode === "stitch" ? 3 : 1;
+}
+
 /** Map the user-facing style state onto the renderer's options. */
 export function toRenderOptions(
   s: StyleState,
@@ -117,7 +133,7 @@ export function toRenderOptions(
     cornerStyle: s.cornerStyle,
     logoGrid,
     logoN,
-    logoRes: s.logoMode === "stitch" ? 3 : 1,
+    logoRes: logoResolution(s.logoMode),
     logoMode: s.logoMode,
     logoScale: s.logoScale,
     frameStyle: s.frameStyle,
@@ -125,4 +141,37 @@ export function toRenderOptions(
     frameColor: s.frameColor,
     frameTextColor: s.frameTextColor,
   };
+}
+
+/**
+ * Create a QR matrix, rasterise any configured logo, and render the styled SVG.
+ * Always composites the logo over `style.bg` (e.g. `"#ffffff"`) even when
+ * `bgOverride` is `"transparent"`.
+ */
+export async function renderStyledSVG(
+  payload: string,
+  style: StyleState,
+  px: number,
+  bgOverride?: string,
+): Promise<string> {
+  const m = createMatrix(payload, style.ec);
+  let logoGrid: Uint8Array | null = null;
+  let logoN = 0;
+  if (style.logo) {
+    logoN = logoRegionModules(m.size, style.logoScale);
+    logoGrid = await logoToGrid(
+      style.logo,
+      logoN,
+      style.logoThreshold,
+      style.bg,
+      style.logoEdge,
+      {
+        res: logoResolution(style.logoMode),
+        brightness: style.logoBrightness,
+        contrast: style.logoContrast,
+        fade: style.logoFade,
+      },
+    );
+  }
+  return renderSVG(m, toRenderOptions(style, logoGrid, logoN, bgOverride), px);
 }
