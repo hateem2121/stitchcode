@@ -15,9 +15,11 @@
 const { app, BrowserWindow, Menu, net, protocol, session, shell } = require('electron');
 const path = require('path');
 const { pathToFileURL } = require('node:url');
+const { createIsAppUrl } = require('./appUrl.cjs');
 
 /* electron:dev sets this (cross-env) — the packaged app loads the build */
 const DEV_URL = process.env.ELECTRON_RENDERER_URL;
+const isAppUrl = createIsAppUrl(DEV_URL);
 
 const CSP =
   "default-src 'self'; " +
@@ -30,14 +32,6 @@ const CSP =
   "object-src 'none'; " +
   "base-uri 'self'; " +
   "form-action 'self';";
-
-/**
- * @param {string} url
- */
-function isAppUrl(url) {
-  if (DEV_URL) return url.startsWith(DEV_URL);
-  return url.startsWith('app://');
-}
 
 function minimalMenu() {
   /* macOS needs a basic app menu for copy/paste/quit to behave; no View
@@ -77,7 +71,6 @@ function createWindow() {
     width: 1200,
     height: 800,
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
       webSecurity: true,
@@ -133,7 +126,21 @@ app.whenReady().then(() => {
   );
 
   protocol.handle('app', (request) => {
-    const url = new URL(request.url);
+    /** @type {URL} */
+    let url;
+    try {
+      url = new URL(request.url);
+    } catch {
+      return new Response('Bad Request', { status: 400 });
+    }
+    if (
+      url.protocol !== 'app:' ||
+      url.host !== 'local' ||
+      url.username !== '' ||
+      url.password !== ''
+    ) {
+      return new Response('Forbidden', { status: 403 });
+    }
     const rawPath = url.pathname.endsWith('/') ? `${url.pathname}index.html` : url.pathname;
     const p = decodeURIComponent(rawPath);
     const filePath = path.join(__dirname, '../dist', p);
@@ -164,3 +171,5 @@ app.on('window-all-closed', () => {
     app.quit();
   }
 });
+
+module.exports = { isAppUrl };

@@ -151,6 +151,35 @@ function devCspPlugin() {
   };
 }
 
+/**
+ * Normalize VITE_SITE_URL to always end with a single trailing slash, falling
+ * back to the default GitHub Pages origin when unset, blank, or slash-only.
+ */
+function resolveSiteUrl(raw) {
+  const trimmed = typeof raw === "string" ? raw.trim().replace(/\/+$/, "") : "";
+  return trimmed ? `${trimmed}/` : DEFAULT_SITE_URL;
+}
+
+/**
+ * Injects the canonical site origin and same-host og-image.png URL into
+ * index.html during both serve and build.
+ */
+function siteMetaPlugin() {
+  let siteUrl = DEFAULT_SITE_URL;
+  return {
+    name: "stitchcode-site-meta",
+    configResolved(config) {
+      siteUrl = resolveSiteUrl(process.env.VITE_SITE_URL ?? config.env?.VITE_SITE_URL);
+    },
+    transformIndexHtml(html) {
+      const ogImageUrl = `${siteUrl}og-image.png`;
+      return html
+        .replaceAll("__SITE_URL__", siteUrl)
+        .replaceAll("__OG_IMAGE_URL__", ogImageUrl);
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     react({
@@ -160,6 +189,7 @@ export default defineConfig({
     }),
     tailwindcss(),
     b2bLandingPagesPlugin(),
+    siteMetaPlugin(),
     devCspPlugin(),
     serviceWorkerVersionPlugin(),
     routeManifestPlugin(),
@@ -183,14 +213,19 @@ export default defineConfig({
       },
       output: {
         // Whole-path-segment matching (the old substring `includes` also
-        // captured unrelated packages). jsQR group disappears with the
-        // barcode-detector swap.
-        advancedChunks: {
+        // captured unrelated packages). Keep statically imported `dompurify`
+        // separate from lazily imported `barcode-detector` / `zxing-wasm` so
+        // startup does not preload the decoder fallback.
+        codeSplitting: {
           groups: [
             { name: "vendor-react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: "vendor-motion", test: /node_modules[\\/](motion|framer-motion)[\\/]/ },
             { name: "vendor-ui", test: /node_modules[\\/](@radix-ui|lucide-react|@dnd-kit)[\\/]/ },
-            { name: "vendor-qr", test: /node_modules[\\/](qrcode|dompurify|barcode-detector|zxing-wasm)[\\/]/ },
+            { name: "vendor-dompurify", test: /node_modules[\\/]dompurify[\\/]/ },
+            {
+              name: "vendor-barcode-detector",
+              test: /node_modules[\\/](barcode-detector|zxing-wasm)[\\/]/,
+            },
           ],
         },
       },
