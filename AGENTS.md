@@ -15,7 +15,7 @@ Run these checks locally before committing or pushing changes (matching `.github
 # Format check (Prettier)
 npm run format:check
 
-# Lint (ESLint)
+# Lint (ESLint across src/, electron/**/*.{js,cjs}, *.config.js, and scripts/sw.template.js)
 npm run lint
 
 # Typecheck (web app + Electron main process)
@@ -32,6 +32,10 @@ npm run build
 
 # Unpacked Electron packaging + @electron/fuses verification (current host OS)
 npm run electron:pack:dir
+
+# Docker image build + nginx.conf validation (matches CI)
+docker build -t stitchcode:local .
+docker run --rm stitchcode:local nginx -t
 ```
 
 Or run the full web check sequence with a single command (using the portable build `--base=./`):
@@ -61,11 +65,11 @@ npm run format
 
 - **Vendored code**: Do not modify or format `src/lib/qrcodegen`. It is kept verbatim and excluded from both ESLint and Prettier.
 - **Makefile indentation**: `Makefile` requires real tab characters and is excluded from Prettier.
-- **Docker builds**: `Dockerfile` runs `npm ci` inside `node:24-alpine` without `.git` or `git`. Keep the `prepare` script safe when `.git` is absent.
+- **Docker builds**: `Dockerfile` runs `npm ci` inside `node:25-alpine` without `.git` or `git`. Keep the `prepare` script safe when `.git` is absent.
 
 ## CI Workflow Notes
 
-- `.github/workflows/ci.yml` runs `lint` (`format:check`, `lint`, `typecheck`), `build` (tests with coverage + Vite build), and `osv` on every pull request and push to `main`.
+- `.github/workflows/ci.yml` runs `lint` (`format:check`, `lint`, `typecheck`), `build` (tests with coverage + Vite build), `osv`, and `docker-build` (two-stage `Dockerfile` build + `nginx -t` check) on every pull request and push to `main`.
 - The multi-OS unpacked Electron packaging matrix (`ubuntu-latest`, `macos-latest`, `windows-latest`) runs unconditionally on pushes to `main` and `workflow_dispatch`, and on pull requests that modify:
   - `electron/**`
   - `package.json`

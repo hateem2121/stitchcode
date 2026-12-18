@@ -3,7 +3,7 @@ import {
   ArrowDownUp,
   Upload,
   Trash2,
-  AlertTriangle,
+  TriangleAlert,
   Palette,
   Sparkles,
 } from "lucide-react";
@@ -232,7 +232,7 @@ export function StylePanel({
           />
           {style.margin < 4 && (
             <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-warn">
-              <AlertTriangle size={12} /> Too thin — scanners need at least 4
+              <TriangleAlert size={12} /> Too thin — scanners need at least 4
               squares
             </p>
           )}
@@ -448,12 +448,12 @@ export function StylePanel({
                     >
                       {mergePct > INLAY_AREA_SAFE * 100 ? (
                         <>
-                          <AlertTriangle size={12} /> Too busy to scan — make
+                          <TriangleAlert size={12} /> Too busy to scan — make
                           your picture smaller
                         </>
                       ) : mergePct > INLAY_AREA_WARN * 100 ? (
                         <>
-                          <AlertTriangle size={12} /> Getting busy — try more
+                          <TriangleAlert size={12} /> Getting busy — try more
                           Fade or a smaller picture
                         </>
                       ) : (
@@ -467,13 +467,13 @@ export function StylePanel({
           )}
           {style.logo && style.logoMode === "inlay" && style.ec !== "H" && (
             <p className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-danger">
-              <AlertTriangle size={12} /> "Into the code" needs the Safety level
+              <TriangleAlert size={12} /> "Into the code" needs the Safety level
               set to H — or use "Behind the code".
             </p>
           )}
           {style.logo && logoWarning && (
             <p className="mt-2 flex items-start gap-1.5 text-[11px] font-bold leading-snug text-warn">
-              <AlertTriangle size={12} className="mt-0.5 shrink-0" />{" "}
+              <TriangleAlert size={12} className="mt-0.5 shrink-0" />{" "}
               {logoWarning}
             </p>
           )}

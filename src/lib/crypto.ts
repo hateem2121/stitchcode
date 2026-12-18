@@ -73,8 +73,11 @@ async function aesKey(raw: Uint8Array): Promise<CryptoKey> {
   );
 }
 
-/** AES-GCM encrypt → base64(iv | ciphertext+tag) */
-async function seal(key: CryptoKey, plain: Uint8Array): Promise<string> {
+/** AES-GCM encrypt → iv | ciphertext+tag */
+async function sealBytes(
+  key: CryptoKey,
+  plain: Uint8Array,
+): Promise<Uint8Array> {
   const iv = crypto.getRandomValues(new Uint8Array(IV_LEN));
   const ct = new Uint8Array(
     await crypto.subtle.encrypt(
@@ -86,20 +89,33 @@ async function seal(key: CryptoKey, plain: Uint8Array): Promise<string> {
   const out = new Uint8Array(iv.length + ct.length);
   out.set(iv, 0);
   out.set(ct, iv.length);
-  return bytesToB64(out);
+  return out;
 }
 
-/** AES-GCM decrypt of seal() output; throws on auth failure */
-async function unseal(key: CryptoKey, packed: string): Promise<Uint8Array> {
-  const raw = b64ToBytes(packed);
-  const iv = raw.slice(0, IV_LEN);
-  const ct = raw.slice(IV_LEN);
+/** AES-GCM decrypt of sealBytes() output; throws on auth failure */
+async function unsealBytes(
+  key: CryptoKey,
+  packed: Uint8Array,
+): Promise<Uint8Array> {
+  if (packed.byteLength <= IV_LEN) throw new Error("Ciphertext too short");
+  const iv = packed.subarray(0, IV_LEN);
+  const ct = packed.subarray(IV_LEN);
   const plain = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: iv as unknown as ArrayBuffer },
     key,
     ct as unknown as ArrayBuffer,
   );
   return new Uint8Array(plain);
+}
+
+/** AES-GCM encrypt → base64(iv | ciphertext+tag) */
+async function seal(key: CryptoKey, plain: Uint8Array): Promise<string> {
+  return bytesToB64(await sealBytes(key, plain));
+}
+
+/** AES-GCM decrypt of seal() output; throws on auth failure */
+async function unseal(key: CryptoKey, packed: string): Promise<Uint8Array> {
+  return unsealBytes(key, b64ToBytes(packed));
 }
 
 /** passphrase → wrapping key: PBKDF2(600k) → HKDF-SHA256 (domain-separated).
@@ -149,113 +165,133 @@ async function passphraseToKek(
 
 /* --------------------------- IndexedDB kv --------------------------- */
 
+let dbPromise: Promise<IDBDatabase> | null = null;
+let cachedDb: IDBDatabase | null = null;
+
 function openDb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
+  if (dbPromise) return dbPromise;
+  const pending = new Promise<IDBDatabase>((resolve, reject) => {
+    let req: IDBOpenDBRequest;
+    try {
+      req = indexedDB.open(DB_NAME, DB_VERSION);
+    } catch (err) {
+      reject(err);
+      return;
+    }
     req.onupgradeneeded = () => {
       const db = req.result;
       if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error ?? new Error("IndexedDB open failed"));
+    req.onsuccess = () => {
+      const db = req.result;
+      if (dbPromise !== pending) {
+        db.close();
+        resolve(db);
+        return;
+      }
+      cachedDb = db;
+      const clear = () => {
+        if (dbPromise === pending) dbPromise = null;
+        if (cachedDb === db) cachedDb = null;
+      };
+      db.onclose = clear;
+      db.onversionchange = () => {
+        clear();
+        db.close();
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      if (dbPromise === pending) dbPromise = null;
+      reject(req.error ?? new Error("IndexedDB open failed"));
+    };
+    req.onblocked = () => {
+      if (dbPromise === pending) dbPromise = null;
+      reject(new Error("IndexedDB open blocked"));
+    };
   });
+  dbPromise = pending;
+  pending.catch(() => {
+    if (dbPromise === pending) dbPromise = null;
+  });
+  return pending;
 }
 
 async function idbGet<T>(key: string): Promise<T | undefined> {
   const db = await openDb();
-  try {
-    return await new Promise<T | undefined>((resolve, reject) => {
-      const tx = db.transaction(STORE, "readonly");
-      const req = tx.objectStore(STORE).get(key);
-      req.onsuccess = () => resolve(req.result as T | undefined);
-      req.onerror = () => reject(req.error);
-    });
-  } finally {
-    db.close();
-  }
+  return new Promise<T | undefined>((resolve, reject) => {
+    const tx = db.transaction(STORE, "readonly");
+    const req = tx.objectStore(STORE).get(key);
+    req.onsuccess = () => resolve(req.result as T | undefined);
+    req.onerror = () => reject(req.error);
+  });
 }
 
 async function idbPut(key: string, value: unknown): Promise<void> {
   const db = await openDb();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite");
-      tx.objectStore(STORE).put(value, key);
-      tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
-    });
-  } finally {
-    db.close();
-  }
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    tx.objectStore(STORE).put(value, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
 }
 
 async function idbGetAllEntries(): Promise<Array<[IDBValidKey, unknown]>> {
   const db = await openDb();
-  try {
-    return await new Promise<Array<[IDBValidKey, unknown]>>(
-      (resolve, reject) => {
-        const tx = db.transaction(STORE, "readonly");
-        const store = tx.objectStore(STORE);
-        const entries: Array<[IDBValidKey, unknown]> = [];
-        const req = store.openCursor();
-        req.onsuccess = () => {
-          const cursor = req.result;
-          if (cursor) {
-            entries.push([cursor.key, cursor.value]);
-            cursor.continue();
-          }
-        };
-        tx.oncomplete = () => resolve(entries);
-        tx.onerror = () =>
-          reject(tx.error ?? new Error("IndexedDB read failed"));
-        tx.onabort = () =>
-          reject(tx.error ?? new Error("IndexedDB read aborted"));
-      },
-    );
-  } finally {
-    db.close();
-  }
+  return new Promise<Array<[IDBValidKey, unknown]>>((resolve, reject) => {
+    const tx = db.transaction(STORE, "readonly");
+    const store = tx.objectStore(STORE);
+    const entries: Array<[IDBValidKey, unknown]> = [];
+    const req = store.openCursor();
+    req.onsuccess = () => {
+      const cursor = req.result;
+      if (cursor) {
+        entries.push([cursor.key, cursor.value]);
+        cursor.continue();
+      }
+    };
+    tx.oncomplete = () => resolve(entries);
+    tx.onerror = () => reject(tx.error ?? new Error("IndexedDB read failed"));
+    tx.onabort = () => reject(tx.error ?? new Error("IndexedDB read aborted"));
+  });
 }
 
 async function idbPutBatch(
   entries: Array<[IDBValidKey, unknown]>,
 ): Promise<void> {
   const db = await openDb();
-  try {
-    await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(STORE, "readwrite");
-      const store = tx.objectStore(STORE);
-      let settled = false;
-      const fail = (err: unknown) => {
-        if (settled) return;
-        settled = true;
-        reject(err);
-      };
-      tx.oncomplete = () => {
-        if (settled) return;
-        settled = true;
-        resolve();
-      };
-      tx.onerror = () => fail(tx.error ?? new Error("IndexedDB write failed"));
-      tx.onabort = () =>
-        fail(tx.error ?? new Error("IndexedDB transaction aborted"));
-      try {
-        for (const [key, value] of entries) {
-          store.put(value, key);
-        }
-      } catch (err) {
-        try {
-          tx.abort();
-        } catch {
-          /* transaction may already be inactive */
-        }
-        fail(err);
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE, "readwrite");
+    const store = tx.objectStore(STORE);
+    let settled = false;
+    const fail = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      reject(err);
+    };
+    tx.oncomplete = () => {
+      if (settled) return;
+      settled = true;
+      resolve();
+    };
+    tx.onerror = () => fail(tx.error ?? new Error("IndexedDB write failed"));
+    tx.onabort = () =>
+      fail(tx.error ?? new Error("IndexedDB transaction aborted"));
+    try {
+      for (const [key, value] of entries) {
+        store.put(value, key);
       }
-    });
-  } finally {
-    db.close();
-  }
+    } catch (err) {
+      try {
+        tx.abort();
+      } catch {
+        /* transaction may already be inactive */
+      }
+      fail(err);
+    }
+  });
 }
 
 /* --------------------------- vault model --------------------------- */
@@ -267,8 +303,6 @@ interface WrapMeta {
   iterations?: number;
   /** b64(iv | wrapped DEK) */
   wrappedDek: string;
-  /** b64(iv | sealed verifier string) — passphrase tier only */
-  verifier?: string;
 }
 
 interface MetaRecord {
@@ -278,8 +312,19 @@ interface MetaRecord {
 
 interface BlobRecord {
   v: 2;
-  /** b64(iv | ciphertext) — encrypted with the DEK */
-  ct: string;
+  /** iv | ciphertext (Uint8Array), or legacy b64(iv | ciphertext) string — encrypted with the DEK */
+  ct: Uint8Array | string;
+}
+
+function isCiphertextPayload(
+  ct: unknown,
+): ct is Uint8Array | ArrayBufferView | ArrayBuffer | string {
+  return (
+    typeof ct === "string" ||
+    ct instanceof Uint8Array ||
+    ArrayBuffer.isView(ct) ||
+    ct instanceof ArrayBuffer
+  );
 }
 
 function isBlobRecord(value: unknown): value is BlobRecord {
@@ -287,8 +332,27 @@ function isBlobRecord(value: unknown): value is BlobRecord {
     typeof value === "object" &&
     value !== null &&
     (value as { v?: unknown }).v === 2 &&
-    typeof (value as { ct?: unknown }).ct === "string"
+    isCiphertextPayload((value as { ct?: unknown }).ct)
   );
+}
+
+async function unsealBlobCt(key: CryptoKey, ct: unknown): Promise<Uint8Array> {
+  if (typeof ct === "string") {
+    return unseal(key, ct);
+  }
+  if (ct instanceof Uint8Array) {
+    return unsealBytes(key, ct);
+  }
+  if (ArrayBuffer.isView(ct)) {
+    return unsealBytes(
+      key,
+      new Uint8Array(ct.buffer, ct.byteOffset, ct.byteLength),
+    );
+  }
+  if (ct instanceof ArrayBuffer) {
+    return unsealBytes(key, new Uint8Array(ct));
+  }
+  throw new Error("Invalid ciphertext payload");
 }
 
 export type VaultStatus = "ready" | "locked" | "missing";
@@ -299,16 +363,6 @@ let sessionDekRaw: Uint8Array | null = null;
 let vaultState: VaultStatus = "missing";
 let wrapMode: WrapMeta["mode"] = "device";
 let opened = false;
-
-export function vaultStatus(): VaultStatus {
-  return vaultState;
-}
-
-/** True when a passphrase must unlock the vault (passphrase tier, not yet
- *  unlocked this session). */
-export function isLocked(): boolean {
-  return vaultState === "locked";
-}
 
 /** True when the vault is protected by a passphrase (either tier of lock). */
 export function isPassphraseProtected(): boolean {
@@ -497,7 +551,7 @@ export async function openVault(): Promise<VaultStatus> {
 
 async function sealValue(json: string): Promise<BlobRecord> {
   if (!sessionDek) throw new Error("Vault locked");
-  const ct = await seal(sessionDek, new TextEncoder().encode(json));
+  const ct = await sealBytes(sessionDek, new TextEncoder().encode(json));
   return { v: 2, ct };
 }
 
@@ -507,7 +561,7 @@ export async function vaultGet<T>(key: string): Promise<T | null> {
   const rec = await idbGet<BlobRecord>(key);
   if (!rec || rec.v !== 2) return null;
   try {
-    const plain = await unseal(sessionDek, rec.ct);
+    const plain = await unsealBlobCt(sessionDek, rec.ct);
     return JSON.parse(new TextDecoder().decode(plain)) as T;
   } catch {
     throw new Error(`Vault record '${key}' failed authentication (corrupt)`);
@@ -545,7 +599,6 @@ export async function unlockVault(pass: string): Promise<boolean> {
 export async function setPassphrase(pass: string): Promise<boolean> {
   if (pass.length < PASSPHRASE_MIN) return false;
   if (!sessionDek || !sessionDekRaw) throw new Error("Vault locked");
-
   const oldDek = sessionDek;
   const oldDekRaw = sessionDekRaw;
   const newDekRaw = crypto.getRandomValues(new Uint8Array(DEK_LEN));
@@ -555,10 +608,6 @@ export async function setPassphrase(pass: string): Promise<boolean> {
     const salt = crypto.getRandomValues(new Uint8Array(16));
     const kek = await passphraseToKek(pass, salt);
     const wrappedDek = await seal(kek, newDekRaw);
-    const verifier = await seal(
-      kek,
-      new TextEncoder().encode("stitchcode-verifier"),
-    );
     const meta: MetaRecord = {
       v: 2,
       wrap: {
@@ -566,7 +615,6 @@ export async function setPassphrase(pass: string): Promise<boolean> {
         salt: bytesToB64(salt),
         iterations: PBKDF2_ITERATIONS,
         wrappedDek,
-        verifier,
       },
     };
 
@@ -575,8 +623,8 @@ export async function setPassphrase(pass: string): Promise<boolean> {
     for (const [key, value] of existingEntries) {
       if (key === META_KEY) continue;
       if (!isBlobRecord(value)) continue;
-      const plain = await unseal(oldDek, value.ct);
-      const ct = await seal(newDek, plain);
+      const plain = await unsealBlobCt(oldDek, value.ct);
+      const ct = await sealBytes(newDek, plain);
       updates.push([key, { v: 2, ct } satisfies BlobRecord]);
     }
     updates.push([META_KEY, meta]);
@@ -608,6 +656,11 @@ export async function removePassphrase(): Promise<void> {
 /* test-only: reset SESSION state (a page reload keeps localStorage — tests
  * clear storage explicitly when they want the device tier gone) */
 export function __resetVaultForTests(): void {
+  if (cachedDb) {
+    cachedDb.close();
+    cachedDb = null;
+  }
+  dbPromise = null;
   sessionDek = null;
   sessionDekRaw = null;
   vaultState = "missing";
