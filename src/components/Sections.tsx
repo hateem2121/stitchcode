@@ -4,6 +4,7 @@ import { Plus, ShieldCheck, Ruler, Contrast, Aperture, Printer, BookOpen, Micros
 import { Reveal, Tele, Decode } from "./ui";
 import DOMPurify from "dompurify";
 import { createMatrix, renderSVG } from "../lib/qr";
+import { FAQS } from "../data/siteMetadata";
 
 /* ------------------------------------------------------------------ */
 /* Field manual — numbered print rules                                 */
@@ -100,29 +101,6 @@ export function Checklist() {
 /* ------------------------------------------------------------------ */
 /* FAQ accordion                                                       */
 /* ------------------------------------------------------------------ */
-const FAQS = [
-  {
-    q: "Are our garment SKUs and QR payloads processed on a server?",
-    a: "No. Encoding, logo stitching, textile proofing, and real-time decoding all run locally in your browser. Pre-release OEM and private label product links, factory batch IDs, and EU Digital Product Passport URLs never leave your device, and the studio works 100% offline.",
-  },
-  {
-    q: "What print sizes and formats work for hangtags and care labels?",
-    a: "Export true vector SVG for factory prepress on garment hangtags, heat-transfer sheets, and woven care labels — it stays sharp at any press resolution. For raster workflows, export 2048px PNG and check the 300-DPI physical size readout under the proof, keeping final label codes at least 2 cm wide.",
-  },
-  {
-    q: "How does logo stitching stay scannable on sportswear labels and hangtags?",
-    a: "Two ISO 18004-safe modes keep finder patterns and timing lines untouched. 'Behind the code' halftones your brand mark into the lattice gaps so every module stays intact across hangtag production runs. 'Into the code' inlays the mark into data modules (keep coverage under 25% with High or Max error correction). Every change is scanned back with a real decoder before you send files to a garment manufacturer.",
-  },
-  {
-    q: "Why does textile printing require a dark code on a light background?",
-    a: "Phone cameras and warehouse scanners are calibrated for dark modules on a light background. Inverted light-on-dark heat transfers on black sportswear or dark nylon outerwear fail frequently in retail lighting, so the scan report warns you and recommends a light label patch or high-contrast backing.",
-  },
-  {
-    q: "Why does the studio enforce a 4-module quiet zone on apparel labels?",
-    a: "ISO 18004 requires at least four empty modules on every side so scanners can separate the matrix from care symbols, sewing seams, trims, and die-cut hangtag edges. Stitchcode measures your quiet zone live and enforces the 4-module floor on every SVG and PNG export.",
-  },
-];
-
 export function FAQ() {
   const [open, setOpen] = useState<number | null>(0);
   return (
@@ -145,6 +123,7 @@ export function FAQ() {
             >
               <h3 className="m-0">
                 <button
+                  id={`faq-trigger-${i}`}
                   type="button"
                   aria-expanded={isOpen}
                   aria-controls={`faq-panel-${i}`}
@@ -168,6 +147,7 @@ export function FAQ() {
                   <motion.div
                     id={`faq-panel-${i}`}
                     role="region"
+                    aria-labelledby={`faq-trigger-${i}`}
                     initial={{ height: 0, opacity: 0 }}
                     animate={{ height: "auto", opacity: 1 }}
                     exit={{ height: 0, opacity: 0 }}
@@ -383,6 +363,9 @@ export function Anatomy() {
               >
                 <button
                   type="button"
+                  aria-expanded={on}
+                  aria-pressed={on}
+                  aria-controls={`anatomy-panel-${pt.id}`}
                   onClick={() => setActive(pt.id)}
                   className="flex w-full items-center gap-3.5 px-4 py-3 text-left"
                 >
@@ -400,6 +383,7 @@ export function Anatomy() {
                 <AnimatePresence initial={false}>
                   {on && (
                     <motion.div
+                      id={`anatomy-panel-${pt.id}`}
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: "auto", opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
