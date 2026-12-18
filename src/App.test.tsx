@@ -22,4 +22,43 @@ describe("App component smoke tests", () => {
     expect(screen.getByText("Message")).toBeInTheDocument();
     expect(screen.getByText("Phone")).toBeInTheDocument();
   });
+
+  it("orders header navigation links to match page section DOM order", async () => {
+    const { container } = render(<App />);
+    await act(async () => {});
+
+    const navLinks = Array.from(container.querySelectorAll("header nav a")).map((a) => ({
+      label: a.textContent?.trim(),
+      href: a.getAttribute("href"),
+    }));
+
+    expect(navLinks).toEqual([
+      { label: "Make a code", href: "#studio" },
+      { label: "Tips", href: "#checklist" },
+      { label: "Inside a code", href: "#anatomy" },
+      { label: "Questions", href: "#faq" },
+    ]);
+  });
+
+  it("renders compact banner and core studio cards immediately without Reveal wrappers", async () => {
+    const { container } = render(<App />);
+    await act(async () => {});
+
+    // Compact banner includes quick jump link to #checklist
+    const tipsLink = container.querySelector('#top a[href="#checklist"]');
+    expect(tipsLink).toBeInTheDocument();
+
+    // Core studio heading renders plain text immediately (no Decode scramble)
+    expect(screen.getByRole("heading", { name: "Pick, style, print." })).toBeInTheDocument();
+
+    // Core studio cards are not wrapped in .reveal scroll-delay containers
+    const studio = container.querySelector("#studio");
+    expect(studio).toBeInTheDocument();
+    const preview = container.querySelector("#preview");
+    expect(preview).toBeInTheDocument();
+    expect(preview?.closest(".reveal")).toBeNull();
+    const styleCard = container.querySelector("#style");
+    expect(styleCard).toBeInTheDocument();
+    expect(styleCard?.closest(".reveal")).toBeNull();
+  });
 });
