@@ -8,8 +8,16 @@ import {
   DEFAULT_FORMS,
   type FormState,
 } from "./payloads";
+import { SITE_URL } from "./site";
 
 describe("payloads.ts", () => {
+  describe("DEFAULT_FORMS", () => {
+    it("uses the canonical SITE_URL instead of legacy qrsmith.studio", () => {
+      expect(DEFAULT_FORMS.url).toBe(SITE_URL);
+      expect(DEFAULT_FORMS.url).not.toContain("qrsmith.studio");
+    });
+  });
+
   describe("normalizeUrl", () => {
     it("should prepend https:// to bare domains", () => {
       expect(normalizeUrl("example.com")).toBe("https://example.com");

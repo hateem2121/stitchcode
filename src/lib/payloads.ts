@@ -3,6 +3,7 @@
 /* ------------------------------------------------------------------ */
 
 import type { ECLevel } from "./qr";
+import { SITE_URL } from "./site";
 
 export type QRType = "url" | "text" | "wifi" | "vcard" | "email" | "sms" | "phone";
 
@@ -55,7 +56,7 @@ export interface FormState {
 }
 
 export const DEFAULT_FORMS: FormState = {
-  url: "https://qrsmith.studio",
+  url: SITE_URL,
   text: "",
   wifi: { ssid: "", password: "", encryption: "WPA", hidden: false },
   vcard: {

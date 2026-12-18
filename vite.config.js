@@ -46,6 +46,37 @@ function devCspPlugin() {
   };
 }
 
+const DEFAULT_SITE_URL = "https://run-apparel.github.io/stitchcode/";
+
+/**
+ * Normalize VITE_SITE_URL to always end with a single trailing slash, falling
+ * back to the default GitHub Pages origin when unset, blank, or slash-only.
+ */
+function resolveSiteUrl(raw) {
+  const trimmed = typeof raw === "string" ? raw.trim().replace(/\/+$/, "") : "";
+  return trimmed ? `${trimmed}/` : DEFAULT_SITE_URL;
+}
+
+/**
+ * Injects the canonical site origin and same-host og-image.png URL into
+ * index.html during both serve and build.
+ */
+function siteMetaPlugin() {
+  let siteUrl = DEFAULT_SITE_URL;
+  return {
+    name: "stitchcode-site-meta",
+    configResolved(config) {
+      siteUrl = resolveSiteUrl(process.env.VITE_SITE_URL ?? config.env?.VITE_SITE_URL);
+    },
+    transformIndexHtml(html) {
+      const ogImageUrl = `${siteUrl}og-image.png`;
+      return html
+        .replaceAll("__SITE_URL__", siteUrl)
+        .replaceAll("__OG_IMAGE_URL__", ogImageUrl);
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     react({
@@ -54,6 +85,7 @@ export default defineConfig({
       babel: { plugins: [["babel-plugin-react-compiler", {}]] },
     }),
     tailwindcss(),
+    siteMetaPlugin(),
     devCspPlugin(),
     serviceWorkerVersionPlugin(),
   ],
