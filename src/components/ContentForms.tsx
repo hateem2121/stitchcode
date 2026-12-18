@@ -243,7 +243,7 @@ export function ContentForms({
             >
               <Dice5 size={13} /> Surprise me!
             </button>
-            <Tele tone="ok" className="hidden sm:inline-flex">
+            <Tele tone="ok" className="max-sm:hidden">
               <ShieldCheck size={11} /> checked as you type
             </Tele>
           </span>
@@ -280,7 +280,7 @@ export function ContentForms({
                   key={idea.label}
                   type="button"
                   onClick={() => loadIdea(idea)}
-                  className="group inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-2.5 py-1 text-[10.5px] font-extrabold text-ink-dim transition-all hover:-translate-y-0.5 hover:border-ink hover:text-ink hover:shadow-brutal-sm active:translate-y-0 active:scale-95"
+                  className="group inline-flex min-h-[28px] items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-2.5 py-1 text-[10.5px] font-extrabold text-ink-dim transition-all hover:-translate-y-0.5 hover:border-ink hover:text-ink hover:shadow-brutal-sm active:translate-y-0 active:scale-95"
                 >
                   <Ico size={12} className="text-accent2 transition-transform group-hover:scale-125" />
                   {idea.label}
@@ -343,7 +343,7 @@ export function ContentForms({
                     onChange={(e) =>
                       patch((f) => ({ ...f, wifi: { ...f.wifi, hidden: e.target.checked } }))
                     }
-                    className="h-4 w-4 accent-[var(--t-accent)]"
+                    className="h-6 w-6 accent-[var(--t-accent)]"
                   />
                   Hidden network (not broadcast)
                 </label>
@@ -466,7 +466,7 @@ export function ContentForms({
                     type="checkbox"
                     checked={forms.event.allDay}
                     onChange={(e) => toggleAllDay(e.target.checked)}
-                    className="h-4 w-4 accent-[var(--t-accent)]"
+                    className="h-6 w-6 accent-[var(--t-accent)]"
                   />
                   All-day event (no specific clock times)
                 </label>
@@ -503,13 +503,18 @@ export function ContentForms({
             {type === "location" && (
               <>
                 <div>
-                  <label
-                    htmlFor="location-paste-input"
-                    className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim"
-                  >
-                    Paste coordinates or map link
-                    <Tip text="Extracts latitude and longitude 100% offline from lat, lng text or Google, Apple, and OpenStreetMap links." />
-                  </label>
+                  <div className="mb-1.5 flex items-center gap-1.5">
+                    <label
+                      htmlFor="location-paste-input"
+                      className="text-[12px] font-bold text-ink-dim"
+                    >
+                      Paste coordinates or map link
+                    </label>
+                    <Tip
+                      label="Paste coordinates or map link"
+                      text="Extracts latitude and longitude 100% offline from lat, lng text or Google, Apple, and OpenStreetMap links."
+                    />
+                  </div>
                   <div className="flex gap-2">
                     <input
                       id="location-paste-input"
@@ -610,13 +615,12 @@ function TextInput({
   const id = useId();
   return (
     <div className={disabled ? "opacity-45" : ""}>
-      <label
-        htmlFor={id}
-        className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim"
-      >
-        {label}
-        {tip && <Tip text={tip} />}
-      </label>
+      <div className="mb-1.5 flex items-center gap-1.5">
+        <label htmlFor={id} className="text-[12px] font-bold text-ink-dim">
+          {label}
+        </label>
+        {tip && <Tip text={tip} label={label} />}
+      </div>
       <input
         id={id}
         value={value}
@@ -741,7 +745,10 @@ function SegLocationFormat({
     <div>
       <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
         Link format
-        <Tip text="geo: opens the native map app on Android. HTTPS Map URL works across both iOS and Android cameras." />
+        <Tip
+          label="Link format"
+          text="geo: opens the native map app on Android. HTTPS Map URL works across both iOS and Android cameras."
+        />
       </span>
       <div className="inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1">
         {opts.map((o) => (

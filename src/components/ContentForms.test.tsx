@@ -89,7 +89,7 @@ describe("ContentForms component", () => {
       </ToastProvider>,
     );
 
-    const pasteInput = screen.getByLabelText(/Paste coordinates or map link/i);
+    const pasteInput = screen.getByLabelText("Paste coordinates or map link");
     fireEvent.change(pasteInput, {
       target: { value: "https://maps.google.com/?q=37.7749,-122.4194" },
     });
