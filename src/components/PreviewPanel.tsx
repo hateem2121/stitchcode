@@ -10,6 +10,7 @@ import {
   Printer,
   Sparkles,
   Share2,
+  Search,
   ChevronDown,
   ChevronUp,
   ArrowDown,
@@ -232,24 +233,53 @@ export function PreviewPanel({
   });
   const p = externalPreview ?? internalPreview;
 
-  /* print-shop loupe: magnify the squares under the cursor */
+  /* print-shop loupe: magnify the squares under the cursor or via tap-to-zoom toggle */
+  const [loupeOn, setLoupeOn] = useState(false);
   const [lens, setLens] = useState<{ x: number; y: number; w: number } | null>(null);
+  const scopeRef = useRef<HTMLDivElement>(null);
   const lensRaf = useRef(0);
   const finePointer = useMemo(
     () => typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches,
     [],
   );
-  const onScopeMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!finePointer) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - r.left;
-    const y = e.clientY - r.top;
+  const positionLens = (el: HTMLDivElement, clientX: number, clientY: number) => {
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return;
+    const x = Math.max(0, Math.min(r.width, clientX - r.left));
+    const y = Math.max(0, Math.min(r.height, clientY - r.top));
     cancelAnimationFrame(lensRaf.current);
     lensRaf.current = requestAnimationFrame(() => setLens({ x, y, w: r.width }));
   };
+  const onScopeDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!loupeOn) return;
+    positionLens(e.currentTarget, e.clientX, e.clientY);
+  };
+  const onScopeMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!loupeOn && !(finePointer && e.pointerType === "mouse")) return;
+    positionLens(e.currentTarget, e.clientX, e.clientY);
+  };
   const onScopeLeave = () => {
+    if (loupeOn) return;
     cancelAnimationFrame(lensRaf.current);
     setLens(null);
+  };
+  const onToggleLoupe = () => {
+    if (loupeOn) {
+      cancelAnimationFrame(lensRaf.current);
+      setLoupeOn(false);
+      setLens(null);
+      return;
+    }
+    setLoupeOn(true);
+    const el = scopeRef.current;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      const w = r.width || 240;
+      const h = r.height || w;
+      setLens({ x: w / 2, y: h / 2, w });
+    } else {
+      setLens({ x: 120, y: 120, w: 240 });
+    }
   };
 
   return (
@@ -276,7 +306,7 @@ export function PreviewPanel({
                 type="button"
                 aria-pressed={p.substrate === s.id}
                 onClick={() => p.setSubstrate(s.id)}
-                className={`flex items-center gap-1 rounded-full border-[1.5px] py-0.5 pl-1 pr-2 text-[10px] font-extrabold transition-all ${
+                className={`flex min-h-[28px] items-center gap-1 rounded-full border-[1.5px] py-0.5 pl-1 pr-2 text-[10px] font-extrabold transition-all ${
                   p.substrate === s.id
                     ? "border-ink bg-ink text-bg shadow-brutal-accent"
                     : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
@@ -291,22 +321,45 @@ export function PreviewPanel({
 
         {/* QR viewport on substrate */}
         <div
-          className={`scan-sweep relative mx-4 mt-2.5 flex items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink p-4 ${p.sub.cls}`}
+          className={`scan-sweep relative mx-4 mt-2.5 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-4 pb-4 pt-2.5 ${p.sub.cls}`}
         >
-          <span className="absolute left-2.5 top-2.5 z-[2] -rotate-2 border border-ink/25 bg-surface/85 px-2 py-[2px] font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-ink-dim">
-            on {p.sub.label.toLowerCase()} · {p.sub.finish}
-          </span>
+          <div className="relative z-[2] mb-2 flex w-full items-center justify-between gap-2">
+            <span className="-rotate-1 border border-ink/25 bg-surface/90 px-2 py-[2px] font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-ink-dim">
+              on {p.sub.label.toLowerCase()} · {p.sub.finish}
+            </span>
+            {matrix && (
+              <button
+                type="button"
+                aria-pressed={loupeOn}
+                aria-label={loupeOn ? "Turn off QR magnifier" : "Magnify QR code"}
+                onClick={onToggleLoupe}
+                className={`inline-flex min-h-[28px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                  loupeOn
+                    ? "border-ink bg-ink text-bg shadow-brutal-accent"
+                    : "border-ink bg-surface/95 text-ink hover:bg-ink hover:text-bg"
+                }`}
+              >
+                <Search size={12} aria-hidden="true" />
+                Magnify
+              </button>
+            )}
+          </div>
           {matrix ? (
             <div className="relative w-full max-w-[232px]">
               <div
+                ref={scopeRef}
                 key={`${payload}:${style.fg}:${style.bg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
-                className="qr-pop qr-live"
+                role="img"
+                aria-label={`Live QR code preview on ${p.sub.label.toLowerCase()} ${p.sub.finish} for ${payload.length > 80 ? `${payload.slice(0, 77)}…` : payload}`}
+                className={`qr-pop qr-live ${loupeOn ? "touch-none cursor-crosshair" : ""}`}
                 dangerouslySetInnerHTML={{ __html: p.printed }}
+                onPointerDown={onScopeDown}
                 onPointerMove={onScopeMove}
                 onPointerLeave={onScopeLeave}
               />
               {lens && (
                 <div
+                  data-testid="qr-loupe-lens"
                   className="pointer-events-none absolute z-20 h-[132px] w-[132px] overflow-hidden rounded-full border-[1.5px] border-ink shadow-brutal"
                   style={{ left: lens.x - 66, top: lens.y - 66, background: p.sub.color }}
                   aria-hidden
@@ -324,10 +377,17 @@ export function PreviewPanel({
                   <span className="absolute left-1/2 top-1/2 h-[1.5px] w-[15px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
                 </div>
               )}
-              {finePointer && !lens && (
+              {loupeOn ? (
                 <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] font-mono text-[8px] font-bold uppercase tracking-[0.14em] text-ink-muted">
-                  hover to magnify
+                  tap or drag to move
                 </span>
+              ) : (
+                finePointer &&
+                !lens && (
+                  <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] font-mono text-[8px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+                    hover to magnify
+                  </span>
+                )
               )}
             </div>
           ) : (
@@ -372,7 +432,7 @@ export function PreviewPanel({
         <div className="px-4 pb-3 pt-3">
           <div className="grid grid-cols-2 gap-2">
             <Pill onClick={p.onDownloadPng} disabled={!matrix} className="!px-3.5 !py-2 !text-[12px]">
-              <Download size={14} /> Save image
+              <Download size={14} aria-hidden="true" /> Save image
             </Pill>
             <Pill
               variant="dark"
@@ -389,9 +449,10 @@ export function PreviewPanel({
               onClick={p.onCopy}
               disabled={!matrix}
               title="Copy to clipboard"
+              aria-label="Copy QR code to clipboard"
               className="flex-1 !px-3 !py-1.5 !text-[11px]"
             >
-              <Copy size={13} /> Copy
+              <Copy size={13} aria-hidden="true" /> Copy
             </Pill>
             {p.canShare && (
               <Pill
@@ -399,9 +460,10 @@ export function PreviewPanel({
                 onClick={p.onShare}
                 disabled={!matrix}
                 title="Send to a friend"
+                aria-label="Share QR code"
                 className="!px-3 !py-1.5 !text-[11px]"
               >
-                <Share2 size={13} />
+                <Share2 size={13} aria-hidden="true" />
               </Pill>
             )}
             <Pill
@@ -409,9 +471,10 @@ export function PreviewPanel({
               onClick={() => p.setSheet(true)}
               disabled={!matrix}
               title="Open a ready-to-print sheet"
+              aria-label="Print QR code"
               className="flex-1 !px-3 !py-1.5 !text-[11px]"
             >
-              <Printer size={13} /> Print it
+              <Printer size={13} aria-hidden="true" /> Print it
             </Pill>
           </div>
           {matrix && (
@@ -428,10 +491,15 @@ export function PreviewPanel({
 
         {/* collapsible scan-safety report & print specs so primary exports fit cleanly in 1280x800 */}
         {matrix && (
-          <details className="group border-t-[1.5px] border-line bg-surface2/35">
+          <details
+            aria-live="polite"
+            className="group border-t-[1.5px] border-line bg-surface2/35"
+          >
             <summary className="flex cursor-pointer select-none items-center justify-between gap-2 px-4 py-2.5 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-ink-dim hover:text-ink">
               <span className="flex items-center gap-1.5">
-                <Gauge size={12} className="text-accent2" /> Scan checks & specs
+                <Gauge size={12} className="text-accent2" />
+                <span>Scan checks</span>
+                <span>&amp; specs</span>
               </span>
               <span className="flex items-center gap-2">
                 <span
