@@ -168,12 +168,20 @@ export default function App() {
         />
 
         <div className="relative z-10">
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:inline-flex focus:min-h-[32px] focus:items-center focus:rounded-full focus:border-[1.5px] focus:border-ink focus:bg-ink focus:px-3.5 focus:py-1.5 focus:font-mono focus:text-[11px] focus:font-bold focus:tracking-wide focus:text-bg focus:shadow-brutal-accent focus:outline-none"
+          >
+            Skip to main content
+          </a>
           <Header theme={theme} onTheme={switchTheme} />
-          <Opener />
-          <Workbench />
-          <Checklist />
-          <Anatomy />
-          <FAQ />
+          <main id="main-content" tabIndex={-1} className="focus:outline-none">
+            <Opener />
+            <Workbench />
+            <Checklist />
+            <Anatomy />
+            <FAQ />
+          </main>
           <Footer />
         </div>
       </div>
@@ -221,7 +229,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
           </span>
         </a>
 
-        <nav className="hidden items-center gap-5 md:flex">
+        <nav aria-label="Primary" className="hidden items-center gap-1.5 md:flex">
           {[
             ["Make a code", "#studio"],
             ["Inside a code", "#anatomy"],
@@ -231,7 +239,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
             <a
               key={href}
               href={href}
-              className="text-[12px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:text-accent2"
+              className="inline-flex min-h-[36px] items-center rounded-md px-3 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:text-accent2"
             >
               {label}
             </a>
@@ -239,7 +247,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
         </nav>
 
         <div className="flex items-center gap-3">
-          <Tele tone="ok" className="hidden sm:inline-flex">
+          <Tele tone="ok" className="max-sm:hidden">
             <WifiOff size={11} /> 100% offline
           </Tele>
           <div className="flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface p-1 shadow-brutal-sm">
@@ -529,7 +537,7 @@ function Opener() {
                     type="button"
                     onClick={() => setSpec(p.id)}
                     aria-pressed={spec === p.id}
-                    className={`rounded-full border-[1.5px] px-3 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.12em] transition-all ${
+                    className={`min-h-[28px] rounded-full border-[1.5px] px-3 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.12em] transition-all ${
                       spec === p.id
                         ? "border-ink bg-ink text-white shadow-brutal-accent"
                         : "border-neutral-300 text-neutral-500 hover:border-ink hover:text-neutral-800"
@@ -811,8 +819,8 @@ function Workbench() {
           <ContentForms type={type} setType={setType} forms={forms} patch={setForms} />
         </Reveal>
         {/* on desktop the live proof sits side-by-side with the style settings */}
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <Reveal>
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+        <Reveal className="min-w-0">
           <StylePanel
             style={style}
             setStyle={setStyle}
@@ -820,7 +828,7 @@ function Workbench() {
             logoWarning={logoWarning}
           />
         </Reveal>
-        <Reveal>
+        <Reveal className="min-w-0">
           <PreviewPanel
             payload={payload}
             matrix={matrix}
@@ -907,7 +915,7 @@ function Workbench() {
                   >
                     <HistoryThumb item={item} />
                   </button>
-                  <div className="flex items-center justify-between border-t-[1.5px] border-line bg-surface2/70 px-2.5 py-1.5">
+                  <div className="flex items-center justify-between gap-1 border-t-[1.5px] border-line bg-surface2/70 py-1 pl-2.5 pr-1">
                     <span className="truncate font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-ink-dim">
                       {item.type} · {timeAgo(item.ts)}
                     </span>
@@ -915,9 +923,9 @@ function Workbench() {
                       type="button"
                       onClick={() => removeItem(item.id)}
                       aria-label="Delete from history"
-                      className="text-ink-muted transition-colors hover:text-danger"
+                      className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-danger/10 hover:text-danger"
                     >
-                      <Trash2 size={12} aria-hidden="true" />
+                      <Trash2 size={13} aria-hidden="true" />
                     </button>
                   </div>
                   <span className="pointer-events-none absolute inset-x-0 bottom-8 flex justify-center opacity-0 transition-opacity group-hover:opacity-100">
@@ -944,14 +952,14 @@ function Workbench() {
 
       {/* history privacy controls — honest about what protection means */}
       {historyLoaded && !vaultLocked && (
-        <details className="mt-4 rounded-[12px] border-[1.5px] border-line bg-surface2/40 px-5 py-3.5">
-          <summary className="flex cursor-pointer select-none items-center gap-2 font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
+        <details className="mt-4 rounded-[12px] border-[1.5px] border-line bg-surface2/40">
+          <summary className="flex min-h-[44px] cursor-pointer select-none items-center gap-2 px-5 py-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
             <Lock size={12} className="shrink-0" />
             {hasPassphrase
               ? "History is passphrase-protected on this device"
               : "Protect your history with a passphrase"}
           </summary>
-          <div className="mt-3 max-w-2xl">
+          <div className="max-w-2xl px-5 pb-4">
             <p className="text-[12px] font-medium leading-relaxed text-ink-muted">
               {hasPassphrase ? (
                 <>

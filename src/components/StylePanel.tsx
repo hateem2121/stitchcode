@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { ArrowDownUp, Upload, Trash2, AlertTriangle, Palette, Sparkles } from "lucide-react";
 import type { ECLevel, DotStyle, CornerStyle, LogoEdge } from "../lib/qr";
 import { EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
@@ -33,6 +33,10 @@ export function StylePanel({
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const dotShapeId = useId();
+  const cornerStyleId = useId();
+  const mixStyleId = useId();
+  const logoEdgeId = useId();
   const patch = (p: Partial<StyleState>) => setStyle((s) => ({ ...s, ...p }));
 
   const applyLogo = (logo: string, doneMsg: string) => {
@@ -83,7 +87,7 @@ export function StylePanel({
         <button
           type="button"
           onClick={() => patch({ fg: style.bg, bg: style.fg })}
-          className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
+          className="mt-2.5 inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
         >
           <ArrowDownUp size={12} aria-hidden="true" /> Swap colours
         </button>
@@ -101,7 +105,7 @@ export function StylePanel({
                   title={p.name}
                   aria-pressed={active}
                   onClick={() => patch({ fg: p.fg, bg: p.bg })}
-                  className={`flex items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
+                  className={`flex min-h-[28px] items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
                     active
                       ? "border-ink bg-ink text-bg shadow-brutal-accent"
                       : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
@@ -121,9 +125,11 @@ export function StylePanel({
         {/* module geometry */}
         <div className="mt-5 space-y-3.5">
           <div>
-            <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Dot shape</span>
+            <span id={dotShapeId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+              Dot shape
+            </span>
             <Seg<DotStyle>
-              ariaLabel="Dot shape"
+              aria-labelledby={dotShapeId}
               value={style.dotStyle}
               onChange={(v) => patch({ dotStyle: v })}
               options={[
@@ -134,15 +140,15 @@ export function StylePanel({
             />
           </div>
           <div>
-            <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-              Corner squares
+            <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+              <span id={cornerStyleId}>Corner squares</span>
               <Tip
-                label="More information about Corner squares"
+                label="Corner squares"
                 text="The three big squares cameras lock onto first. Square reads fastest — rounding is purely a style choice."
               />
-            </span>
+            </div>
             <Seg<CornerStyle>
-              ariaLabel="Corner squares"
+              aria-labelledby={cornerStyleId}
               value={style.cornerStyle}
               onChange={(v) => patch({ cornerStyle: v })}
               options={[
@@ -210,7 +216,7 @@ export function StylePanel({
             <span className="flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
               Your picture in the code
               <Tip
-                label="More information about Your picture in the code"
+                label="Your picture in the code"
                 text="Your picture actually becomes part of the code — it's not just stuck on top! Make it bigger or fade it, and the live proof tells you right away if it still scans."
               />
             </span>
@@ -249,15 +255,15 @@ export function StylePanel({
               />
               <div className="flex-1 space-y-3">
                 <div>
-                  <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-                    Mix style
+                  <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+                    <span id={mixStyleId}>Mix style</span>
                     <Tip
-                      label="More information about Mix style"
+                      label="Mix style"
                       text="'Behind the code' keeps every part of the code on top of your picture, so it always scans — safe at any size, even 100%. 'Into the code' lets your picture replace some of the dots — bolder look, but keep it smaller. Either way, the code's special squares (the corners, rings and timing lines) are never touched."
                     />
-                  </span>
+                  </div>
                   <Seg<"stitch" | "inlay">
-                    ariaLabel="Mix style"
+                    aria-labelledby={mixStyleId}
                     value={style.logoMode}
                     onChange={(v) => {
                       /* Inlay erases data modules — always raise safety to H */
@@ -294,7 +300,7 @@ export function StylePanel({
                       type="button"
                       onClick={() => patch({ logoScale: p / 100 })}
                       aria-pressed={Math.round(style.logoScale * 100) === p}
-                      className={`rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-[9.5px] font-bold transition-all ${
+                      className={`min-h-[24px] rounded-full border-[1.5px] px-2.5 py-1 font-mono text-[9.5px] font-bold transition-all ${
                         Math.round(style.logoScale * 100) === p
                           ? "border-ink bg-ink text-surface shadow-brutal-accent"
                           : "border-line text-ink-muted hover:border-ink hover:text-ink"
@@ -345,15 +351,15 @@ export function StylePanel({
                   format={(v) => `${v}%`}
                 />
                 <div>
-                  <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-                    Picture style
+                  <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+                    <span id={logoEdgeId}>Picture style</span>
                     <Tip
-                      label="More information about Picture style"
+                      label="Picture style"
                       text="Photo gives smooth, soft shading. Dotty gives a fun pattern of dots. Sharp gives hard, crisp edges."
                     />
-                  </span>
+                  </div>
                   <Seg<LogoEdge>
-                    ariaLabel="Picture style"
+                    aria-labelledby={logoEdgeId}
                     value={style.logoEdge}
                     onChange={(v) => patch({ logoEdge: v })}
                     options={[

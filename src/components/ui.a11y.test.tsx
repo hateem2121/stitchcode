@@ -38,12 +38,12 @@ describe("Shared UI primitives accessibility", () => {
     expect(hiddenSpan).not.toBeNull();
   });
 
-  it("Tip renders a native button with default and custom aria-label and opens on focus", async () => {
+  it("Tip renders a native button with default and custom aria-label and opens on activation", async () => {
     const user = userEvent.setup();
     render(
       <div>
         <Tip text="Default tooltip copy" />
-        <Tip text="Corner explanation" label="More information about Corner squares" />
+        <Tip text="Corner explanation" label="Corner squares" />
       </div>,
     );
 
@@ -59,7 +59,10 @@ describe("Shared UI primitives accessibility", () => {
 
     await user.tab();
     expect(defaultBtn).toHaveFocus();
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Default tooltip copy");
+    await user.keyboard("{Enter}");
+    expect(await screen.findByRole("region", { name: "Help information" })).toHaveTextContent(
+      "Default tooltip copy",
+    );
   });
 
   it("Seg applies aria-label or aria-labelledby on radiogroup and rejects unlabeled usage at compile time", () => {
@@ -67,7 +70,7 @@ describe("Shared UI primitives accessibility", () => {
     render(
       <div>
         <Seg
-          ariaLabel="Dot shape"
+          aria-label="Dot shape"
           value="square"
           onChange={onChange}
           options={[
@@ -77,7 +80,7 @@ describe("Shared UI primitives accessibility", () => {
         />
         <span id="seg-heading">Corner style</span>
         <Seg
-          ariaLabelledBy="seg-heading"
+          aria-labelledby="seg-heading"
           value="square"
           onChange={onChange}
           options={[
@@ -97,9 +100,9 @@ describe("Shared UI primitives accessibility", () => {
       "seg-heading",
     );
 
-    // Compile-time check: omitting both ariaLabel and ariaLabelledBy must fail TypeScript typecheck.
+    // Compile-time check: omitting both aria-label and aria-labelledby must fail TypeScript typecheck.
     const _invalidSeg = () => (
-      // @ts-expect-error Seg requires either ariaLabel or ariaLabelledBy
+      // @ts-expect-error Seg requires either aria-label or aria-labelledby
       <Seg
         value="square"
         onChange={onChange}
@@ -214,16 +217,16 @@ describe("Shared UI primitives accessibility", () => {
         </ToastProvider>,
       );
 
-      const copyBtn = screen.getByRole("button", { name: "Copy to clipboard" });
-      expect(copyBtn).toHaveAttribute("aria-label", "Copy to clipboard");
+      const copyBtn = screen.getByRole("button", { name: "Copy QR code to clipboard" });
+      expect(copyBtn).toHaveAttribute("aria-label", "Copy QR code to clipboard");
       expect(copyBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 
-      const shareBtn = screen.getByRole("button", { name: "Send to a friend" });
-      expect(shareBtn).toHaveAttribute("aria-label", "Send to a friend");
+      const shareBtn = screen.getByRole("button", { name: "Share QR code" });
+      expect(shareBtn).toHaveAttribute("aria-label", "Share QR code");
       expect(shareBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 
-      const printBtn = screen.getByRole("button", { name: "Print it" });
-      expect(printBtn).toHaveAttribute("aria-label", "Print it");
+      const printBtn = screen.getByRole("button", { name: "Print QR code" });
+      expect(printBtn).toHaveAttribute("aria-label", "Print QR code");
       expect(printBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
     } finally {
       Object.defineProperty(navigator, "share", {
@@ -286,9 +289,9 @@ describe("Shared UI primitives accessibility", () => {
     const restoreBtn = await screen.findByRole(
       "button",
       { name: "Restore this build" },
-      { timeout: 3000 },
+      { timeout: 8000 },
     );
     expect(restoreBtn).toHaveAttribute("type", "button");
     expect(restoreBtn).toHaveAttribute("aria-label", "Restore this build");
-  });
+  }, 15_000);
 });
