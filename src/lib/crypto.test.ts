@@ -141,6 +141,50 @@ describe("crypto vault v2", () => {
     ]);
   });
 
+  it("unlocks persisted passphrase metadata that includes a legacy verifier field", async () => {
+    await openVault();
+    await vaultSet("history", [{ id: "legacy-v", ts: 2, payload: "legacy-secret" }]);
+    await expect(setPassphrase("warp-and-weft")).resolves.toBe(true);
+
+    /* Inspect persisted meta record: new writes omit verifier, and injecting a
+       legacy verifier field must still unlock cleanly after reload. */
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open("stitchcode-vault", 1);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    try {
+      const meta = await new Promise<{ v: number; wrap: Record<string, unknown> }>(
+        (resolve, reject) => {
+          const tx = db.transaction("kv", "readonly");
+          const req = tx.objectStore("kv").get("meta");
+          req.onsuccess = () => resolve(req.result as { v: number; wrap: Record<string, unknown> });
+          req.onerror = () => reject(req.error);
+        },
+      );
+      expect(meta.wrap).not.toHaveProperty("verifier");
+
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction("kv", "readwrite");
+        tx.objectStore("kv").put(
+          { ...meta, wrap: { ...meta.wrap, verifier: "legacy-sealed-verifier" } },
+          "meta",
+        );
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+
+    await expect(reopenVault()).resolves.toBe("locked");
+    await expect(unlockVault("wrong-passphrase")).resolves.toBe(false);
+    await expect(unlockVault("warp-and-weft")).resolves.toBe(true);
+    expect(await vaultGet<Array<{ id: string; payload: string }>>("history")).toEqual([
+      { id: "legacy-v", ts: 2, payload: "legacy-secret" },
+    ]);
+  });
+
   it("removing the passphrase returns to the device tier", async () => {
     await openVault();
     await setPassphrase("warp-and-weft");
