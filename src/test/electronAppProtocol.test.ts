@@ -123,12 +123,19 @@ describe("resolveAppProtocolPath & createAppProtocolHandler", () => {
     expect(encodedSlash).toEqual({ ok: false, status: 403, message: "Forbidden" });
   });
 
-  it("blocks non-local hosts with 403", async () => {
+  it("blocks non-local hosts and embedded credentials with 403", async () => {
     const fetchFile = vi.fn(async () => new Response("leaked", { status: 200 }));
     const handler = createAppProtocolHandler(DIST_ROOT, fetchFile);
 
-    const res = await handler({ url: "app://evil/index.html" });
-    expect(res.status).toBe(403);
+    for (const url of [
+      "app://evil/index.html",
+      "app://user@local/index.html",
+      "app://user:pass@local/index.html",
+    ]) {
+      const res = await handler({ url });
+      expect(res.status).toBe(403);
+    }
+
     expect(fetchFile).not.toHaveBeenCalled();
   });
 

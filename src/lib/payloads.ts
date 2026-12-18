@@ -3,6 +3,7 @@
 /* ------------------------------------------------------------------ */
 
 import type { ECLevel } from "./qr";
+import { SITE_URL } from "./site";
 
 export type QRType = "url" | "text" | "wifi" | "vcard" | "email" | "sms" | "phone";
 
@@ -55,7 +56,7 @@ export interface FormState {
 }
 
 export const DEFAULT_FORMS: FormState = {
-  url: "https://qrsmith.studio",
+  url: SITE_URL,
   text: "",
   wifi: { ssid: "", password: "", encryption: "WPA", hidden: false },
   vcard: {
@@ -79,7 +80,10 @@ function wifiEscape(v: string): string {
 }
 
 function vcardEscape(v: string): string {
-  return v.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/([;,])/g, "\\$1");
+  return sanitizeText(v)
+    .replace(/\\/g, "\\\\")
+    .replace(/\r\n|\r|\n/g, "\\n")
+    .replace(/([;,])/g, "\\$1");
 }
 
 export function normalizeUrl(raw: string): string {
@@ -142,8 +146,10 @@ export function buildPayload(type: QRType, f: FormState): string {
     }
     case "email": {
       const e = f.email;
-      // Sanitize recipient to prevent header injection
-      const safeTo = e.to.trim().replace(/[\r\n]/g, "");
+      // Sanitize and percent-encode recipient per RFC 6068 to prevent mailto: header/fragment injection
+      const safeTo = encodeURIComponent(e.to.trim().replace(/[\r\n]/g, ""))
+        .replace(/%40/g, "@")
+        .replace(/%2B/g, "+");
       const qs: string[] = [];
       if (e.subject) qs.push(`subject=${encodeURIComponent(e.subject.replace(/[\r\n]/g, ""))}`);
       if (e.body) qs.push(`body=${encodeURIComponent(e.body.replace(/[\r\n]/g, ""))}`);
@@ -160,7 +166,10 @@ export function buildPayload(type: QRType, f: FormState): string {
 
 /* ------------------------- validation ----------------------------- */
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+// Reject whitespace, URI delimiters (?, &, #, =, %, /, \, ,), and ASCII control characters;
+// require valid hostname labels (letters, digits, hyphens, dots) in the domain part.
+// eslint-disable-next-line no-control-regex -- rejecting control characters is intentional
+const EMAIL_RE = /^[^\s@?&#=%/\\,\u0000-\u001F\u007F]+@(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9]$/;
 /**
  * QR Code capacity limits (bytes) for Version 40 at each error correction level.
  * Based on ISO/IEC 18004 specifications — maximum byte-mode capacity.
@@ -223,6 +232,14 @@ export function validate(type: QRType, f: FormState, ec: ECLevel = "L"): string[
         return ["Add at least a first or last name"];
       if (f.vcard.email && !EMAIL_RE.test(f.vcard.email.trim()))
         return ["The contact email looks invalid"];
+      if (f.vcard.website.trim()) {
+        const u = normalizeUrl(f.vcard.website);
+        if (!u) return ["Website URLs start with http:// or https://"];
+        // eslint-disable-next-line no-control-regex -- rejecting control characters in URLs
+        if (/\s|[\u0000-\u001F\u007F]/.test(u) || !isValidHref(u)) {
+          return ["The contact website doesn't parse as a valid URL"];
+        }
+      }
 
       const testPayload = buildPayload("vcard", f);
       const bytes = new TextEncoder().encode(testPayload).length;

@@ -4,6 +4,8 @@ import { Plus, ShieldCheck, Ruler, Contrast, Aperture, Printer, BookOpen, Micros
 import { Reveal, Tele, Decode } from "./ui";
 import DOMPurify from "dompurify";
 import { createMatrix, renderSVG } from "../lib/qr";
+import { siteUrl } from "../lib/site";
+import { FAQS } from "../data/siteMetadata";
 
 /* ------------------------------------------------------------------ */
 /* Field manual — numbered print rules                                 */
@@ -86,7 +88,7 @@ export function Checklist() {
               <span className="flex h-10 w-10 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-accent/15 text-accent2">
                 <r.icon size={19} />
               </span>
-              <span className="font-mono text-[26px] font-bold leading-none text-line">{String(i + 1).padStart(2, "0")}</span>
+              <span className="font-mono text-[26px] font-bold leading-none text-ink-muted">{String(i + 1).padStart(2, "0")}</span>
             </div>
             <h3 className="mb-2 text-[15px] font-black tracking-tight text-ink">{r.title}</h3>
             <p className="text-[12.5px] font-medium leading-relaxed text-ink-dim">{r.body}</p>
@@ -100,29 +102,6 @@ export function Checklist() {
 /* ------------------------------------------------------------------ */
 /* FAQ accordion                                                       */
 /* ------------------------------------------------------------------ */
-const FAQS = [
-  {
-    q: "Are my codes generated on a server?",
-    a: "No. Everything happens right in your browser — building, styling and saving. Nothing you type is ever sent anywhere, which is also why the whole tool keeps working with no internet.",
-  },
-  {
-    q: "How big can I print my code?",
-    a: "As large as you like. The SVG export is true vector, so a billboard is as sharp as a business card. For PNG, pick 2048px for large-format work and check the 300-DPI size readout under the proof.",
-  },
-  {
-    q: "How does my picture get into the code?",
-    a: "Two ways, and it's never just pasted on top. 'Behind the code' turns your picture into a soft pattern, then redraws the whole code over it — every dark dot and every light dot — so your picture peeks through the gaps of the code's own lattice and nothing important is ever covered. It's safe at any size, even filling the entire code. 'Into the code' lets your picture take the place of some of the code's dots, which looks bolder, so keep it under about a quarter of the code. Either way, the app scans your code back with a real decoder as you build, so you always know it works before you print.",
-  },
-  {
-    q: "Why does the app want a light background?",
-    a: "Phone cameras are built to read a dark code on a light background. A light code on a dark background fails on a lot of real phones, so the scan report warns you about it.",
-  },
-  {
-    q: "What's the blank border for?",
-    a: "It's the empty space that shows a scanner exactly where the code begins. It needs to be at least four squares wide — the app measures yours as you build and warns you the moment it gets too thin.",
-  },
-];
-
 export function FAQ() {
   const [open, setOpen] = useState<number | null>(0);
   return (
@@ -145,6 +124,7 @@ export function FAQ() {
             >
               <h3 className="m-0">
                 <button
+                  id={`faq-trigger-${i}`}
                   type="button"
                   aria-expanded={isOpen}
                   aria-controls={`faq-panel-${i}`}
@@ -163,21 +143,18 @@ export function FAQ() {
                 </motion.span>
                 </button>
               </h3>
-              <AnimatePresence initial={false}>
-                {isOpen && (
-                  <motion.div
-                    id={`faq-panel-${i}`}
-                    role="region"
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                    className="overflow-hidden"
-                  >
-                    <p className="px-5 pb-5 text-[13px] font-medium leading-relaxed text-ink-dim">{f.a}</p>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              <div
+                id={`faq-panel-${i}`}
+                role="region"
+                aria-labelledby={`faq-trigger-${i}`}
+                className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
+                  isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                }`}
+              >
+                <div className="min-h-0 overflow-hidden">
+                  <p className="px-5 pb-5 text-[13px] font-medium leading-relaxed text-ink-dim">{f.a}</p>
+                </div>
+              </div>
             </div>
           );
         })}
@@ -189,9 +166,10 @@ export function FAQ() {
 /* ------------------------------------------------------------------ */
 /* Anatomy — an interactive tour of a real code's working parts        */
 /* ------------------------------------------------------------------ */
-const ANATOMY_PAYLOAD =
-  "https://stitchcode.run/inside-a-qr-code?finders=7x7-corner-squares&timing=alternating-line" +
-  "&alignment=5x5-target&version=name-tag&format=safety-bits&data=your-message-lives-here";
+const ANATOMY_PAYLOAD = siteUrl(
+  "inside-a-qr-code?finders=7x7-corner-squares&timing=alternating-line" +
+    "&alignment=5x5-target&version=name-tag&format=safety-bits&data=your-message-lives-here",
+);
 
 interface AnatomyPart {
   id: string;
@@ -383,6 +361,9 @@ export function Anatomy() {
               >
                 <button
                   type="button"
+                  aria-expanded={on}
+                  aria-pressed={on}
+                  aria-controls={`anatomy-panel-${pt.id}`}
                   onClick={() => setActive(pt.id)}
                   className="flex w-full items-center gap-3.5 px-4 py-3 text-left"
                 >
@@ -397,21 +378,19 @@ export function Anatomy() {
                     {pt.name}
                   </span>
                 </button>
-                <AnimatePresence initial={false}>
-                  {on && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: "auto", opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                      className="overflow-hidden"
-                    >
-                      <p className="px-4 pb-4 pl-[58px] text-[13px] font-medium leading-relaxed text-ink-dim">
-                        {pt.body}
-                      </p>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                <div
+                  id={`anatomy-panel-${pt.id}`}
+                  role="region"
+                  className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
+                    on ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                  }`}
+                >
+                  <div className="min-h-0 overflow-hidden">
+                    <p className="px-4 pb-4 pl-[58px] text-[13px] font-medium leading-relaxed text-ink-dim">
+                      {pt.body}
+                    </p>
+                  </div>
+                </div>
               </div>
             );
           })}

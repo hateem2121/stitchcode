@@ -14,11 +14,13 @@
  */
 const { app, BrowserWindow, Menu, net, protocol, session, shell } = require('electron');
 const path = require('path');
-const { createAppProtocolHandler, isAppUrl } = require('./appProtocol.cjs');
+const { createAppProtocolHandler } = require('./appProtocol.cjs');
+const { createIsAppUrl } = require('./appUrl.cjs');
 
 /* electron:dev sets this (cross-env) — the packaged app loads the build */
 const DEV_URL = process.env.ELECTRON_RENDERER_URL;
 const DIST_ROOT = path.resolve(__dirname, '../dist');
+const isAppUrl = createIsAppUrl(DEV_URL);
 
 const CSP =
   "default-src 'self'; " +
@@ -70,7 +72,6 @@ function createWindow() {
     width: 1200,
     height: 800,
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
       webSecurity: true,
@@ -110,7 +111,7 @@ protocol.registerSchemesAsPrivileged([
 
 app.on('web-contents-created', (_event, contents) => {
   contents.on('will-navigate', (event, url) => {
-    if (!isAppUrl(url, DEV_URL)) event.preventDefault();
+    if (!isAppUrl(url)) event.preventDefault();
   });
   contents.on('will-attach-webview', (event) => {
     event.preventDefault();
@@ -154,3 +155,5 @@ app.on('window-all-closed', () => {
     app.quit();
   }
 });
+
+module.exports = { isAppUrl };

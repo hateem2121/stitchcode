@@ -1,25 +1,8 @@
 const path = require('path');
 const { pathToFileURL } = require('node:url');
+const { isAppUrl } = require('./appUrl.cjs');
 
 const APP_HOST = 'local';
-
-/**
- * Checks whether a URL belongs to the StitchCode renderer origin.
- *
- * @param {string} url
- * @param {string | undefined} [devUrl]
- * @returns {boolean}
- */
-function isAppUrl(url, devUrl) {
-  if (devUrl) return url.startsWith(devUrl);
-  let parsed;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return false;
-  }
-  return parsed.protocol === 'app:' && parsed.host === APP_HOST;
-}
 
 /**
  * Resolves and validates an `app://local/...` request URL against the
@@ -42,7 +25,12 @@ function resolveAppProtocolPath(requestUrl, distRoot) {
     return { ok: false, status: 400, message: 'Bad Request' };
   }
 
-  if (url.protocol !== 'app:' || url.host !== APP_HOST) {
+  if (
+    url.protocol !== 'app:' ||
+    url.host !== APP_HOST ||
+    url.username !== '' ||
+    url.password !== ''
+  ) {
     return { ok: false, status: 403, message: 'Forbidden' };
   }
 

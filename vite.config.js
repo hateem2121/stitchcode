@@ -2,6 +2,12 @@ import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import {
+  DEFAULT_SITE_URL,
+  buildJsonLdGraph,
+  buildSitemapXml,
+  serializeJsonLd,
+} from "./src/data/siteMetadata.ts";
 
 /**
  * Emits sw.js with its VERSION stamped from package.json at build time —
@@ -29,6 +35,42 @@ function serviceWorkerVersionPlugin() {
 }
 
 /**
+ * Injects the single-source schema.org JSON-LD @graph into index.html and
+ * emits sitemap.xml using the canonical site URL (while keeping `base: "./"`
+ * intact for Electron and portable builds).
+ */
+function seoMetadataPlugin() {
+  let version = "0.0.0";
+  let siteUrl = DEFAULT_SITE_URL;
+  return {
+    name: "stitchcode-seo-metadata",
+    apply: "build",
+    buildStart() {
+      version = JSON.parse(readFileSync("./package.json", "utf8")).version;
+      siteUrl = process.env.VITE_SITE_URL || process.env.SITE_URL || DEFAULT_SITE_URL;
+    },
+    transformIndexHtml() {
+      const jsonLd = serializeJsonLd(buildJsonLdGraph(version, siteUrl));
+      return [
+        {
+          tag: "script",
+          attrs: { type: "application/ld+json" },
+          children: jsonLd,
+          injectTo: "head",
+        },
+      ];
+    },
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "sitemap.xml",
+        source: buildSitemapXml(siteUrl),
+      });
+    },
+  };
+}
+
+/**
  * The production index.html ships a strict CSP meta tag. In dev, Vite injects
  * an inline HMR/react-refresh preamble that CSP would block — so during
  * `vite` (serve mode only) this plugin swaps the meta tag for a relaxed one.
@@ -46,6 +88,35 @@ function devCspPlugin() {
   };
 }
 
+/**
+ * Normalize VITE_SITE_URL to always end with a single trailing slash, falling
+ * back to the default GitHub Pages origin when unset, blank, or slash-only.
+ */
+function resolveSiteUrl(raw) {
+  const trimmed = typeof raw === "string" ? raw.trim().replace(/\/+$/, "") : "";
+  return trimmed ? `${trimmed}/` : DEFAULT_SITE_URL;
+}
+
+/**
+ * Injects the canonical site origin and same-host og-image.png URL into
+ * index.html during both serve and build.
+ */
+function siteMetaPlugin() {
+  let siteUrl = DEFAULT_SITE_URL;
+  return {
+    name: "stitchcode-site-meta",
+    configResolved(config) {
+      siteUrl = resolveSiteUrl(process.env.VITE_SITE_URL ?? config.env?.VITE_SITE_URL);
+    },
+    transformIndexHtml(html) {
+      const ogImageUrl = `${siteUrl}og-image.png`;
+      return html
+        .replaceAll("__SITE_URL__", siteUrl)
+        .replaceAll("__OG_IMAGE_URL__", ogImageUrl);
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     react({
@@ -54,8 +125,10 @@ export default defineConfig({
       babel: { plugins: [["babel-plugin-react-compiler", {}]] },
     }),
     tailwindcss(),
+    siteMetaPlugin(),
     devCspPlugin(),
     serviceWorkerVersionPlugin(),
+    seoMetadataPlugin(),
   ],
   base: "./",
   server: {
@@ -73,14 +146,19 @@ export default defineConfig({
       },
       output: {
         // Whole-path-segment matching (the old substring `includes` also
-        // captured unrelated packages). jsQR group disappears with the
-        // barcode-detector swap.
-        advancedChunks: {
+        // captured unrelated packages). Keep statically imported `dompurify`
+        // separate from lazily imported `barcode-detector` / `zxing-wasm` so
+        // startup does not preload the decoder fallback.
+        codeSplitting: {
           groups: [
             { name: "vendor-react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: "vendor-motion", test: /node_modules[\\/](motion|framer-motion)[\\/]/ },
             { name: "vendor-ui", test: /node_modules[\\/](@radix-ui|lucide-react|@dnd-kit)[\\/]/ },
-            { name: "vendor-qr", test: /node_modules[\\/](qrcode|dompurify|barcode-detector|zxing-wasm)[\\/]/ },
+            { name: "vendor-dompurify", test: /node_modules[\\/]dompurify[\\/]/ },
+            {
+              name: "vendor-barcode-detector",
+              test: /node_modules[\\/](barcode-detector|zxing-wasm)[\\/]/,
+            },
           ],
         },
       },
