@@ -14,6 +14,7 @@ import {
 } from "../lib/qr";
 import { toRenderOptions, type StyleState } from "../lib/style";
 import { INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
+import { PrintLoupe } from "./PrintLoupe";
 import { IndustrialCard, PassFail, Pill, SpecCell, Tele, useToast } from "./ui";
 
 const SUBSTRATES = [
@@ -24,7 +25,6 @@ const SUBSTRATES = [
   { id: "nylon", label: "Nylon", finish: "jacket fabric", cls: "sub-nylon", color: "#d3d9e1" },
 ] as const;
 
-const LOUPE_ZOOM = 3.2;
 type SubstrateId = (typeof SUBSTRATES)[number]["id"];
 
 interface Check {
@@ -67,26 +67,6 @@ export function PreviewPanel({
     ms?: number;
   } | null>(null);
   const decodeReq = useRef(0);
-
-  /* print-shop loupe: magnify the squares under the cursor */
-  const [lens, setLens] = useState<{ x: number; y: number; w: number } | null>(null);
-  const lensRaf = useRef(0);
-  const finePointer = useMemo(
-    () => typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches,
-    [],
-  );
-  const onScopeMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!finePointer) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - r.left;
-    const y = e.clientY - r.top;
-    cancelAnimationFrame(lensRaf.current);
-    lensRaf.current = requestAnimationFrame(() => setLens({ x, y, w: r.width }));
-  };
-  const onScopeLeave = () => {
-    cancelAnimationFrame(lensRaf.current);
-    setLens(null);
-  };
   const sub = SUBSTRATES.find((s) => s.id === substrate)!;
 
   /* style state → renderer options (merged-logo grid included) */
@@ -377,35 +357,11 @@ export function PreviewPanel({
             on {sub.label.toLowerCase()} · {sub.finish}
           </span>
           {matrix ? (
-            <div className="relative w-full max-w-[300px]">
-              <div
-                key={`${payload}:${style.fg}:${style.bg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
-                className="qr-pop qr-live"
-                dangerouslySetInnerHTML={{ __html: printed }}
-                onPointerMove={onScopeMove}
-                onPointerLeave={onScopeLeave}
-              />
-              {lens && (
-                <div
-                  className="pointer-events-none absolute z-20 h-[132px] w-[132px] overflow-hidden rounded-full border-[1.5px] border-ink shadow-brutal"
-                  style={{ left: lens.x - 66, top: lens.y - 66, background: sub.color }}
-                  aria-hidden
-                >
-                  <div
-                    className="qr-live absolute"
-                    style={{ width: lens.w * LOUPE_ZOOM, left: 66 - lens.x * LOUPE_ZOOM, top: 66 - lens.y * LOUPE_ZOOM }}
-                    dangerouslySetInnerHTML={{ __html: printed }}
-                  />
-                  <span className="absolute left-1/2 top-1/2 h-[15px] w-[1.5px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
-                  <span className="absolute left-1/2 top-1/2 h-[1.5px] w-[15px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
-                </div>
-              )}
-              {finePointer && !lens && (
-                <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
-                  hover to magnify
-                </span>
-              )}
-            </div>
+            <PrintLoupe
+              printed={printed}
+              substrateColor={sub.color}
+              previewKey={`${payload}:${style.fg}:${style.bg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
+            />
           ) : (
             <div className="flex aspect-square w-full max-w-[300px] flex-col items-center justify-center gap-3 rounded-[10px] border-[1.5px] border-dashed border-ink/30 bg-surface/70 text-center backdrop-blur-[1px]">
               <ScanLine size={28} className="text-accent2" />
@@ -615,15 +571,20 @@ function PrintSheet({
 }) {
   const cm = ((style.exportPx / 300) * 2.54).toFixed(1);
   /* print exports always carry the 4-module quiet zone; sanitized like
-     every other innerHTML sink (the esc() pass in the renderer is layer 1) */
-  const svg = DOMPurify.sanitize(
-    renderSVG(
-      matrix,
-      { ...toRenderOptions(style, logoGrid, logoN), margin: Math.max(4, style.margin) },
-      640,
-    ),
-    { USE_PROFILES: { svg: true, svgFilters: true } },
-  );
+     every other innerHTML sink (the esc() pass in the renderer is layer 1).
+     Only compute when the print dialog is open so closed proofs never
+     re-render or re-sanitize on unrelated PreviewPanel updates. */
+  const svg = useMemo(() => {
+    if (!open) return "";
+    return DOMPurify.sanitize(
+      renderSVG(
+        matrix,
+        { ...toRenderOptions(style, logoGrid, logoN), margin: Math.max(4, style.margin) },
+        640,
+      ),
+      { USE_PROFILES: { svg: true, svgFilters: true } },
+    );
+  }, [open, matrix, style, logoGrid, logoN]);
   const date = new Date().toLocaleDateString(undefined, {
     day: "2-digit",
     month: "short",
