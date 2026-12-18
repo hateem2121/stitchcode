@@ -3,7 +3,7 @@ import {
   ArrowDownUp,
   Upload,
   Trash2,
-  AlertTriangle,
+  TriangleAlert,
   Palette,
   Sparkles,
   RotateCcw,
@@ -220,7 +220,7 @@ export function StylePanel({
             <span className="flex items-center gap-2">
               {hasPrintWarning && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-warn/50 bg-warn/10 px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.06em] text-warn">
-                  <AlertTriangle size={10} /> Check
+                  <TriangleAlert size={10} /> Check
                 </span>
               )}
               <span className="font-mono text-[11px] font-semibold text-ink-muted">
@@ -265,7 +265,7 @@ export function StylePanel({
                   />
                   {style.margin < 4 && (
                     <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-warn">
-                      <AlertTriangle size={12} /> Too thin — scanners need at least 4 squares
+                      <TriangleAlert size={12} /> Too thin — scanners need at least 4 squares
                     </p>
                   )}
                 </div>
@@ -415,11 +415,11 @@ export function StylePanel({
                       >
                         {mergePct > INLAY_AREA_SAFE * 100 ? (
                           <>
-                            <AlertTriangle size={12} /> Too busy to scan — make your picture smaller
+                            <TriangleAlert size={12} /> Too busy to scan — make your picture smaller
                           </>
                         ) : mergePct > INLAY_AREA_WARN * 100 ? (
                           <>
-                            <AlertTriangle size={12} /> Getting busy — try more Fade or a smaller picture
+                            <TriangleAlert size={12} /> Getting busy — try more Fade or a smaller picture
                           </>
                         ) : (
                           <>✓ Still easy to scan</>
@@ -524,12 +524,12 @@ export function StylePanel({
           )}
           {style.logo && style.logoMode === "inlay" && style.ec !== "H" && (
             <p className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-danger">
-              <AlertTriangle size={12} /> "Into the code" needs the Safety level set to H — or use "Behind the code".
+              <TriangleAlert size={12} /> "Into the code" needs the Safety level set to H — or use "Behind the code".
             </p>
           )}
           {style.logo && logoWarning && (
             <p className="mt-2 flex items-start gap-1.5 text-[11px] font-bold leading-snug text-warn">
-              <AlertTriangle size={12} className="mt-0.5 shrink-0" /> {logoWarning}
+              <TriangleAlert size={12} className="mt-0.5 shrink-0" /> {logoWarning}
             </p>
           )}
           {!style.logo && (
