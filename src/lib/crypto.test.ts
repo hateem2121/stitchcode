@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   openVault,
   vaultGet,
@@ -10,6 +10,47 @@ import {
   PASSPHRASE_MIN,
   __resetVaultForTests,
 } from "./crypto";
+
+function rawIdbGet<T>(key: string): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("stitchcode-vault", 1);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction("kv", "readonly");
+      const getReq = tx.objectStore("kv").get(key);
+      getReq.onsuccess = () => {
+        const res = getReq.result as T | undefined;
+        db.close();
+        resolve(res);
+      };
+      getReq.onerror = () => {
+        db.close();
+        reject(getReq.error);
+      };
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function rawIdbPut(key: string, value: unknown): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("stitchcode-vault", 1);
+    req.onsuccess = () => {
+      const db = req.result;
+      const tx = db.transaction("kv", "readwrite");
+      tx.objectStore("kv").put(value, key);
+      tx.oncomplete = () => {
+        db.close();
+        resolve();
+      };
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error);
+      };
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
 
 /** Fresh vault (and fresh session) for every test. */
 async function resetVault(): Promise<void> {
@@ -162,5 +203,120 @@ describe("crypto vault v2", () => {
     await openVault();
     expect(await vaultGet("history")).toBeNull();
     expect(localStorage.getItem("__enc:stitchcode:history")).toBeNull();
+  });
+
+  it("reuses a single IndexedDB connection across vault operations", async () => {
+    const openSpy = vi.spyOn(indexedDB, "open");
+    try {
+      await openVault();
+      await vaultSet("history", [{ id: "1", ts: 1, payload: "a" }]);
+      await vaultGet("history");
+      await vaultSet("history", [{ id: "2", ts: 2, payload: "b" }]);
+      await vaultGet("history");
+      expect(openSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+
+  it("recovers cleanly when the cached IndexedDB connection fires onclose", async () => {
+    let openedDb: IDBDatabase | null = null;
+    const origOpen = indexedDB.open.bind(indexedDB);
+    const openSpy = vi.spyOn(indexedDB, "open").mockImplementation((...args) => {
+      const req = origOpen(...args);
+      req.addEventListener("success", () => {
+        openedDb = req.result;
+      });
+      return req;
+    });
+    try {
+      await openVault();
+      await vaultSet("history", [{ id: "before-close", ts: 1, payload: "ok" }]);
+      expect(openSpy).toHaveBeenCalledTimes(1);
+      expect(openedDb).not.toBeNull();
+
+      // Simulate unexpected database close
+      const db = openedDb as unknown as IDBDatabase;
+      db.close();
+      db.onclose?.(new Event("close"));
+
+      // Next operation must reopen cleanly and succeed
+      expect(await vaultGet<Array<{ id: string }>>("history")).toEqual([
+        { id: "before-close", ts: 1, payload: "ok" },
+      ]);
+      expect(openSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+
+  it("closes and reopens cleanly on onversionchange (e.g. deleteDatabase)", async () => {
+    const openSpy = vi.spyOn(indexedDB, "open");
+    try {
+      await openVault();
+      await vaultSet("history", [{ id: "v", ts: 1, payload: "ok" }]);
+      expect(openSpy).toHaveBeenCalledTimes(1);
+
+      // Deleting the database while the singleton handle is open triggers onversionchange;
+      // the handler must close the cached handle so deleteDatabase completes without hanging.
+      const deleted = await new Promise<string>((resolve) => {
+        const req = indexedDB.deleteDatabase("stitchcode-vault");
+        req.onsuccess = () => resolve("success");
+        req.onerror = () => resolve("error");
+        req.onblocked = () => resolve("blocked");
+      });
+      expect(deleted).toBe("success");
+
+      // Next operation reopens a fresh handle without throwing
+      expect(await vaultGet("history")).toBeNull();
+      expect(openSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+
+  it("stores encrypted BlobRecord.ct natively as Uint8Array", async () => {
+    await openVault();
+    const payload = [{ id: "bin", ts: 10, payload: "https://binary.example" }];
+    await vaultSet("history", payload);
+
+    const raw = await rawIdbGet<{ v: number; ct: unknown }>("history");
+    expect(raw?.v).toBe(2);
+    expect(ArrayBuffer.isView(raw?.ct)).toBe(true);
+    expect(Object.prototype.toString.call(raw?.ct)).toBe("[object Uint8Array]");
+    expect((raw?.ct as Uint8Array).byteLength).toBeGreaterThan(12);
+    expect(await vaultGet("history")).toEqual(payload);
+  });
+
+  it("decrypts legacy Base64-encoded BlobRecord.ct strings", async () => {
+    await openVault();
+    const payload = [{ id: "b64", ts: 20, payload: "https://legacy-b64.example" }];
+    await vaultSet("history", payload);
+
+    const raw = await rawIdbGet<{ v: number; ct: Uint8Array }>("history");
+    expect(ArrayBuffer.isView(raw?.ct)).toBe(true);
+    expect(Object.prototype.toString.call(raw?.ct)).toBe("[object Uint8Array]");
+
+    // Re-encode the binary iv|ct as a legacy Base64 string and write back
+    let binary = "";
+    for (const byte of raw!.ct) binary += String.fromCharCode(byte);
+    const legacyB64 = btoa(binary);
+    await rawIdbPut("history", { v: 2, ct: legacyB64 });
+
+    const storedLegacy = await rawIdbGet<{ v: number; ct: unknown }>("history");
+    expect(typeof storedLegacy?.ct).toBe("string");
+    expect(await vaultGet("history")).toEqual(payload);
+  });
+
+  it("throws authentication error when binary ciphertext bytes are tampered", async () => {
+    await openVault();
+    await vaultSet("history", [{ id: "tamper", ts: 30, payload: "secret" }]);
+
+    const raw = await rawIdbGet<{ v: number; ct: Uint8Array }>("history");
+    const tampered = new Uint8Array(raw!.ct);
+    tampered[tampered.length - 1] ^= 0xff;
+    await rawIdbPut("history", { v: 2, ct: tampered });
+
+    await expect(vaultGet("history")).rejects.toThrow(/failed authentication/i);
   });
 });
