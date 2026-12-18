@@ -117,6 +117,8 @@ export function Pill({
   disabled,
   type = "button",
   title,
+  "aria-label": ariaLabel,
+  "aria-pressed": ariaPressed,
 }: {
   children: ReactNode;
   onClick?: () => void;
@@ -125,6 +127,8 @@ export function Pill({
   disabled?: boolean;
   type?: "button" | "submit";
   title?: string;
+  "aria-label"?: string;
+  "aria-pressed"?: boolean;
 }) {
   const base =
     "inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[13px] font-extrabold uppercase tracking-[0.08em] border-[1.5px] border-ink transition-colors select-none";
@@ -137,6 +141,8 @@ export function Pill({
     <motion.button
       type={type}
       title={title}
+      aria-label={ariaLabel}
+      aria-pressed={ariaPressed}
       disabled={disabled}
       onClick={onClick}
       whileHover={disabled ? undefined : { scale: 1.03, y: -1 }}
@@ -274,7 +280,8 @@ export function Decode({
   }, [text, delay, reduced]);
 
   return (
-    <span ref={ref} className={className} aria-label={text}>
+    <span ref={ref} className={className}>
+      <span className="sr-only">{text}</span>
       <span aria-hidden="true">{reduced ? text : out}</span>
     </span>
   );
@@ -283,17 +290,23 @@ export function Decode({
 /* ------------------------------------------------------------------ */
 /* Segmented control                                                   */
 /* ------------------------------------------------------------------ */
+type SegLabelProps =
+  | { ariaLabel: string; ariaLabelledBy?: string }
+  | { ariaLabel?: string; ariaLabelledBy: string };
+
 export function Seg<T extends string>({
   options,
   value,
   onChange,
   className = "",
+  ariaLabel,
+  ariaLabelledBy,
 }: {
   options: Array<{ value: T; label: ReactNode; title?: string }>;
   value: T;
   onChange: (v: T) => void;
   className?: string;
-}) {
+} & SegLabelProps) {
   const gid = useId();
   const btns = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -318,6 +331,8 @@ export function Seg<T extends string>({
     <div
       className={`inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1 ${className}`}
       role="radiogroup"
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabelledBy}
       onKeyDown={onKey}
     >
       {options.map((o, i) => {
@@ -380,7 +395,7 @@ export function SliderRow({
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
           {label}
-          {tip && <Tip text={tip} />}
+          {tip && <Tip text={tip} label={`More information about ${label}`} />}
         </span>
         <span className="rounded-[5px] border border-line bg-surface2 px-1.5 py-[1px] font-mono text-[11px] font-bold text-ink">
           {format ? format(value) : value}
@@ -490,7 +505,15 @@ export function SpecCell({
 /* ------------------------------------------------------------------ */
 /* Radix tooltip                                                       */
 /* ------------------------------------------------------------------ */
-export function Tip({ text, children }: { text: string; children?: ReactNode }) {
+export function Tip({
+  text,
+  label = "More information",
+  children,
+}: {
+  text: string;
+  label?: string;
+  children?: ReactNode;
+}) {
   return (
     <RadixTooltip.Provider delayDuration={120}>
       <RadixTooltip.Root>
@@ -498,12 +521,13 @@ export function Tip({ text, children }: { text: string; children?: ReactNode }) 
           <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
         ) : (
           <RadixTooltip.Trigger asChild>
-            <span
-              tabIndex={0}
+            <button
+              type="button"
+              aria-label={label}
               className="inline-flex cursor-help items-center text-ink-muted hover:text-accent"
             >
-              <Info size={12} />
-            </span>
+              <Info size={12} aria-hidden="true" />
+            </button>
           </RadixTooltip.Trigger>
         )}
         <RadixTooltip.Portal>
@@ -540,7 +564,7 @@ export function SelectField<T extends string>({
     <div>
       <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
         {label}
-        {tip && <Tip text={tip} />}
+        {tip && <Tip text={tip} label={`More information about ${label}`} />}
       </span>
       <RadixSelect.Root value={value} onValueChange={(v) => onChange(v as T)}>
         <RadixSelect.Trigger aria-label={label} className="flex w-full items-center justify-between gap-2 rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-2 text-[12.5px] font-bold text-ink shadow-brutal-sm transition-shadow hover:shadow-brutal data-[state=open]:shadow-brutal">

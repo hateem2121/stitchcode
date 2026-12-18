@@ -524,19 +524,20 @@ export function PreviewPanel({
         <div className="p-5">
           <div className="flex flex-col gap-2.5 sm:flex-row">
             <Pill onClick={onDownloadPng} disabled={!matrix} className="flex-1">
-              <Download size={15} /> Save image
+              <Download size={15} aria-hidden="true" /> Save image
             </Pill>
             <Pill variant="dark" onClick={onDownloadSvg} disabled={!matrix} className="flex-1">
-              <ImageIcon size={15} /> Save SVG
+              <ImageIcon size={15} aria-hidden="true" /> Save SVG
             </Pill>
             <Pill
               variant="ghost"
               onClick={onCopy}
               disabled={!matrix}
               title="Copy to clipboard"
+              aria-label="Copy to clipboard"
               className="!px-4"
             >
-              <Copy size={15} />
+              <Copy size={15} aria-hidden="true" />
             </Pill>
             {canShare && (
               <Pill
@@ -544,9 +545,10 @@ export function PreviewPanel({
                 onClick={onShare}
                 disabled={!matrix}
                 title="Send to a friend"
+                aria-label="Send to a friend"
                 className="!px-4"
               >
-                <Share2 size={15} />
+                <Share2 size={15} aria-hidden="true" />
               </Pill>
             )}
             <Pill
@@ -554,8 +556,9 @@ export function PreviewPanel({
               onClick={() => setSheet(true)}
               disabled={!matrix}
               title="Open a ready-to-print sheet"
+              aria-label="Print it"
             >
-              <Printer size={15} /> <span className="hidden sm:inline">Print it</span>
+              <Printer size={15} aria-hidden="true" /> <span className="hidden sm:inline">Print it</span>
             </Pill>
           </div>
           {matrix && (

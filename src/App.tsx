@@ -246,7 +246,9 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
             {THEMES.map((t) => (
               <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
                 <motion.button
+                  type="button"
                   aria-label={`Switch to ${t.name} theme`}
+                  aria-pressed={theme === t.id}
                   onClick={() => onTheme(t.id)}
                   whileHover={{ scale: 1.12 }}
                   whileTap={{ scale: 0.9 }}
@@ -268,6 +270,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
             ))}
             <Tip text="Surprise me with a theme">
               <motion.button
+                type="button"
                 aria-label="Random theme"
                 onClick={() => {
                   const others = THEMES.filter((t) => t.id !== theme);
@@ -278,7 +281,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                 transition={{ type: "spring", stiffness: 500, damping: 24 }}
                 className="ml-0.5 flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink"
               >
-                <Shuffle size={11} />
+                <Shuffle size={11} aria-hidden="true" />
               </motion.button>
             </Tip>
           </div>
@@ -895,8 +898,10 @@ function Workbench() {
                   className="group relative w-[124px] shrink-0 overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform hover:-translate-y-1"
                 >
                   <button
+                    type="button"
                     onClick={() => restore(item)}
                     title="Restore this build"
+                    aria-label="Restore this build"
                     className="block w-full p-2.5 text-left"
                     style={{ background: item.style.bg }}
                   >
@@ -907,11 +912,12 @@ function Workbench() {
                       {item.type} · {timeAgo(item.ts)}
                     </span>
                     <button
+                      type="button"
                       onClick={() => removeItem(item.id)}
                       aria-label="Delete from history"
                       className="text-ink-muted transition-colors hover:text-danger"
                     >
-                      <Trash2 size={12} />
+                      <Trash2 size={12} aria-hidden="true" />
                     </button>
                   </div>
                   <span className="pointer-events-none absolute inset-x-0 bottom-8 flex justify-center opacity-0 transition-opacity group-hover:opacity-100">

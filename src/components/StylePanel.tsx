@@ -81,10 +81,11 @@ export function StylePanel({
           <ColorField label="Paper colour" value={style.bg} onChange={(v) => patch({ bg: v })} />
         </div>
         <button
+          type="button"
           onClick={() => patch({ fg: style.bg, bg: style.fg })}
           className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
         >
-          <ArrowDownUp size={12} /> Swap colours
+          <ArrowDownUp size={12} aria-hidden="true" /> Swap colours
         </button>
 
         {/* presets */}
@@ -96,7 +97,9 @@ export function StylePanel({
               return (
                 <button
                   key={p.name}
+                  type="button"
                   title={p.name}
+                  aria-pressed={active}
                   onClick={() => patch({ fg: p.fg, bg: p.bg })}
                   className={`flex items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
                     active
@@ -120,6 +123,7 @@ export function StylePanel({
           <div>
             <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Dot shape</span>
             <Seg<DotStyle>
+              ariaLabel="Dot shape"
               value={style.dotStyle}
               onChange={(v) => patch({ dotStyle: v })}
               options={[
@@ -132,9 +136,13 @@ export function StylePanel({
           <div>
             <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
               Corner squares
-              <Tip text="The three big squares cameras lock onto first. Square reads fastest — rounding is purely a style choice." />
+              <Tip
+                label="More information about Corner squares"
+                text="The three big squares cameras lock onto first. Square reads fastest — rounding is purely a style choice."
+              />
             </span>
             <Seg<CornerStyle>
+              ariaLabel="Corner squares"
               value={style.cornerStyle}
               onChange={(v) => patch({ cornerStyle: v })}
               options={[
@@ -201,7 +209,10 @@ export function StylePanel({
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
               Your picture in the code
-              <Tip text="Your picture actually becomes part of the code — it's not just stuck on top! Make it bigger or fade it, and the live proof tells you right away if it still scans." />
+              <Tip
+                label="More information about Your picture in the code"
+                text="Your picture actually becomes part of the code — it's not just stuck on top! Make it bigger or fade it, and the live proof tells you right away if it still scans."
+              />
             </span>
             {style.logo ? (
               <Pill variant="ghost" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={() => patch({ logo: null })}>
@@ -240,9 +251,13 @@ export function StylePanel({
                 <div>
                   <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
                     Mix style
-                    <Tip text="'Behind the code' keeps every part of the code on top of your picture, so it always scans — safe at any size, even 100%. 'Into the code' lets your picture replace some of the dots — bolder look, but keep it smaller. Either way, the code's special squares (the corners, rings and timing lines) are never touched." />
+                    <Tip
+                      label="More information about Mix style"
+                      text="'Behind the code' keeps every part of the code on top of your picture, so it always scans — safe at any size, even 100%. 'Into the code' lets your picture replace some of the dots — bolder look, but keep it smaller. Either way, the code's special squares (the corners, rings and timing lines) are never touched."
+                    />
                   </span>
                   <Seg<"stitch" | "inlay">
+                    ariaLabel="Mix style"
                     value={style.logoMode}
                     onChange={(v) => {
                       /* Inlay erases data modules — always raise safety to H */
@@ -332,9 +347,13 @@ export function StylePanel({
                 <div>
                   <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
                     Picture style
-                    <Tip text="Photo gives smooth, soft shading. Dotty gives a fun pattern of dots. Sharp gives hard, crisp edges." />
+                    <Tip
+                      label="More information about Picture style"
+                      text="Photo gives smooth, soft shading. Dotty gives a fun pattern of dots. Sharp gives hard, crisp edges."
+                    />
                   </span>
                   <Seg<LogoEdge>
+                    ariaLabel="Picture style"
                     value={style.logoEdge}
                     onChange={(v) => patch({ logoEdge: v })}
                     options={[

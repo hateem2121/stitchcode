@@ -388,13 +388,10 @@ function TextInput({
   const id = useId();
   return (
     <div className={disabled ? "opacity-45" : ""}>
-      <label
-        htmlFor={id}
-        className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim"
-      >
-        {label}
-        {tip && <Tip text={tip} />}
-      </label>
+      <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+        <label htmlFor={id}>{label}</label>
+        {tip && <Tip text={tip} label={`More information about ${label}`} />}
+      </div>
       <input
         id={id}
         value={value}

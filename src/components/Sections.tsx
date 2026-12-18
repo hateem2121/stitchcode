@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { Plus, ShieldCheck, Ruler, Contrast, Aperture, Printer, BookOpen, Microscope } from "lucide-react";
 import { Reveal, Tele, Decode } from "./ui";
@@ -284,6 +284,7 @@ export function Anatomy() {
     ];
   }, [size]);
 
+  const baseId = useId();
   const part = parts.find((x) => x.id === active) ?? parts[0];
 
   return (
@@ -374,6 +375,7 @@ export function Anatomy() {
         <Reveal stagger className="space-y-2.5">
           {parts.map((pt, i) => {
             const on = pt.id === active;
+            const panelId = `${baseId}-${pt.id}`;
             return (
               <div
                 key={pt.id}
@@ -383,6 +385,8 @@ export function Anatomy() {
               >
                 <button
                   type="button"
+                  aria-expanded={on}
+                  aria-controls={panelId}
                   onClick={() => setActive(pt.id)}
                   className="flex w-full items-center gap-3.5 px-4 py-3 text-left"
                 >
@@ -400,6 +404,7 @@ export function Anatomy() {
                 <AnimatePresence initial={false}>
                   {on && (
                     <motion.div
+                      id={panelId}
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: "auto", opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
