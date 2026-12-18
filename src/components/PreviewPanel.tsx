@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as RadixDialog from "@radix-ui/react-dialog";
-import DOMPurify from "dompurify";
+import { sanitizeSVG } from "../lib/sanitize";
+import { useCanShare, useFinePointer } from "../lib/useBrowserState";
 import { decodeQR } from "../lib/decode";
 import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2 } from "lucide-react";
 import type { QRMatrix } from "../lib/qr";
@@ -71,10 +72,7 @@ export function PreviewPanel({
   /* print-shop loupe: magnify the squares under the cursor */
   const [lens, setLens] = useState<{ x: number; y: number; w: number } | null>(null);
   const lensRaf = useRef(0);
-  const finePointer = useMemo(
-    () => typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches,
-    [],
-  );
+  const finePointer = useFinePointer();
   const onScopeMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!finePointer) return;
     const r = e.currentTarget.getBoundingClientRect();
@@ -162,9 +160,9 @@ export function PreviewPanel({
   );
   
   // Sanitize SVG with DOMPurify for defense-in-depth
-  const printed = useMemo(() => 
-    printedSVG ? DOMPurify.sanitize(printedSVG, { USE_PROFILES: { svg: true, svgFilters: true } }) : "",
-    [printedSVG]
+  const printed = useMemo(
+    () => (printedSVG ? sanitizeSVG(printedSVG) : ""),
+    [printedSVG],
   );
 
   const subContrast = useMemo(
@@ -309,8 +307,7 @@ export function PreviewPanel({
     }
   };
 
-  const canShare =
-    typeof navigator !== "undefined" && typeof navigator.share === "function";
+  const canShare = useCanShare();
 
   const onShare = async () => {
     try {
@@ -616,13 +613,12 @@ function PrintSheet({
   const cm = ((style.exportPx / 300) * 2.54).toFixed(1);
   /* print exports always carry the 4-module quiet zone; sanitized like
      every other innerHTML sink (the esc() pass in the renderer is layer 1) */
-  const svg = DOMPurify.sanitize(
+  const svg = sanitizeSVG(
     renderSVG(
       matrix,
       { ...toRenderOptions(style, logoGrid, logoN), margin: Math.max(4, style.margin) },
       640,
     ),
-    { USE_PROFILES: { svg: true, svgFilters: true } },
   );
   const date = new Date().toLocaleDateString(undefined, {
     day: "2-digit",

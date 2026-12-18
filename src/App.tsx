@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, MotionConfig, animate } from "motion/react";
 import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
-import DOMPurify from "dompurify";
-DOMPurify.sanitize(""); // Initialize DOMPurify with window context
 import {
   THEMES,
   applyTheme,
-  getInitialTheme,
-  persistTheme,
+  setActiveTheme,
+  useTheme,
   type ThemeId,
 } from "./lib/themes";
+import { sanitizeSVG } from "./lib/sanitize";
+import { useReducedMotion } from "./lib/useBrowserState";
 import type { QRType, FormState } from "./lib/payloads";
 import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
 import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance } from "./lib/qr";
@@ -115,7 +115,7 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
     };
   }, [item]);
   // Sanitize SVG output with DOMPurify for defense-in-depth
-  const sanitizedThumb = DOMPurify.sanitize(thumb, { USE_PROFILES: { svg: true, svgFilters: true } });
+  const sanitizedThumb = sanitizeSVG(thumb);
   return <div className="qr-live" dangerouslySetInnerHTML={{ __html: sanitizedThumb }} />;
 }
 
@@ -146,12 +146,14 @@ async function loadHistory(): Promise<HistoryItem[]> {
 }
 
 export default function App() {
-  const [theme, setTheme] = useState<ThemeId>(getInitialTheme);
+  const theme = useTheme();
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
 
   const switchTheme = (id: ThemeId) => {
-    setTheme(id);
-    applyTheme(id);
-    persistTheme(id);
+    setActiveTheme(id);
   };
 
   return (
@@ -169,11 +171,13 @@ export default function App() {
 
         <div className="relative z-10">
           <Header theme={theme} onTheme={switchTheme} />
-          <Opener />
-          <Workbench />
-          <Checklist />
-          <Anatomy />
-          <FAQ />
+          <main>
+            <Opener />
+            <Workbench />
+            <Checklist />
+            <Anatomy />
+            <FAQ />
+          </main>
           <Footer />
         </div>
       </div>
@@ -297,9 +301,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
 /* Opener — characteristic of the subject                              */
 /* ------------------------------------------------------------------ */
 function Stat({ n, label, delay }: { n: number; label: string; delay: number }) {
-  const [reduced] = useState(
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
+  const reduced = useReducedMotion();
   const [v, setV] = useState(0);
   useEffect(() => {
     if (reduced) return;
@@ -397,8 +399,8 @@ function Opener() {
   );
 
   // Sanitize SVG outputs with DOMPurify for defense-in-depth
-  const sample = DOMPurify.sanitize(sampleSVG, { USE_PROFILES: { svg: true, svgFilters: true } });
-  const watermark = DOMPurify.sanitize(watermarkSVG, { USE_PROFILES: { svg: true, svgFilters: true } });
+  const sample = sanitizeSVG(sampleSVG);
+  const watermark = sanitizeSVG(watermarkSVG);
 
   /* tactile pointer-tilt on the specimen card — listener scoped to the card
      itself (a window-wide handler forced layout work on every mouse move,

@@ -10,11 +10,18 @@ import { applyTheme, getInitialTheme } from "./lib/themes";
 
 applyTheme(getInitialTheme());
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
+const rootEl = document.getElementById("root")!;
+const app = (
   <React.StrictMode>
     <App />
-  </React.StrictMode>,
+  </React.StrictMode>
 );
+
+if (rootEl.hasChildNodes()) {
+  ReactDOM.hydrateRoot(rootEl, app);
+} else {
+  ReactDOM.createRoot(rootEl).render(app);
+}
 
 /* Offline-first: register the service worker in production builds only.
    The relative path keeps it working on Pages, custom domains and zips. */

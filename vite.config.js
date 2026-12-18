@@ -46,7 +46,7 @@ function devCspPlugin() {
   };
 }
 
-export default defineConfig({
+export default defineConfig(({ isSsrBuild }) => ({
   plugins: [
     react({
       // React Compiler v1 — automatic memoisation (keeps Babel in the
@@ -55,7 +55,7 @@ export default defineConfig({
     }),
     tailwindcss(),
     devCspPlugin(),
-    serviceWorkerVersionPlugin(),
+    ...(isSsrBuild ? [] : [serviceWorkerVersionPlugin()]),
   ],
   base: "./",
   server: {
@@ -66,26 +66,30 @@ export default defineConfig({
       port: 3000,
     },
   },
-  build: {
-    rollupOptions: {
-      input: {
-        index: "index.html",
-      },
-      output: {
-        // Whole-path-segment matching (the old substring `includes` also
-        // captured unrelated packages). jsQR group disappears with the
-        // barcode-detector swap.
-        advancedChunks: {
-          groups: [
-            { name: "vendor-react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
-            { name: "vendor-motion", test: /node_modules[\\/](motion|framer-motion)[\\/]/ },
-            { name: "vendor-ui", test: /node_modules[\\/](@radix-ui|lucide-react|@dnd-kit)[\\/]/ },
-            { name: "vendor-qr", test: /node_modules[\\/](qrcode|dompurify|barcode-detector|zxing-wasm)[\\/]/ },
-          ],
+  build: isSsrBuild
+    ? {
+        copyPublicDir: false,
+      }
+    : {
+        rollupOptions: {
+          input: {
+            index: "index.html",
+          },
+          output: {
+            // Whole-path-segment matching (the old substring `includes` also
+            // captured unrelated packages). jsQR group disappears with the
+            // barcode-detector swap.
+            advancedChunks: {
+              groups: [
+                { name: "vendor-react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
+                { name: "vendor-motion", test: /node_modules[\\/](motion|framer-motion)[\\/]/ },
+                { name: "vendor-ui", test: /node_modules[\\/](@radix-ui|lucide-react|@dnd-kit)[\\/]/ },
+                { name: "vendor-qr", test: /node_modules[\\/](qrcode|dompurify|barcode-detector|zxing-wasm)[\\/]/ },
+              ],
+            },
+          },
         },
+        copyPublicDir: true,
+        chunkSizeWarningLimit: 600,
       },
-    },
-    copyPublicDir: true,
-    chunkSizeWarningLimit: 600,
-  },
-});
+}));
