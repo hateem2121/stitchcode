@@ -12,14 +12,17 @@ import {
 } from "./lib/themes";
 import type { QRType, FormState } from "./lib/payloads";
 import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
-import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance } from "./lib/qr";
+import { createMatrix, type QRMatrix, luminance } from "./lib/qr";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
+import { SITE_URL, siteUrl } from "./lib/site";
 import { ToastProvider, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
-import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
+import { DEFAULT_STYLE, renderStyledSVG, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
+import { usePrefersReducedMotion } from "./lib/usePrefersReducedMotion";
 import { Anatomy, Checklist, FAQ } from "./components/Sections";
 import {
   openVault,
@@ -83,31 +86,10 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
     let live = true;
     (async () => {
       try {
-        const m = createMatrix(item.payload, item.style.ec);
-        const st = item.style;
-        let opts = { ...toRenderOptions(st, null, 0), margin: 2 };
-        if (st.logo) {
-          const n = logoRegionModules(m.size, st.logoScale);
-          const res = st.logoMode === "stitch" ? 3 : 1;
-          const grid = await logoToGrid(st.logo, n, st.logoThreshold, st.bg, st.logoEdge, {
-            res,
-            brightness: st.logoBrightness,
-            contrast: st.logoContrast,
-            fade: st.logoFade,
-          });
-          if (!live) return;
-          opts = {
-            ...opts,
-            logoGrid: grid,
-            logoN: n,
-            logoRes: res,
-            logoMode: st.logoMode,
-            logoScale: st.logoScale,
-          };
-        }
-        setThumb(renderSVG(m, opts, 96));
+        const svg = await renderStyledSVG(item.payload, { ...item.style, margin: 2 }, 96);
+        if (live) setThumb(svg);
       } catch {
-        setThumb("");
+        if (live) setThumb("");
       }
     })();
     return () => {
@@ -177,7 +159,9 @@ export default function App() {
           <Header theme={theme} onTheme={switchTheme} />
           <main id="main-content" tabIndex={-1} className="focus:outline-none">
             <Opener />
-            <Workbench />
+            <ErrorBoundary>
+              <Workbench />
+            </ErrorBoundary>
             <Checklist />
             <Anatomy />
             <FAQ />
@@ -308,9 +292,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
 /* Opener — characteristic of the subject                              */
 /* ------------------------------------------------------------------ */
 function Stat({ n, label, delay }: { n: number; label: string; delay: number }) {
-  const [reduced] = useState(
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
+  const reduced = usePrefersReducedMotion();
   const [v, setV] = useState(0);
   useEffect(() => {
     if (reduced) return;
@@ -339,9 +321,9 @@ function Stat({ n, label, delay }: { n: number; label: string; delay: number }) 
  * hero shows the actual signature effect: a stitched two-colour weave.
  */
 const SPECIMEN_PRESETS = [
-  { id: "plain", label: "Plain", payload: "https://stitchcode.run", scale: 0, on: false },
-  { id: "woven", label: "Woven", payload: "https://stitchcode.run", scale: 0.5, on: true },
-  { id: "full", label: "Full", payload: "https://stitchcode.run", scale: 1, on: true },
+  { id: "plain", label: "Plain", payload: SITE_URL, scale: 0, on: false },
+  { id: "woven", label: "Woven", payload: SITE_URL, scale: 0.5, on: true },
+  { id: "full", label: "Full", payload: SITE_URL, scale: 1, on: true },
 ];
 
 /**
@@ -362,27 +344,16 @@ function useStitchedSVG(payload: string, scale: number, stitched: boolean, px = 
     let live = true;
     (async () => {
       try {
-        const m = createMatrix(payload, "H");
-        const base = toRenderOptions(DEFAULT_STYLE, null, 0, "transparent");
-        if (!stitched) {
-          setSvg(renderSVG(m, base, px));
-          return;
-        }
-        const n = logoRegionModules(m.size, scale);
-        const grid = await logoToGrid(SAMPLE_LOGO_URL, n, 0.5, "#ffffff", "dither", {
-          res: 3,
-          brightness: 1.6,
-          contrast: 1.2,
-          fade: 0.15,
-        });
-        if (!live) return;
-        setSvg(
-          renderSVG(
-            m,
-            { ...base, logoGrid: grid, logoN: n, logoRes: 3, logoMode: "stitch", logoScale: scale },
-            px,
-          ),
-        );
+        const style: StyleState = {
+          ...DEFAULT_STYLE,
+          ec: "H",
+          logo: stitched ? SAMPLE_LOGO_URL : null,
+          logoScale: scale,
+          logoBrightness: 1.6,
+          logoFade: 0.15,
+        };
+        const rendered = await renderStyledSVG(payload, style, px, "transparent");
+        if (live) setSvg(rendered);
       } catch {
         /* specimen stays empty on failure */
       }
@@ -397,11 +368,12 @@ function useStitchedSVG(payload: string, scale: number, stitched: boolean, px = 
 function Opener() {
   const [spec, setSpec] = useState<string>("woven");
   const cardRef = useRef<HTMLDivElement>(null);
+  const reduced = usePrefersReducedMotion();
   const preset = SPECIMEN_PRESETS.find((p) => p.id === spec) ?? SPECIMEN_PRESETS[1];
 
   const sampleSVG = useStitchedSVG(preset.payload, preset.scale, preset.on);
   const watermarkSVG = useStitchedSVG(
-    "https://stitchcode.run/field-manual?batch=2026&press=offset&substrate=kraft",
+    siteUrl("field-manual?batch=2026&press=offset&substrate=kraft"),
     0.8,
     true,
     560,
@@ -417,7 +389,11 @@ function Opener() {
      pointerenter instead of re-measured per event */
   useEffect(() => {
     const card = cardRef.current;
-    if (!card || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!card) return;
+    if (reduced) {
+      card.style.transform = "";
+      return;
+    }
     let raf = 0;
     let r: DOMRect | null = null;
     const onEnter = () => {
@@ -446,8 +422,9 @@ function Opener() {
       card.removeEventListener("pointermove", onMove);
       card.removeEventListener("pointerleave", onLeave);
       cancelAnimationFrame(raf);
+      card.style.transform = "";
     };
-  }, []);
+  }, [reduced]);
 
   return (
     <section id="top" className="relative overflow-hidden">
@@ -518,7 +495,7 @@ function Opener() {
               className="relative overflow-hidden rounded-[16px] border-[1.5px] border-ink bg-white p-7 shadow-brutal will-change-transform"
             >
               <div className="mb-4 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-neutral-400">
+                <span className="flex items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-neutral-600">
                   <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-[#2e7d32]" />
                   encoding ·{" "}
                   {SPECIMEN_PRESETS.find((p) => p.id === spec)?.label.toLowerCase() ?? "link"}
