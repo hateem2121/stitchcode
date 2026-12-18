@@ -819,7 +819,7 @@ function PrintSheet({
                 <Meta label="Content" value={excerpt} />
               </div>
 
-              <div className="mt-8 flex items-center justify-between gap-3 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-neutral-400">
+              <div className="mt-8 flex items-center justify-between gap-3 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-neutral-600">
                 <span>Print at 100% scale — never “fit to page”</span>
                 <span>generated locally · nothing sent</span>
               </div>
@@ -834,7 +834,7 @@ function PrintSheet({
 function Meta({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0">
-      <p className="font-mono text-[8.5px] font-bold uppercase tracking-[0.18em] text-neutral-400">
+      <p className="font-mono text-[8.5px] font-bold uppercase tracking-[0.18em] text-neutral-600">
         {label}
       </p>
       <p className="mt-0.5 truncate font-mono text-[11px] font-bold text-neutral-800">{value}</p>

@@ -16,18 +16,15 @@ import {
   contrastRatio,
   createMatrix,
   hasDarkOnLightPolarity,
-  logoRegionModules,
-  logoToGrid,
   luminance,
   minForegroundContrast,
-  renderSVG,
   type QRMatrix,
 } from "./lib/qr";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
 import { ToastProvider, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
-import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
+import { DEFAULT_STYLE, renderStyledSVG, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { useLogoGrid } from "./lib/useLogoGrid";
 import { Anatomy, Checklist, FAQ } from "./components/Sections";
@@ -93,31 +90,14 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
     let live = true;
     (async () => {
       try {
-        const m = createMatrix(item.payload, item.style.ec);
-        const st = { ...DEFAULT_STYLE, ...item.style };
-        let opts = { ...toRenderOptions(st, null, 0), margin: 2 };
-        if (st.logo) {
-          const n = logoRegionModules(m.size, st.logoScale);
-          const res = st.logoMode === "stitch" ? 3 : 1;
-          const grid = await logoToGrid(st.logo, n, st.logoThreshold, st.bg, st.logoEdge, {
-            res,
-            brightness: st.logoBrightness,
-            contrast: st.logoContrast,
-            fade: st.logoFade,
-          });
-          if (!live) return;
-          opts = {
-            ...opts,
-            logoGrid: grid,
-            logoN: n,
-            logoRes: res,
-            logoMode: st.logoMode,
-            logoScale: st.logoScale,
-          };
-        }
-        setThumb(renderSVG(m, opts, 96));
+        const svg = await renderStyledSVG(
+          item.payload,
+          { ...DEFAULT_STYLE, ...item.style, margin: 2 },
+          96,
+        );
+        if (live) setThumb(svg);
       } catch {
-        setThumb("");
+        if (live) setThumb("");
       }
     })();
     return () => {
@@ -372,27 +352,16 @@ function useStitchedSVG(payload: string, scale: number, stitched: boolean, px = 
     let live = true;
     (async () => {
       try {
-        const m = createMatrix(payload, "H");
-        const base = toRenderOptions(DEFAULT_STYLE, null, 0, "transparent");
-        if (!stitched) {
-          setSvg(renderSVG(m, base, px));
-          return;
-        }
-        const n = logoRegionModules(m.size, scale);
-        const grid = await logoToGrid(SAMPLE_LOGO_URL, n, 0.5, "#ffffff", "dither", {
-          res: 3,
-          brightness: 1.6,
-          contrast: 1.2,
-          fade: 0.15,
-        });
-        if (!live) return;
-        setSvg(
-          renderSVG(
-            m,
-            { ...base, logoGrid: grid, logoN: n, logoRes: 3, logoMode: "stitch", logoScale: scale },
-            px,
-          ),
-        );
+        const style: StyleState = {
+          ...DEFAULT_STYLE,
+          ec: "H",
+          logo: stitched ? SAMPLE_LOGO_URL : null,
+          logoScale: scale,
+          logoBrightness: 1.6,
+          logoFade: 0.15,
+        };
+        const rendered = await renderStyledSVG(payload, style, px, "transparent");
+        if (live) setSvg(rendered);
       } catch {
         /* specimen stays empty on failure */
       }
@@ -528,7 +497,7 @@ function Opener() {
               className="relative overflow-hidden rounded-[16px] border-[1.5px] border-ink bg-white p-7 shadow-brutal will-change-transform"
             >
               <div className="mb-4 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-neutral-400">
+                <span className="flex items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-neutral-600">
                   <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-[#2e7d32]" />
                   encoding ·{" "}
                   {SPECIMEN_PRESETS.find((p) => p.id === spec)?.label.toLowerCase() ?? "link"}
