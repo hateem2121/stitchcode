@@ -222,16 +222,23 @@ body {
   }
 }
 
-/* Range sliders — themed, tactile thumbs */
+/* Range sliders — themed, tactile thumbs (≥ 24×24px touch target) */
 .qr-slider {
+  background: transparent;
+  border: none;
+}
+.qr-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
   background: var(--t-surface2);
   border: 1px solid var(--t-line);
 }
 .qr-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  height: 18px;
-  width: 18px;
+  height: 24px;
+  width: 24px;
+  margin-top: -10px;
   border-radius: 999px;
   background: var(--t-accent);
   border: 2px solid var(--t-ink);
@@ -240,15 +247,21 @@ body {
   transition: transform 0.15s ease;
 }
 .qr-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.12);
+  transform: scale(1.08);
 }
 .qr-slider::-webkit-slider-thumb:active {
   cursor: grabbing;
   transform: scale(0.94);
 }
+.qr-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--t-surface2);
+  border: 1px solid var(--t-line);
+}
 .qr-slider::-moz-range-thumb {
-  height: 16px;
-  width: 16px;
+  height: 24px;
+  width: 24px;
   border-radius: 999px;
   background: var(--t-accent);
   border: 2px solid var(--t-ink);
