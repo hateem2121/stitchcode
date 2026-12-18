@@ -12,7 +12,7 @@ Guidance for contributors and coding agents working in this repository.
 Run these checks locally before pushing changes:
 
 ```bash
-# Lint (ESLint)
+# Lint (ESLint across src/, electron/**/*.{js,cjs}, *.config.js, and scripts/sw.template.js)
 npm run lint
 
 # Typecheck (web app + Electron main process)
@@ -29,6 +29,10 @@ npm run build
 
 # Unpacked Electron packaging + @electron/fuses verification (current host OS)
 npm run electron:pack:dir
+
+# Docker image build + nginx.conf validation (matches CI)
+docker build -t stitchcode:local .
+docker run --rm stitchcode:local nginx -t
 ```
 
 > **macOS note**: For unsigned local macOS builds, disable automatic code-signing identity discovery (matching CI and release workflows):
@@ -38,7 +42,7 @@ npm run electron:pack:dir
 
 ## CI Workflow Notes
 
-- `.github/workflows/ci.yml` runs `lint`, `build` (tests with coverage + Vite build), and `osv` on every pull request and push to `main`.
+- `.github/workflows/ci.yml` runs `lint`, `build` (tests with coverage + Vite build), `osv`, and `docker-build` (two-stage `Dockerfile` build + `nginx -t` check) on every pull request and push to `main`.
 - The multi-OS unpacked Electron packaging matrix (`ubuntu-latest`, `macos-latest`, `windows-latest`) runs unconditionally on pushes to `main` and `workflow_dispatch`, and on pull requests that modify:
   - `electron/**`
   - `package.json`

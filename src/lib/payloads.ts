@@ -7,14 +7,14 @@ import { SITE_URL } from "./site";
 
 export type QRType = "url" | "text" | "wifi" | "vcard" | "email" | "sms" | "phone";
 
-export const QR_TYPE_META: Record<QRType, { label: string; short: string }> = {
-  url: { label: "Website link", short: "Link" },
-  text: { label: "Short message", short: "Text" },
-  wifi: { label: "Wi-Fi network", short: "Wi-Fi" },
-  vcard: { label: "Contact card", short: "Card" },
-  email: { label: "Email draft", short: "Email" },
-  sms: { label: "Text message", short: "Message" },
-  phone: { label: "Phone call", short: "Phone" },
+export const QR_TYPE_META: Record<QRType, { short: string }> = {
+  url: { short: "Link" },
+  text: { short: "Text" },
+  wifi: { short: "Wi-Fi" },
+  vcard: { short: "Card" },
+  email: { short: "Email" },
+  sms: { short: "Message" },
+  phone: { short: "Phone" },
 };
 
 export interface WifiForm {
