@@ -1,4 +1,4 @@
-import type { ECLevel, DotStyle, CornerStyle, QRRenderOptions, LogoEdge } from "./qr";
+import type { ECLevel, DotStyle, CornerStyle, FgMode, QRRenderOptions, LogoEdge } from "./qr";
 
 /**
  * Style state shared between the StylePanel, PreviewPanel and history —
@@ -9,6 +9,18 @@ export interface StyleState {
   /** quiet zone in modules */
   margin: number;
   fg: string;
+  /** foreground fill mode: solid colour, two-stop linear gradient, or radial gradient */
+  fgMode: FgMode;
+  /** secondary gradient stop colour (used in linear/radial modes) */
+  fg2: string;
+  /** linear gradient angle in degrees (0–360) */
+  fgAngle: number;
+  /** when true, corner finder eyes use eyeOuter and eyeInner instead of the foreground fill */
+  customEyeColors: boolean;
+  /** outer 7×7 corner eye frame colour */
+  eyeOuter: string;
+  /** inner 3×3 corner eye dot colour */
+  eyeInner: string;
   bg: string;
   dotStyle: DotStyle;
   cornerStyle: CornerStyle;
@@ -43,6 +55,12 @@ export const DEFAULT_STYLE: StyleState = {
   ec: "Q",
   margin: 4,
   fg: "#1c1c1a",
+  fgMode: "solid",
+  fg2: "#16336f",
+  fgAngle: 45,
+  customEyeColors: false,
+  eyeOuter: "#1c1c1a",
+  eyeInner: "#1c1c1a",
   bg: "#ffffff",
   dotStyle: "square",
   cornerStyle: "square",
@@ -68,6 +86,12 @@ export function toRenderOptions(
     ec: s.ec,
     margin: s.margin,
     fg: s.fg,
+    fgMode: s.fgMode ?? DEFAULT_STYLE.fgMode,
+    fg2: s.fg2 ?? DEFAULT_STYLE.fg2,
+    fgAngle: s.fgAngle ?? DEFAULT_STYLE.fgAngle,
+    customEyeColors: s.customEyeColors ?? DEFAULT_STYLE.customEyeColors,
+    eyeOuter: s.eyeOuter ?? DEFAULT_STYLE.eyeOuter,
+    eyeInner: s.eyeInner ?? DEFAULT_STYLE.eyeInner,
     bg: bgOverride ?? s.bg,
     dotStyle: s.dotStyle,
     cornerStyle: s.cornerStyle,

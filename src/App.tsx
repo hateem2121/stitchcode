@@ -12,7 +12,17 @@ import {
 } from "./lib/themes";
 import type { QRType, FormState } from "./lib/payloads";
 import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
-import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance } from "./lib/qr";
+import {
+  contrastRatio,
+  createMatrix,
+  hasDarkOnLightPolarity,
+  logoRegionModules,
+  logoToGrid,
+  luminance,
+  minForegroundContrast,
+  renderSVG,
+  type QRMatrix,
+} from "./lib/qr";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
 import { ToastProvider, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
@@ -84,7 +94,7 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
     (async () => {
       try {
         const m = createMatrix(item.payload, item.style.ec);
-        const st = item.style;
+        const st = { ...DEFAULT_STYLE, ...item.style };
         let opts = { ...toRenderOptions(st, null, 0), margin: 2 };
         if (st.logo) {
           const n = logoRegionModules(m.size, st.logoScale);
@@ -768,20 +778,23 @@ function Workbench() {
         fixes.margin = 4;
       }
       
-      // Improve foreground/background contrast if it's poor
-      const fgLum = luminance(s.fg);
-      const bgLum = luminance(s.bg);
-      const contrast = (Math.max(fgLum, bgLum) + 0.05) / (Math.min(fgLum, bgLum) + 0.05);
-      if (contrast < 4.5) {
-        // Default to dark on light if contrast is poor
-        fixes.fg = "#1c1c1a";
-        fixes.bg = "#ffffff";
-      }
-      
-      // Ensure polarity is correct (dark on light)
-      if (fgLum >= bgLum) {
-        fixes.fg = "#1c1c1a";
-        fixes.bg = "#ffffff";
+      // Improve foreground/background contrast and polarity across all active colours
+      // (primary fg, gradient stop fg2, and custom eye colours when enabled)
+      const worstContrast = minForegroundContrast(s, s.bg);
+      const polarityOk = hasDarkOnLightPolarity(s, s.bg);
+      if (worstContrast < 4.5 || !polarityOk) {
+        const targetBg = luminance(s.bg) < 0.5 ? "#ffffff" : s.bg;
+        if (targetBg !== s.bg) fixes.bg = targetBg;
+        const bgLum = luminance(targetBg);
+        const needsFix = (c: string) => contrastRatio(c, targetBg) < 4.5 || luminance(c) >= bgLum;
+        if (needsFix(s.fg)) fixes.fg = "#1c1c1a";
+        if ((s.fgMode === "linear" || s.fgMode === "radial") && needsFix(s.fg2)) {
+          fixes.fg2 = "#16336f";
+        }
+        if (s.customEyeColors) {
+          if (needsFix(s.eyeOuter)) fixes.eyeOuter = "#1c1c1a";
+          if (needsFix(s.eyeInner)) fixes.eyeInner = "#1c1c1a";
+        }
       }
       
       return { ...s, ...fixes };

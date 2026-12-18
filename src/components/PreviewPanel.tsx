@@ -6,9 +6,9 @@ import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, S
 import type { QRMatrix } from "../lib/qr";
 import {
   canvasToBlob,
-  contrastRatio,
   downloadBlob,
-  luminance,
+  hasDarkOnLightPolarity,
+  minForegroundContrast,
   renderCanvas,
   renderSVG,
 } from "../lib/qr";
@@ -160,22 +160,40 @@ export function PreviewPanel({
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [matrix, style, logoGrid, logoN],
   );
-  
-  // Sanitize SVG with DOMPurify for defense-in-depth
-  const printed = useMemo(() => 
-    printedSVG ? DOMPurify.sanitize(printedSVG, { USE_PROFILES: { svg: true, svgFilters: true } }) : "",
-    [printedSVG]
+
+  /* separate SVG instance for the hover loupe so gradient IDs never collide in the DOM */
+  const loupeSVG = useMemo(
+    () => (matrix ? renderSVG(matrix, renderOpts("transparent"), 640) : ""),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [matrix, style, logoGrid, logoN],
+  );
+
+  // Sanitize SVGs with DOMPurify for defense-in-depth
+  const printed = useMemo(
+    () =>
+      printedSVG
+        ? DOMPurify.sanitize(printedSVG, { USE_PROFILES: { svg: true, svgFilters: true } })
+        : "",
+    [printedSVG],
+  );
+
+  const loupePrinted = useMemo(
+    () =>
+      loupeSVG
+        ? DOMPurify.sanitize(loupeSVG, { USE_PROFILES: { svg: true, svgFilters: true } })
+        : "",
+    [loupeSVG],
   );
 
   const subContrast = useMemo(
-    () => (matrix ? contrastRatio(style.fg, sub.color) : 0),
-    [matrix, style.fg, sub.color],
+    () => (matrix ? minForegroundContrast(style, sub.color) : 0),
+    [matrix, style, sub.color],
   );
 
   const checks = useMemo<Check[]>(() => {
     if (!matrix) return [];
-    const ratio = contrastRatio(style.fg, style.bg);
-    const polarity = luminance(style.fg) < luminance(style.bg);
+    const ratio = minForegroundContrast(style, style.bg);
+    const polarity = hasDarkOnLightPolarity(style, style.bg);
     const list: Check[] = [
       {
         label: "Blank border",
@@ -379,7 +397,7 @@ export function PreviewPanel({
           {matrix ? (
             <div className="relative w-full max-w-[300px]">
               <div
-                key={`${payload}:${style.fg}:${style.bg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
+                key={`${payload}:${style.fg}:${style.fgMode}:${style.fg2}:${style.fgAngle}:${style.customEyeColors}:${style.eyeOuter}:${style.eyeInner}:${style.bg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
                 className="qr-pop qr-live"
                 dangerouslySetInnerHTML={{ __html: printed }}
                 onPointerMove={onScopeMove}
@@ -394,7 +412,7 @@ export function PreviewPanel({
                   <div
                     className="qr-live absolute"
                     style={{ width: lens.w * LOUPE_ZOOM, left: 66 - lens.x * LOUPE_ZOOM, top: 66 - lens.y * LOUPE_ZOOM }}
-                    dangerouslySetInnerHTML={{ __html: printed }}
+                    dangerouslySetInnerHTML={{ __html: loupePrinted }}
                   />
                   <span className="absolute left-1/2 top-1/2 h-[15px] w-[1.5px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
                   <span className="absolute left-1/2 top-1/2 h-[1.5px] w-[15px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
@@ -614,16 +632,18 @@ function PrintSheet({
   logoN: number;
 }) {
   const cm = ((style.exportPx / 300) * 2.54).toFixed(1);
-  /* print exports always carry the 4-module quiet zone; sanitized like
-     every other innerHTML sink (the esc() pass in the renderer is layer 1) */
-  const svg = DOMPurify.sanitize(
-    renderSVG(
-      matrix,
-      { ...toRenderOptions(style, logoGrid, logoN), margin: Math.max(4, style.margin) },
-      640,
-    ),
-    { USE_PROFILES: { svg: true, svgFilters: true } },
-  );
+  /* print exports always carry the 4-module quiet zone; generate separate SVGs
+     for the main and minimum copies so gradient IDs never collide in the DOM */
+  const { mainSvg, minSvg } = useMemo(() => {
+    if (!open) return { mainSvg: "", minSvg: "" };
+    const opts = { ...toRenderOptions(style, logoGrid, logoN), margin: Math.max(4, style.margin) };
+    const sanitize = (raw: string) =>
+      DOMPurify.sanitize(raw, { USE_PROFILES: { svg: true, svgFilters: true } });
+    return {
+      mainSvg: sanitize(renderSVG(matrix, opts, 640)),
+      minSvg: sanitize(renderSVG(matrix, opts, 640)),
+    };
+  }, [open, matrix, style, logoGrid, logoN]);
   const date = new Date().toLocaleDateString(undefined, {
     day: "2-digit",
     month: "short",
@@ -639,14 +659,23 @@ function PrintSheet({
     };
   }, [onOpenChange]);
 
-  const framed = (width: string, key: string) => (
+  const framed = (width: string, key: string, markup: string) => (
     <div className="relative" key={key}>
       {TICKS.map((t) => (
         <span key={t} className={`pointer-events-none absolute h-3.5 w-3.5 border-neutral-400 ${t}`} />
       ))}
-      <div className="qr-live" style={{ width }} dangerouslySetInnerHTML={{ __html: svg }} />
+      <div className="qr-live" style={{ width }} dangerouslySetInnerHTML={{ __html: markup }} />
     </div>
   );
+
+  const swatchBackground =
+    style.fgMode === "linear"
+      ? `linear-gradient(${style.fgAngle}deg, ${style.fg}, ${style.fg2})`
+      : style.fgMode === "radial"
+        ? `radial-gradient(circle, ${style.fg}, ${style.fg2})`
+        : style.fg;
+  const colorLabel =
+    style.fgMode === "solid" ? style.fg : `${style.fg} → ${style.fg2}`;
 
   /* Radix Dialog: real focus trap + focus restore + Escape handling */
   return (
@@ -689,13 +718,13 @@ function PrintSheet({
               </div>
               <div className="mt-4 border-t-2 border-neutral-900" />
 
-              <div className="flex justify-center py-10">{framed(`${cm}cm`, "main")}</div>
+              <div className="flex justify-center py-10">{framed(`${cm}cm`, "main", mainSvg)}</div>
               <p className="text-center font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500">
                 {cm} × {cm} cm — your chosen size
               </p>
 
               <div className="mt-9 grid grid-cols-[auto_1fr] items-center gap-6 border-t border-dashed border-neutral-300 pt-7">
-                {framed("2cm", "min")}
+                {framed("2cm", "min", minSvg)}
                 <div>
                   <p className="font-display text-[13px] font-black uppercase tracking-tight">
                     Minimum check — 2.0 cm
@@ -713,10 +742,10 @@ function PrintSheet({
                   value={
                     <span className="flex items-center gap-1.5">
                       <span
-                        className="inline-block h-3 w-3 rounded-[3px] border border-neutral-400"
-                        style={{ background: style.fg }}
+                        className="inline-block h-3 w-3 shrink-0 rounded-[3px] border border-neutral-400"
+                        style={{ background: swatchBackground }}
                       />
-                      {style.fg}
+                      <span className="truncate">{colorLabel}</span>
                     </span>
                   }
                 />

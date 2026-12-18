@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { ArrowDownUp, Upload, Trash2, AlertTriangle, Palette, Sparkles } from "lucide-react";
-import type { ECLevel, DotStyle, CornerStyle, LogoEdge } from "../lib/qr";
+import type { ECLevel, DotStyle, CornerStyle, FgMode, LogoEdge } from "../lib/qr";
 import { EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
 import type { StyleState } from "../lib/style";
 import { SAMPLE_LOGO_URL } from "../lib/sample";
@@ -15,6 +15,21 @@ const PRESETS: Array<{ name: string; fg: string; bg: string }> = [
   { name: "Cool grey", fg: "#1f2937", bg: "#f6f7f8" },
   { name: "Honey", fg: "#7a4a00", bg: "#ffe9b8" },
   { name: "Ocean", fg: "#073042", bg: "#dff3f2" },
+];
+
+const GRADIENT_PRESETS: Array<{
+  name: string;
+  fgMode: Exclude<FgMode, "solid">;
+  fg: string;
+  fg2: string;
+  fgAngle: number;
+  bg: string;
+}> = [
+  { name: "Ocean dusk", fgMode: "linear", fg: "#0f172a", fg2: "#0369a1", fgAngle: 135, bg: "#ffffff" },
+  { name: "Sunset ink", fgMode: "linear", fg: "#7c2d12", fg2: "#b91c1c", fgAngle: 135, bg: "#fff6f0" },
+  { name: "Pine moss", fgMode: "linear", fg: "#132a22", fg2: "#166534", fgAngle: 90, bg: "#eaf6ee" },
+  { name: "Royal bloom", fgMode: "radial", fg: "#3b0764", fg2: "#1e3a8a", fgAngle: 45, bg: "#f5f3ff" },
+  { name: "Berry plum", fgMode: "linear", fg: "#831843", fg2: "#1e1b4b", fgAngle: 45, bg: "#fdf2f8" },
 ];
 
 export function StylePanel({
@@ -76,28 +91,124 @@ export function StylePanel({
         </div>
 
         {/* colours */}
-        <div className="grid grid-cols-2 gap-3">
-          <ColorField label="Code colour" value={style.fg} onChange={(v) => patch({ fg: v })} />
-          <ColorField label="Paper colour" value={style.bg} onChange={(v) => patch({ bg: v })} />
+        <div className="mb-3">
+          <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+            Code colour style
+            <Tip text="Pick one flat colour, a straight two-colour fade (Linear), or a centre-out fade (Radial). Keep both colours dark enough to scan." />
+          </span>
+          <Seg<FgMode>
+            value={style.fgMode}
+            onChange={(v) => patch({ fgMode: v })}
+            options={[
+              { value: "solid", label: "Solid" },
+              { value: "linear", label: "Linear" },
+              { value: "radial", label: "Radial" },
+            ]}
+          />
         </div>
+
+        {style.fgMode === "solid" ? (
+          <div className="grid grid-cols-2 gap-3">
+            <ColorField label="Code colour" value={style.fg} onChange={(v) => patch({ fg: v })} />
+            <ColorField label="Paper colour" value={style.bg} onChange={(v) => patch({ bg: v })} />
+          </div>
+        ) : (
+          <div className="space-y-3">
+            <div className="grid grid-cols-2 gap-3">
+              <ColorField label="Start colour" value={style.fg} onChange={(v) => patch({ fg: v })} />
+              <ColorField label="End colour" value={style.fg2} onChange={(v) => patch({ fg2: v })} />
+            </div>
+            {style.fgMode === "linear" && (
+              <div className="space-y-1.5">
+                <SliderRow
+                  label="Gradient angle"
+                  tip="Direction the colour fades across the code."
+                  value={style.fgAngle}
+                  min={0}
+                  max={360}
+                  step={15}
+                  onChange={(v) => patch({ fgAngle: v })}
+                  format={(v) => `${v}°`}
+                />
+                <div className="flex items-center gap-1.5">
+                  {[0, 45, 90, 135, 180].map((deg) => (
+                    <button
+                      key={deg}
+                      type="button"
+                      onClick={() => patch({ fgAngle: deg })}
+                      aria-pressed={style.fgAngle === deg}
+                      className={`rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-[9.5px] font-bold transition-all ${
+                        style.fgAngle === deg
+                          ? "border-ink bg-ink text-surface shadow-brutal-accent"
+                          : "border-line text-ink-muted hover:border-ink hover:text-ink"
+                      }`}
+                    >
+                      {deg}°
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            <ColorField label="Paper colour" value={style.bg} onChange={(v) => patch({ bg: v })} />
+          </div>
+        )}
+
         <button
-          onClick={() => patch({ fg: style.bg, bg: style.fg })}
+          type="button"
+          onClick={() =>
+            style.fgMode === "solid"
+              ? patch({ fg: style.bg, bg: style.fg })
+              : patch({ fg: style.fg2, fg2: style.fg })
+          }
           className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
         >
-          <ArrowDownUp size={12} /> Swap colours
+          <ArrowDownUp size={12} /> {style.fgMode === "solid" ? "Swap colours" : "Reverse gradient"}
         </button>
+
+        {/* custom corner eye colours */}
+        <div className="mt-4 rounded-[12px] border-[1.5px] border-line bg-surface2/50 p-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+              Custom corner colours
+              <Tip text="Give the three big corner squares their own frame and centre-dot colours while keeping the rest of the code styled separately." />
+            </span>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={style.customEyeColors}
+              aria-label="Custom corner colours"
+              onClick={() => patch({ customEyeColors: !style.customEyeColors })}
+              className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-[1.5px] border-ink transition-colors ${
+                style.customEyeColors ? "bg-ink" : "bg-surface"
+              }`}
+            >
+              <span
+                className={`inline-block h-4 w-4 rounded-full border border-ink transition-transform ${
+                  style.customEyeColors ? "translate-x-[21px] bg-accent" : "translate-x-[2px] bg-ink/30"
+                }`}
+              />
+            </button>
+          </div>
+          {style.customEyeColors && (
+            <div className="mt-3 grid grid-cols-2 gap-3">
+              <ColorField label="Corner frame" value={style.eyeOuter} onChange={(v) => patch({ eyeOuter: v })} />
+              <ColorField label="Corner dot" value={style.eyeInner} onChange={(v) => patch({ eyeInner: v })} />
+            </div>
+          )}
+        </div>
 
         {/* presets */}
         <div className="mt-4">
           <span className="mb-2 block text-[12px] font-bold text-ink-dim">Quick colours</span>
           <div className="flex flex-wrap gap-1.5">
             {PRESETS.map((p) => {
-              const active = style.fg === p.fg && style.bg === p.bg;
+              const active = style.fgMode === "solid" && style.fg === p.fg && style.bg === p.bg;
               return (
                 <button
                   key={p.name}
+                  type="button"
                   title={p.name}
-                  onClick={() => patch({ fg: p.fg, bg: p.bg })}
+                  onClick={() => patch({ fgMode: "solid", fg: p.fg, bg: p.bg })}
                   className={`flex items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
                     active
                       ? "border-ink bg-ink text-bg shadow-brutal-accent"
@@ -107,6 +218,52 @@ export function StylePanel({
                   <span
                     className="h-4 w-4 rounded-full border border-ink/40"
                     style={{ background: `linear-gradient(135deg, ${p.fg} 50%, ${p.bg} 50%)` }}
+                  />
+                  {p.name}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* gradient presets */}
+        <div className="mt-3.5">
+          <span className="mb-2 block text-[12px] font-bold text-ink-dim">Gradient presets</span>
+          <div className="flex flex-wrap gap-1.5">
+            {GRADIENT_PRESETS.map((p) => {
+              const active =
+                style.fgMode === p.fgMode &&
+                style.fg === p.fg &&
+                style.fg2 === p.fg2 &&
+                style.bg === p.bg &&
+                (p.fgMode === "radial" || style.fgAngle === p.fgAngle);
+              const swatchBg =
+                p.fgMode === "radial"
+                  ? `radial-gradient(circle, ${p.fg}, ${p.fg2})`
+                  : `linear-gradient(${p.fgAngle}deg, ${p.fg}, ${p.fg2})`;
+              return (
+                <button
+                  key={p.name}
+                  type="button"
+                  title={p.name}
+                  onClick={() =>
+                    patch({
+                      fgMode: p.fgMode,
+                      fg: p.fg,
+                      fg2: p.fg2,
+                      fgAngle: p.fgAngle,
+                      bg: p.bg,
+                    })
+                  }
+                  className={`flex items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
+                    active
+                      ? "border-ink bg-ink text-bg shadow-brutal-accent"
+                      : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
+                  }`}
+                >
+                  <span
+                    className="h-4 w-4 rounded-full border border-ink/40"
+                    style={{ background: swatchBg }}
                   />
                   {p.name}
                 </button>

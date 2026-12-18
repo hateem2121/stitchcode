@@ -7,12 +7,25 @@ import { qrcodegen } from "./qrcodegen/qrcodegen";
 export type ECLevel = "L" | "M" | "Q" | "H";
 export type DotStyle = "square" | "rounded" | "dots";
 export type CornerStyle = "square" | "rounded";
+export type FgMode = "solid" | "linear" | "radial";
 
 export interface QRRenderOptions {
   ec: ECLevel;
   /** quiet zone, in modules — spec minimum is 4 */
   margin: number;
   fg: string;
+  /** foreground fill mode: solid colour, two-stop linear gradient, or radial gradient */
+  fgMode?: FgMode;
+  /** secondary foreground colour used when fgMode is "linear" or "radial" */
+  fg2?: string;
+  /** linear gradient angle in degrees (CSS convention: 0 = bottom→top, 90 = left→right, 135 = TL→BR) */
+  fgAngle?: number;
+  /** when true, corner finder outer frames and inner dots use eyeOuter / eyeInner */
+  customEyeColors?: boolean;
+  /** outer 7×7 finder frame colour when customEyeColors is enabled */
+  eyeOuter?: string;
+  /** inner 3×3 finder dot colour when customEyeColors is enabled */
+  eyeInner?: string;
   bg: string;
   dotStyle: DotStyle;
   cornerStyle: CornerStyle;
@@ -390,15 +403,58 @@ const f = (n: number) => (Math.round(n * 1000) / 1000).toString();
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-function finderSVG(ox: number, oy: number, o: QRRenderOptions): string {
+/** Monotonic counter so multiple inline SVGs in one DOM never share a gradient ID. */
+let nextGradientId = 0;
+
+function linearGradientCoords(
+  ox: number,
+  oy: number,
+  size: number,
+  angleDeg: number,
+): { x1: number; y1: number; x2: number; y2: number } {
+  const norm = Number.isFinite(angleDeg) ? ((angleDeg % 360) + 360) % 360 : 45;
+  const rad = (norm * Math.PI) / 180;
+  /* CSS linear-gradient angle convention: 0deg points up (0, -1), 90deg points right (1, 0) */
+  const dx = Math.sin(rad);
+  const dy = -Math.cos(rad);
+  const cx = ox + size / 2;
+  const cy = oy + size / 2;
+  const half = (size / 2) * (Math.abs(dx) + Math.abs(dy));
+  return {
+    x1: cx - dx * half,
+    y1: cy - dy * half,
+    x2: cx + dx * half,
+    y2: cy + dy * half,
+  };
+}
+
+function radialGradientCoords(
+  ox: number,
+  oy: number,
+  size: number,
+): { cx: number; cy: number; r: number } {
+  return {
+    cx: ox + size / 2,
+    cy: oy + size / 2,
+    r: size * Math.SQRT1_2,
+  };
+}
+
+function finderSVG(
+  ox: number,
+  oy: number,
+  o: QRRenderOptions,
+  outerFill: string,
+  innerFill: string,
+): string {
   const r = o.cornerStyle === "rounded";
   const ro = r ? 2.3 : 0;
   const ri = r ? 1.5 : 0;
   const rc = r ? 1.05 : 0;
   return (
-    `<rect x="${f(ox)}" y="${f(oy)}" width="7" height="7" rx="${ro}" fill="${esc(o.fg)}"/>` +
+    `<rect x="${f(ox)}" y="${f(oy)}" width="7" height="7" rx="${ro}" fill="${outerFill}"/>` +
     `<rect x="${f(ox + 1)}" y="${f(oy + 1)}" width="5" height="5" rx="${ri}" fill="${esc(o.bg)}"/>` +
-    `<rect x="${f(ox + 2)}" y="${f(oy + 2)}" width="3" height="3" rx="${rc}" fill="${esc(o.fg)}"/>`
+    `<rect x="${f(ox + 2)}" y="${f(oy + 2)}" width="3" height="3" rx="${rc}" fill="${innerFill}"/>`
   );
 }
 
@@ -425,10 +481,11 @@ function mergedLogoSVG(
   o: QRRenderOptions,
   centers: Array<[number, number]>,
   mg: number,
+  fgFill: string,
 ): string {
   if (!o.logoGrid || o.logoN < 3 || o.logoN > m.size) return "";
-  if (o.logoMode === "stitch") return stitchLogoSVG(m, o, centers, mg);
-  return inlayLogoSVG(m, o, centers, mg);
+  if (o.logoMode === "stitch") return stitchLogoSVG(m, o, centers, mg, fgFill);
+  return inlayLogoSVG(m, o, centers, mg, fgFill);
 }
 
 function inlayLogoSVG(
@@ -436,10 +493,12 @@ function inlayLogoSVG(
   o: QRRenderOptions,
   centers: Array<[number, number]>,
   mg: number,
+  fgFill: string,
 ): string {
   const region = o.logoN;
   if (!o.logoGrid || o.logoGrid.length !== region * region) return "";
   const ox = Math.floor((m.size - region) / 2);
+  const bgFill = esc(o.bg);
   let out = "";
   for (let j = 0; j < region; j++) {
     for (let i = 0; i < region; i++) {
@@ -447,9 +506,9 @@ function inlayLogoSVG(
       const y = ox + j;
       if (isFunctional(x, y, m.size, centers)) continue;
       const dark = o.logoGrid[j * region + i] === 1;
-      out += `<rect x="${mg + x}" y="${mg + y}" width="1" height="1" fill="${esc(
-        dark ? o.fg : o.bg,
-      )}"/>`;
+      out += `<rect x="${mg + x}" y="${mg + y}" width="1" height="1" fill="${
+        dark ? fgFill : bgFill
+      }"/>`;
     }
   }
   return out;
@@ -460,6 +519,7 @@ function stitchLogoSVG(
   o: QRRenderOptions,
   centers: Array<[number, number]>,
   mg: number,
+  fgFill: string,
 ): string {
   const n = o.logoN;
   const res = Math.max(1, Math.round(o.logoRes));
@@ -469,6 +529,7 @@ function stitchLogoSVG(
   const u = 1 / res;
   // Use fixed-point arithmetic to avoid floating-point accumulation errors
   const w = f(u + 0.02); /* slight overlap kills anti-aliasing seams */
+  const bgFill = esc(o.bg);
   let out = "";
 
   /* pass 1 — the dithered halftone, skipping cells under functional patterns */
@@ -479,7 +540,7 @@ function stitchLogoSVG(
       if (isFunctional(mx, my, m.size, centers)) continue;
       const dark = o.logoGrid[j * N + i] === 1;
       // Use f() for all coordinate calculations to ensure consistency
-      out += `<rect x="${f(mg + ox + i * u)}" y="${f(mg + ox + j * u)}" width="${w}" height="${w}" fill="${esc(dark ? o.fg : o.bg)}"/>`;
+      out += `<rect x="${f(mg + ox + i * u)}" y="${f(mg + ox + j * u)}" width="${w}" height="${w}" fill="${dark ? fgFill : bgFill}"/>`;
     }
   }
 
@@ -491,15 +552,15 @@ function stitchLogoSVG(
       const Y = mg + y;
       if (isFunctional(x, y, m.size, centers)) {
         /* alignment / timing stay solid for scan safety */
-        out += `<rect x="${X}" y="${Y}" width="1" height="1" fill="${esc(
-          m.get(x, y) ? o.fg : o.bg,
-        )}"/>`;
+        out += `<rect x="${X}" y="${Y}" width="1" height="1" fill="${
+          m.get(x, y) ? fgFill : bgFill
+        }"/>`;
       } else {
         /* data modules as centred dots in their own polarity — dark ink dots
            and light field dots — so the code reads as a dense lattice and the
            picture only shows in the gaps */
         const dark = m.get(x, y);
-        const fill = esc(dark ? o.fg : o.bg);
+        const fill = dark ? fgFill : bgFill;
         if (!dark && o.bg === "transparent") continue; /* nothing to draw */
         if (o.dotStyle === "dots") {
           out += `<circle cx="${f(X + 0.5)}" cy="${f(Y + 0.5)}" r="0.27" fill="${fill}"/>`;
@@ -522,34 +583,64 @@ function stitchLogoSVG(
  */
 export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
   const centers = alignmentCenters(m.version);
-  const total = m.size + o.margin * 2;
+  const mg = o.margin;
+  const total = m.size + mg * 2;
   const crisp = o.dotStyle === "square" ? ` shape-rendering="crispEdges"` : "";
-  
-  let body = `<rect width="${total}" height="${total}" fill="${esc(o.bg)}"/>`;
+
+  const fgMode = o.fgMode ?? "solid";
+  const fg2 = o.fg2 || o.fg;
+  let defs = "";
+  let fgFill = esc(o.fg);
+
+  if (fgMode === "linear") {
+    const gradId = `qr-fg-${++nextGradientId}`;
+    const { x1, y1, x2, y2 } = linearGradientCoords(mg, mg, m.size, o.fgAngle ?? 45);
+    defs =
+      `<defs><linearGradient id="${gradId}" gradientUnits="userSpaceOnUse" ` +
+      `x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}">` +
+      `<stop offset="0%" stop-color="${esc(o.fg)}"/>` +
+      `<stop offset="100%" stop-color="${esc(fg2)}"/>` +
+      `</linearGradient></defs>`;
+    fgFill = `url(#${gradId})`;
+  } else if (fgMode === "radial") {
+    const gradId = `qr-fg-${++nextGradientId}`;
+    const { cx, cy, r } = radialGradientCoords(mg, mg, m.size);
+    defs =
+      `<defs><radialGradient id="${gradId}" gradientUnits="userSpaceOnUse" ` +
+      `cx="${f(cx)}" cy="${f(cy)}" r="${f(r)}">` +
+      `<stop offset="0%" stop-color="${esc(o.fg)}"/>` +
+      `<stop offset="100%" stop-color="${esc(fg2)}"/>` +
+      `</radialGradient></defs>`;
+    fgFill = `url(#${gradId})`;
+  }
+
+  let body = defs + `<rect width="${total}" height="${total}" fill="${esc(o.bg)}"/>`;
 
   for (let y = 0; y < m.size; y++) {
     for (let x = 0; x < m.size; x++) {
       if (!m.get(x, y)) continue;
       if (inFinderRegion(x, y, m.size)) continue;
-      const px_ = x + o.margin;
-      const py_ = y + o.margin;
+      const px_ = x + mg;
+      const py_ = y + mg;
       const styled = !isFunctional(x, y, m.size, centers);
       if (o.dotStyle === "dots" && styled) {
-        body += `<circle cx="${f(px_ + 0.5)}" cy="${f(py_ + 0.5)}" r="0.44" fill="${esc(o.fg)}"/>`;
+        body += `<circle cx="${f(px_ + 0.5)}" cy="${f(py_ + 0.5)}" r="0.44" fill="${fgFill}"/>`;
       } else if (o.dotStyle === "rounded" && styled) {
-        body += `<rect x="${f(px_ + 0.06)}" y="${f(py_ + 0.06)}" width="0.88" height="0.88" rx="0.3" fill="${esc(o.fg)}"/>`;
+        body += `<rect x="${f(px_ + 0.06)}" y="${f(py_ + 0.06)}" width="0.88" height="0.88" rx="0.3" fill="${fgFill}"/>`;
       } else {
-        body += `<rect x="${px_}" y="${py_}" width="1" height="1" fill="${esc(o.fg)}"/>`;
+        body += `<rect x="${px_}" y="${py_}" width="1" height="1" fill="${fgFill}"/>`;
       }
     }
   }
 
-  const mg = o.margin;
-  body += finderSVG(mg, mg, o);
-  body += finderSVG(mg + m.size - 7, mg, o);
-  body += finderSVG(mg, mg + m.size - 7, o);
+  const eyeOuterFill = o.customEyeColors ? esc(o.eyeOuter || o.fg) : fgFill;
+  const eyeInnerFill = o.customEyeColors ? esc(o.eyeInner || o.fg) : fgFill;
 
-  body += mergedLogoSVG(m, o, centers, mg);
+  body += finderSVG(mg, mg, o, eyeOuterFill, eyeInnerFill);
+  body += finderSVG(mg + m.size - 7, mg, o, eyeOuterFill, eyeInnerFill);
+  body += finderSVG(mg, mg + m.size - 7, o, eyeOuterFill, eyeInnerFill);
+
+  body += mergedLogoSVG(m, o, centers, mg, fgFill);
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ` +
@@ -606,10 +697,27 @@ export async function renderCanvas(
   ctx.fillStyle = o.bg;
   ctx.fillRect(0, 0, px, px);
 
+  const fgMode = o.fgMode ?? "solid";
+  const fg2 = o.fg2 || o.fg;
+  let fgFill: string | CanvasGradient = o.fg;
+  if (fgMode === "linear") {
+    const { x1, y1, x2, y2 } = linearGradientCoords(o.margin * s, o.margin * s, m.size * s, o.fgAngle ?? 45);
+    const grad = ctx.createLinearGradient(x1, y1, x2, y2);
+    grad.addColorStop(0, o.fg);
+    grad.addColorStop(1, fg2);
+    fgFill = grad;
+  } else if (fgMode === "radial") {
+    const { cx, cy, r } = radialGradientCoords(o.margin * s, o.margin * s, m.size * s);
+    const grad = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+    grad.addColorStop(0, o.fg);
+    grad.addColorStop(1, fg2);
+    fgFill = grad;
+  }
+
   const module = (x: number, y: number, styled: boolean) => {
     const X = (x + o.margin) * s;
     const Y = (y + o.margin) * s;
-    ctx.fillStyle = o.fg;
+    ctx.fillStyle = fgFill;
     if (o.dotStyle === "dots" && styled) {
       ctx.beginPath();
       ctx.arc(X + s / 2, Y + s / 2, s * 0.44, 0, Math.PI * 2);
@@ -629,17 +737,20 @@ export async function renderCanvas(
     }
   }
 
+  const eyeOuterFill: string | CanvasGradient = o.customEyeColors ? (o.eyeOuter || o.fg) : fgFill;
+  const eyeInnerFill: string | CanvasGradient = o.customEyeColors ? (o.eyeInner || o.fg) : fgFill;
+
   const finder = (ox: number, oy: number) => {
     const X = (ox + o.margin) * s;
     const Y = (oy + o.margin) * s;
     const rounded = o.cornerStyle === "rounded";
-    ctx.fillStyle = o.fg;
+    ctx.fillStyle = eyeOuterFill;
     rr(ctx, X, Y, 7 * s, 7 * s, rounded ? 2.3 * s : 0);
     ctx.fill();
     ctx.fillStyle = o.bg;
     rr(ctx, X + s, Y + s, 5 * s, 5 * s, rounded ? 1.5 * s : 0);
     ctx.fill();
-    ctx.fillStyle = o.fg;
+    ctx.fillStyle = eyeInnerFill;
     rr(ctx, X + 2 * s, Y + 2 * s, 3 * s, 3 * s, rounded ? 1.05 * s : 0);
     ctx.fill();
   };
@@ -664,7 +775,7 @@ export async function renderCanvas(
             const mx = ox + Math.floor(i / res);
             const my = ox + Math.floor(j / res);
             if (isFunctional(mx, my, m.size, centers)) continue;
-            ctx.fillStyle = o.logoGrid[j * N + i] === 1 ? o.fg : o.bg;
+            ctx.fillStyle = o.logoGrid[j * N + i] === 1 ? fgFill : o.bg;
             ctx.fillRect((ox + i / res + o.margin) * s, (ox + j / res + o.margin) * s, w, w);
           }
         }
@@ -674,13 +785,13 @@ export async function renderCanvas(
             const X = (x + o.margin) * s;
             const Y = (y + o.margin) * s;
             if (isFunctional(x, y, m.size, centers)) {
-              ctx.fillStyle = m.get(x, y) ? o.fg : o.bg;
+              ctx.fillStyle = m.get(x, y) ? fgFill : o.bg;
               ctx.fillRect(X, Y, s + 0.5, s + 0.5);
             } else {
               /* dark ink dots AND light field dots — the two-colour lattice */
               const dark = m.get(x, y);
               if (!dark && o.bg === "transparent") continue;
-              ctx.fillStyle = dark ? o.fg : o.bg;
+              ctx.fillStyle = dark ? fgFill : o.bg;
               if (o.dotStyle === "dots") {
                 ctx.beginPath();
                 ctx.arc(X + s / 2, Y + s / 2, s * 0.27, 0, Math.PI * 2);
@@ -706,7 +817,7 @@ export async function renderCanvas(
             /* only true data modules may be swapped — functional patterns stay intact */
             if (isFunctional(x, y, m.size, centers)) continue;
             const dark = o.logoGrid[j * region + i] === 1;
-            ctx.fillStyle = dark ? o.fg : o.bg;
+            ctx.fillStyle = dark ? fgFill : o.bg;
             ctx.fillRect((x + o.margin) * s, (y + o.margin) * s, s + 0.5, s + 0.5);
           }
         }
@@ -748,6 +859,55 @@ export function contrastRatio(a: string, b: string): number {
   const l2 = luminance(b);
   const [hi, lo] = l1 > l2 ? [l1, l2] : [l2, l1];
   return (hi + 0.05) / (lo + 0.05);
+}
+
+export interface ForegroundColorSpec {
+  fg: string;
+  fgMode?: FgMode;
+  fg2?: string;
+  customEyeColors?: boolean;
+  eyeOuter?: string;
+  eyeInner?: string;
+}
+
+/**
+ * Returns every active foreground colour used by the current style:
+ * primary `fg`, secondary `fg2` in gradient modes, and `eyeOuter` + `eyeInner`
+ * when custom corner eye colours are enabled.
+ */
+export function activeForegroundColors(spec: ForegroundColorSpec): string[] {
+  const colors = [spec.fg];
+  if (spec.fgMode === "linear" || spec.fgMode === "radial") {
+    if (spec.fg2) colors.push(spec.fg2);
+  }
+  if (spec.customEyeColors) {
+    if (spec.eyeOuter) colors.push(spec.eyeOuter);
+    if (spec.eyeInner) colors.push(spec.eyeInner);
+  }
+  return colors;
+}
+
+/**
+ * Worst-case (minimum) WCAG contrast ratio across every active foreground
+ * colour against the target background or substrate.
+ */
+export function minForegroundContrast(spec: ForegroundColorSpec, bg: string): number {
+  const colors = activeForegroundColors(spec);
+  let min = Infinity;
+  for (const c of colors) {
+    const r = contrastRatio(c, bg);
+    if (r < min) min = r;
+  }
+  return min === Infinity ? 0 : min;
+}
+
+/**
+ * True only when every active foreground colour is darker than the target
+ * background (normal dark-on-light QR polarity).
+ */
+export function hasDarkOnLightPolarity(spec: ForegroundColorSpec, bg: string): boolean {
+  const bgLum = luminance(bg);
+  return activeForegroundColors(spec).every((c) => luminance(c) < bgLum);
 }
 
 /* ------------------------------------------------------------------ */
