@@ -46,4 +46,80 @@ describe("ContentForms component", () => {
     );
     expect(screen.getByPlaceholderText("hello@studio.co")).toBeInTheDocument();
   });
+
+  it("does not show Plain HTTP warning for bare domains auto-upgraded to HTTPS", () => {
+    render(
+      <ToastProvider>
+        <ContentForms
+          type="url"
+          setType={setType}
+          forms={{ ...forms, url: "wikipedia.org/wiki/QR_code" }}
+          patch={patch}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.queryByText(/Plain HTTP/i)).not.toBeInTheDocument();
+  });
+
+  it("shows Plain HTTP warning only for explicit http:// URLs", () => {
+    render(
+      <ToastProvider>
+        <ContentForms
+          type="url"
+          setType={setType}
+          forms={{ ...forms, url: "http://example.com" }}
+          patch={patch}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByText(/Plain HTTP/i)).toBeInTheDocument();
+  });
+
+  it("shows inline error for unsupported URL scheme without Plain HTTP warning", () => {
+    render(
+      <ToastProvider>
+        <ContentForms
+          type="url"
+          setType={setType}
+          forms={{ ...forms, url: "ftp://example.com" }}
+          patch={patch}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByText("URLs start with http:// or https://")).toBeInTheDocument();
+    expect(screen.queryByText(/Plain HTTP/i)).not.toBeInTheDocument();
+    expect(screen.getByPlaceholderText("your-site.com")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("shows inline field errors and amber count badge for empty Wi-Fi form", () => {
+    render(
+      <ToastProvider>
+        <ContentForms type="wifi" setType={setType} forms={forms} patch={patch} />
+      </ToastProvider>,
+    );
+    expect(screen.getByText("2 fields needed")).toBeInTheDocument();
+    expect(screen.getByText("Network name (SSID) is required")).toBeInTheDocument();
+    expect(screen.getByText("Password required for WPA / WEP")).toBeInTheDocument();
+    expect(screen.getByPlaceholderText("Studio-Guest")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByPlaceholderText("Enter Wi-Fi password")).toHaveAttribute("aria-invalid", "true");
+  });
+
+  it("shows inline required errors for empty vCard, email, sms, phone, and text tabs", () => {
+    const cases: Array<{ type: "vcard" | "email" | "sms" | "phone" | "text"; expected: string }> = [
+      { type: "vcard", expected: "Add at least a first or last name" },
+      { type: "email", expected: "Recipient address is required" },
+      { type: "sms", expected: "Enter a valid phone number" },
+      { type: "phone", expected: "Enter a valid phone number" },
+      { type: "text", expected: "Type something to encode" },
+    ];
+    for (const c of cases) {
+      const { unmount } = render(
+        <ToastProvider>
+          <ContentForms type={c.type} setType={setType} forms={forms} patch={patch} />
+        </ToastProvider>,
+      );
+      expect(screen.getByText(c.expected)).toBeInTheDocument();
+      unmount();
+    }
+  });
 });

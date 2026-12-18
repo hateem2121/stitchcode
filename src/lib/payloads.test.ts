@@ -4,6 +4,7 @@ import {
   normalizeUrl,
   sanitizeText,
   validate,
+  validateFields,
   summarize,
   DEFAULT_FORMS,
   type FormState,
@@ -177,6 +178,40 @@ describe("payloads.ts", () => {
           email: { to: "invalid-email", subject: "", body: "" },
         }),
       ).toEqual(["Recipient isn't a valid email"]);
+    });
+
+    it("should reject ftp:// scheme with http/https message", () => {
+      expect(validate("url", { ...baseForm, url: "ftp://example.com" })).toEqual([
+        "URLs start with http:// or https://",
+      ]);
+    });
+
+    it("should default to https://stitchcode.run", () => {
+      expect(DEFAULT_FORMS.url).toBe("https://stitchcode.run");
+    });
+
+    it("validateFields returns field-level errors for Wi-Fi, vCard, and open Wi-Fi", () => {
+      expect(validateFields("wifi", DEFAULT_FORMS)).toEqual({
+        wifiSsid: "Network name (SSID) is required",
+        wifiPassword: "Password required for WPA / WEP",
+      });
+      expect(
+        validateFields("wifi", {
+          ...DEFAULT_FORMS,
+          wifi: { ssid: "", password: "", encryption: "nopass", hidden: false },
+        }),
+      ).toEqual({
+        wifiSsid: "Network name (SSID) is required",
+      });
+      expect(
+        validateFields("vcard", {
+          ...DEFAULT_FORMS,
+          vcard: { ...DEFAULT_FORMS.vcard, email: "bad-email" },
+        }),
+      ).toEqual({
+        vcardName: "Add at least a first or last name",
+        vcardEmail: "The contact email looks invalid",
+      });
     });
   });
 

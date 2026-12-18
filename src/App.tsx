@@ -630,29 +630,29 @@ function Workbench() {
   const onRemovePassphrase = async () => {
     await removePassphrase();
     setHasPassphrase(false);
-    toast("info", "Passphrase removed — history is back to device-only obfuscation");
+    toast("info", "Passphrase removed — saved builds stay on this device without a lock");
   };
   
   const saveTimer = useRef<number | null>(null);
 
   const payload = useMemo(() => buildPayload(type, forms), [type, forms]);
 
-  /* blocking validation problems, checked against the SELECTED EC level so
-     over-capacity payloads surface here instead of silently blanking the
-     preview */
+  /* blocking validation problems, checked unconditionally against the SELECTED
+     EC level so empty forms, unsupported schemes, and over-capacity payloads
+     all gate QR generation and surface inline */
   const validationErrors = useMemo(
-    () => (payload ? validate(type, forms, style.ec) : []),
-    [payload, type, forms, style.ec],
+    () => validate(type, forms, style.ec),
+    [type, forms, style.ec],
   );
 
   const matrix: QRMatrix | null = useMemo(() => {
-    if (!payload) return null;
+    if (!payload || validationErrors.length > 0) return null;
     try {
       return createMatrix(payload, style.ec);
     } catch {
       return null; // payload over capacity for this EC level
     }
-  }, [payload, style.ec]);
+  }, [payload, style.ec, validationErrors.length]);
 
   /* rasterise the uploaded mark into a module grid for the merge */
   const { grid: logoGrid, n: logoN, warning: logoWarning } = useLogoGrid(
@@ -805,7 +805,14 @@ function Workbench() {
 
       <div className="space-y-6">
         <Reveal>
-          <ContentForms type={type} setType={setType} forms={forms} patch={setForms} />
+          <ContentForms
+            type={type}
+            setType={setType}
+            forms={forms}
+            patch={setForms}
+            ec={style.ec}
+            validationErrors={validationErrors}
+          />
         </Reveal>
         {/* on desktop the live proof sits side-by-side with the style settings */}
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
@@ -955,9 +962,9 @@ function Workbench() {
                 </>
               ) : (
                 <>
-                  Right now saved builds are only <em>obfuscated</em> on this device — anyone with
-                  access to this browser profile could read them. A passphrase encrypts them for
-                  real (AES-256-GCM, PBKDF2 600k). It cannot be recovered if forgotten.
+                  Right now saved builds are stored unlocked on this device — anyone using
+                  this browser profile can open them. Adding a passphrase locks them so they
+                  can't be read without it. It cannot be recovered if forgotten.
                 </>
               )}
             </p>

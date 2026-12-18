@@ -39,7 +39,7 @@ export function StylePanel({
     /* Stitch needs no extra redundancy; Inlay erases data, so raise to H */
     if (style.logoMode === "inlay" && style.ec !== "H") {
       patch({ logo, ec: "H" });
-      toast("success", `${doneMsg} — we turned Safety up to H so it still scans`);
+      toast("success", `${doneMsg} — we turned Safety up to Max so it still scans`);
     } else {
       patch({ logo });
       toast("success", doneMsg);
@@ -248,7 +248,7 @@ export function StylePanel({
                       /* Inlay erases data modules — always raise safety to H */
                       if (v === "inlay" && style.ec !== "H") {
                         patch({ logoMode: v, ec: "H" });
-                        toast("success", "Inlay carves into the code — Safety turned up to Max");
+                        toast("success", '"Into the code" replaces some dots — Safety turned up to Max');
                       } else {
                         patch({ logoMode: v });
                       }
@@ -378,7 +378,7 @@ export function StylePanel({
           )}
           {style.logo && style.logoMode === "inlay" && style.ec !== "H" && (
             <p className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-danger">
-              <AlertTriangle size={12} /> "Into the code" needs the Safety level set to H — or use "Behind the code".
+              <AlertTriangle size={12} /> "Into the code" needs the Safety level set to Max — or use "Behind the code".
             </p>
           )}
           {style.logo && logoWarning && (

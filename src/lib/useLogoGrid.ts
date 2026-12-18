@@ -99,7 +99,7 @@ export function useLogoGrid(
             dark < 0.02
               ? "We can barely see your picture — it's almost white! Try a darker picture, or slide 'How dark' up."
               : mode === "inlay" && areaPct > 30
-                ? "Big carve-out — inlay erases modules, so keep it small or switch to Stitch mode."
+                ? 'Big picture — "Into the code" replaces dots, so keep it small or switch to "Behind the code".'
                 : areaPct > 60
                   ? "Large picture — prints best at 5cm or larger for reliable scanning."
                   : null,

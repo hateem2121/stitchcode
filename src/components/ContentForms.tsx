@@ -14,9 +14,11 @@ import {
   Map,
   BookOpen,
   Globe,
+  AlertCircle,
 } from "lucide-react";
+import type { ECLevel } from "../lib/qr";
 import type { QRType, FormState } from "../lib/payloads";
-import { QR_TYPE_META } from "../lib/payloads";
+import { QR_TYPE_META, validateFields } from "../lib/payloads";
 import { IndustrialCard, Tele, Tip, useToast } from "./ui";
 
 const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
@@ -114,15 +116,25 @@ export function ContentForms({
   setType,
   forms,
   patch,
+  ec = "M",
+  validationErrors,
 }: {
   type: QRType;
   setType: (t: QRType) => void;
   forms: FormState;
   patch: (fn: (f: FormState) => FormState) => void;
+  ec?: ECLevel;
+  validationErrors?: string[];
 }) {
   const toast = useToast();
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     patch((f) => ({ ...f, [key]: value }));
+
+  const fieldErrors = validateFields(type, forms, ec);
+  const errorCount =
+    validationErrors !== undefined
+      ? validationErrors.length
+      : Object.values(fieldErrors).filter(Boolean).length;
 
   const surprise = () => {
     const msg = SURPRISES[Math.floor(Math.random() * SURPRISES.length)];
@@ -152,9 +164,16 @@ export function ContentForms({
             >
               <Dice5 size={13} /> Surprise me!
             </button>
-            <Tele tone="ok" className="hidden sm:inline-flex">
-              <ShieldCheck size={11} /> checked as you type
-            </Tele>
+            {errorCount > 0 ? (
+              <Tele tone="warn" className="bg-warn/10">
+                <AlertCircle size={11} />{" "}
+                {errorCount === 1 ? "1 field needed" : `${errorCount} fields needed`}
+              </Tele>
+            ) : (
+              <Tele tone="ok" className="hidden sm:inline-flex">
+                <ShieldCheck size={11} /> checked as you type
+              </Tele>
+            )}
           </span>
         </div>
 
@@ -207,8 +226,9 @@ export function ContentForms({
                   onChange={(v) => set("url", v)}
                   placeholder="your-site.com"
                   tip="Don't worry about the https:// part — we add it for you."
+                  error={fieldErrors.url}
                 />
-                {forms.url && !/^https:\/\//i.test(forms.url.trim()) && (
+                {/^http:\/\//i.test(forms.url.trim()) && (
                   <Note tone="warn">Plain HTTP — most phones will flag this as insecure.</Note>
                 )}
               </>
@@ -221,6 +241,7 @@ export function ContentForms({
                 onChange={(v) => set("text", v)}
                 placeholder="Type anything you want people to read when they scan…"
                 rows={4}
+                error={fieldErrors.text}
               />
             )}
 
@@ -231,8 +252,9 @@ export function ContentForms({
                   value={forms.wifi.ssid}
                   onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, ssid: v } }))}
                   placeholder="Studio-Guest"
+                  error={fieldErrors.wifiSsid}
                 />
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <SegEnc
                     value={forms.wifi.encryption}
                     onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, encryption: v } }))}
@@ -241,8 +263,9 @@ export function ContentForms({
                     label="Password"
                     value={forms.wifi.password}
                     onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, password: v } }))}
-                    placeholder="••••••••"
+                    placeholder="Enter Wi-Fi password"
                     disabled={forms.wifi.encryption === "nopass"}
+                    error={fieldErrors.wifiPassword}
                   />
                 </div>
                 <label className="flex cursor-pointer items-center gap-2.5 text-[12.5px] font-bold text-ink-dim">
@@ -256,24 +279,30 @@ export function ContentForms({
                   />
                   Hidden network (not broadcast)
                 </label>
+                {fieldErrors.capacity && <Note tone="danger">{fieldErrors.capacity}</Note>}
               </>
             )}
 
             {type === "vcard" && (
               <>
-                <div className="grid grid-cols-2 gap-3">
-                  <TextInput
-                    label="First name"
-                    value={forms.vcard.firstName}
-                    onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, firstName: v } }))}
-                    placeholder="Ada"
-                  />
-                  <TextInput
-                    label="Last name"
-                    value={forms.vcard.lastName}
-                    onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, lastName: v } }))}
-                    placeholder="Lovelace"
-                  />
+                <div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <TextInput
+                      label="First name"
+                      value={forms.vcard.firstName}
+                      onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, firstName: v } }))}
+                      placeholder="Ada"
+                      invalid={Boolean(fieldErrors.vcardName)}
+                    />
+                    <TextInput
+                      label="Last name"
+                      value={forms.vcard.lastName}
+                      onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, lastName: v } }))}
+                      placeholder="Lovelace"
+                      invalid={Boolean(fieldErrors.vcardName)}
+                    />
+                  </div>
+                  {fieldErrors.vcardName && <FieldError message={fieldErrors.vcardName} />}
                 </div>
                 <TextInput
                   label="Organisation"
@@ -299,6 +328,7 @@ export function ContentForms({
                     value={forms.vcard.email}
                     onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, email: v } }))}
                     placeholder="ada@engines.co"
+                    error={fieldErrors.vcardEmail}
                   />
                 </div>
                 <TextInput
@@ -307,6 +337,7 @@ export function ContentForms({
                   onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, website: v } }))}
                   placeholder="https://engines.co"
                 />
+                {fieldErrors.capacity && <Note tone="danger">{fieldErrors.capacity}</Note>}
               </>
             )}
 
@@ -317,6 +348,7 @@ export function ContentForms({
                   value={forms.email.to}
                   onChange={(v) => patch((f) => ({ ...f, email: { ...f.email, to: v } }))}
                   placeholder="hello@studio.co"
+                  error={fieldErrors.emailTo}
                 />
                 <TextInput
                   label="Subject"
@@ -331,6 +363,7 @@ export function ContentForms({
                   placeholder="Pre-filled message…"
                   rows={3}
                 />
+                {fieldErrors.capacity && <Note tone="danger">{fieldErrors.capacity}</Note>}
               </>
             )}
 
@@ -341,6 +374,7 @@ export function ContentForms({
                   value={forms.sms.number}
                   onChange={(v) => patch((f) => ({ ...f, sms: { ...f.sms, number: v } }))}
                   placeholder="+44 7700 900123"
+                  error={fieldErrors.smsNumber}
                 />
                 <TextArea
                   label="Message"
@@ -349,6 +383,7 @@ export function ContentForms({
                   placeholder="Hi! Here's the link we discussed…"
                   rows={3}
                 />
+                {fieldErrors.capacity && <Note tone="danger">{fieldErrors.capacity}</Note>}
               </>
             )}
 
@@ -359,6 +394,7 @@ export function ContentForms({
                 onChange={(v) => set("phone", v)}
                 placeholder="+44 7700 900123"
                 tip="Use full international format for cross-border scans."
+                error={fieldErrors.phone}
               />
             )}
           </Tabs.Content>
@@ -370,6 +406,19 @@ export function ContentForms({
 
 /* ------------------------- field atoms ---------------------------- */
 
+function FieldError({ id, message }: { id?: string; message: string }) {
+  return (
+    <p
+      id={id}
+      role="alert"
+      className="mt-1.5 flex items-center gap-1.5 text-[11.5px] font-bold text-danger"
+    >
+      <AlertCircle size={13} className="shrink-0" />
+      <span>{message}</span>
+    </p>
+  );
+}
+
 function TextInput({
   label,
   value,
@@ -377,6 +426,8 @@ function TextInput({
   placeholder,
   tip,
   disabled,
+  error,
+  invalid,
 }: {
   label: string;
   value: string;
@@ -384,8 +435,12 @@ function TextInput({
   placeholder?: string;
   tip?: string;
   disabled?: boolean;
+  error?: string;
+  invalid?: boolean;
 }) {
   const id = useId();
+  const errorId = `${id}-error`;
+  const hasError = !disabled && Boolean(error || invalid);
   return (
     <div className={disabled ? "opacity-45" : ""}>
       <label
@@ -399,10 +454,17 @@ function TextInput({
         id={id}
         value={value}
         disabled={disabled}
+        aria-invalid={hasError || undefined}
+        aria-describedby={error && !disabled ? errorId : undefined}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
+        className={`w-full rounded-full border-[1.5px] bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 transition-shadow focus:outline-none ${
+          hasError
+            ? "border-danger shadow-[0_2px_0_0_var(--t-danger)] focus:shadow-[0_2px_0_0_var(--t-danger),0_0_0_3px_color-mix(in_srgb,var(--t-danger)_18%,transparent)]"
+            : "border-ink shadow-brutal-sm focus:shadow-brutal"
+        }`}
       />
+      {error && !disabled && <FieldError id={errorId} message={error} />}
     </div>
   );
 }
@@ -413,14 +475,18 @@ function TextArea({
   onChange,
   placeholder,
   rows = 4,
+  error,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   placeholder?: string;
   rows?: number;
+  error?: string;
 }) {
   const id = useId();
+  const errorId = `${id}-error`;
+  const hasError = Boolean(error);
   return (
     <div>
       <label htmlFor={id} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
@@ -429,11 +495,18 @@ function TextArea({
       <textarea
         id={id}
         value={value}
+        aria-invalid={hasError || undefined}
+        aria-describedby={error ? errorId : undefined}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         rows={rows}
-        className="w-full resize-none rounded-[12px] border-[1.5px] border-ink bg-surface px-4 py-2.5 text-[13px] font-semibold leading-relaxed text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
+        className={`w-full resize-none rounded-[12px] border-[1.5px] bg-surface px-4 py-2.5 text-[13px] font-semibold leading-relaxed text-ink placeholder:text-ink-muted/60 transition-shadow focus:outline-none ${
+          hasError
+            ? "border-danger shadow-[0_2px_0_0_var(--t-danger)] focus:shadow-[0_2px_0_0_var(--t-danger),0_0_0_3px_color-mix(in_srgb,var(--t-danger)_18%,transparent)]"
+            : "border-ink shadow-brutal-sm focus:shadow-brutal"
+        }`}
       />
+      {error && <FieldError id={errorId} message={error} />}
     </div>
   );
 }

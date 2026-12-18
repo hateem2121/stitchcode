@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as RadixDialog from "@radix-ui/react-dialog";
 import DOMPurify from "dompurify";
 import { decodeQR } from "../lib/decode";
-import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2 } from "lucide-react";
+import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2, AlertCircle } from "lucide-react";
 import type { QRMatrix } from "../lib/qr";
 import {
   canvasToBlob,
@@ -262,12 +262,15 @@ export function PreviewPanel({
     return list;
   }, [matrix, style, payload, logoN]);
 
+  const hasErrors = (validationErrors?.length ?? 0) > 0;
+  const effectiveMatrix = hasErrors ? null : matrix;
+
   const passed = checks.filter((c) => c.pass).length;
   /* fold the real decode test into the headline pass count */
   const totalChecks = checks.length + (decode ? 1 : 0);
   const totalPassed = passed + (decode?.status === "pass" ? 1 : 0);
   const verified =
-    matrix !== null && totalChecks > 0 && totalPassed === totalChecks;
+    effectiveMatrix !== null && totalChecks > 0 && totalPassed === totalChecks;
 
   const modulePx = matrix ? style.exportPx / (matrix.size + style.margin * 2) : 0;
   const printCm = ((style.exportPx / 300) * 2.54).toFixed(1);
@@ -337,11 +340,20 @@ export function PreviewPanel({
         {/* header strip */}
         <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-line bg-surface2/60 px-5 py-3">
           <div className="flex items-center gap-2">
-            <span className="pulse-dot h-2 w-2 rounded-full bg-ok" />
+            <span
+              className={`pulse-dot h-2 w-2 rounded-full ${
+                hasErrors || !effectiveMatrix ? "bg-warn" : "bg-ok"
+              }`}
+            />
             <h2 className="font-display text-[15px] font-black tracking-tight text-ink">03 · Your QR code</h2>
           </div>
-          {matrix && verified && <Tele tone="ok">✓ ready to scan</Tele>}
-          {matrix && !verified && <Tele tone="warn">check the notes below</Tele>}
+          {hasErrors ? (
+            <Tele tone="warn" className="bg-warn/10">Needs input</Tele>
+          ) : effectiveMatrix && verified ? (
+            <Tele tone="ok">✓ ready to scan</Tele>
+          ) : effectiveMatrix ? (
+            <Tele tone="warn">check the notes below</Tele>
+          ) : null}
         </div>
 
         {/* substrate selector */}
@@ -371,12 +383,12 @@ export function PreviewPanel({
 
         {/* QR viewport on substrate */}
         <div
-          className={`scan-sweep relative mx-5 mt-3.5 flex items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink p-6 ${sub.cls}`}
+          className={`${effectiveMatrix ? "scan-sweep " : ""}relative mx-5 mt-3.5 flex items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink p-6 ${sub.cls}`}
         >
           <span className="absolute left-3 top-3 z-[2] -rotate-2 border border-ink/25 bg-surface/85 px-2 py-[3px] font-mono text-[8.5px] font-bold uppercase tracking-[0.16em] text-ink-dim">
             on {sub.label.toLowerCase()} · {sub.finish}
           </span>
-          {matrix ? (
+          {effectiveMatrix ? (
             <div className="relative w-full max-w-[300px]">
               <div
                 key={`${payload}:${style.fg}:${style.bg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
@@ -407,18 +419,24 @@ export function PreviewPanel({
               )}
             </div>
           ) : (
-            <div className="flex aspect-square w-full max-w-[300px] flex-col items-center justify-center gap-3 rounded-[10px] border-[1.5px] border-dashed border-ink/30 bg-surface/70 text-center backdrop-blur-[1px]">
-              <ScanLine size={28} className="text-accent2" />
-              {validationErrors && validationErrors.length > 0 ? (
-                <div className="flex flex-col items-center gap-1 px-8" role="alert">
-                  {validationErrors.slice(0, 2).map((e) => (
-                    <p key={e} className="text-[13px] font-bold text-ink-dim">
-                      {e}
-                    </p>
+            <div className="flex aspect-square w-full max-w-[300px] flex-col items-center justify-center gap-3.5 rounded-[10px] border-[1.5px] border-dashed border-ink/30 bg-surface/80 p-5 text-center backdrop-blur-[1px]">
+              <div className="flex h-11 w-11 items-center justify-center rounded-[10px] border border-warn/45 bg-warn/10 text-warn">
+                <ScanLine size={24} />
+              </div>
+              {hasErrors && validationErrors ? (
+                <div className="flex w-full flex-col gap-2" role="alert">
+                  {validationErrors.map((e) => (
+                    <div
+                      key={e}
+                      className="flex items-center gap-2 rounded-[8px] border border-danger/35 bg-danger/10 px-3 py-2 text-left text-[12px] font-bold text-danger"
+                    >
+                      <AlertCircle size={14} className="shrink-0" />
+                      <span>{e}</span>
+                    </div>
                   ))}
                 </div>
               ) : (
-                <p className="px-8 text-[13px] font-bold text-ink-dim">
+                <p className="px-4 text-[13px] font-bold text-ink-dim">
                   {payload
                     ? "That's too much to fit! Shorten what you're sharing, or turn the Safety level down a little."
                     : "Fill in the form and your code appears here instantly."}
@@ -429,7 +447,7 @@ export function PreviewPanel({
         </div>
 
         {/* 2×2 spec grid */}
-        {matrix && (
+        {effectiveMatrix && (
           <div className="grid grid-cols-2 gap-2 px-5 pt-4">
             <SpecCell
               label="Size when saved"
@@ -453,7 +471,7 @@ export function PreviewPanel({
         )}
 
         {/* scan-safety report */}
-        {matrix && (
+        {effectiveMatrix && (
           <div className="mx-5 mt-4 overflow-hidden rounded-[12px] border-[1.5px] border-line">
             <div className="flex items-center justify-between border-b-[1.5px] border-line bg-surface2/60 px-4 py-2">
               <span className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-ink-muted">
@@ -523,16 +541,16 @@ export function PreviewPanel({
         {/* export */}
         <div className="p-5">
           <div className="flex flex-col gap-2.5 sm:flex-row">
-            <Pill onClick={onDownloadPng} disabled={!matrix} className="flex-1">
+            <Pill onClick={onDownloadPng} disabled={!effectiveMatrix} className="flex-1">
               <Download size={15} /> Save image
             </Pill>
-            <Pill variant="dark" onClick={onDownloadSvg} disabled={!matrix} className="flex-1">
+            <Pill variant="dark" onClick={onDownloadSvg} disabled={!effectiveMatrix} className="flex-1">
               <ImageIcon size={15} /> Save SVG
             </Pill>
             <Pill
               variant="ghost"
               onClick={onCopy}
-              disabled={!matrix}
+              disabled={!effectiveMatrix}
               title="Copy to clipboard"
               className="!px-4"
             >
@@ -542,7 +560,7 @@ export function PreviewPanel({
               <Pill
                 variant="ghost"
                 onClick={onShare}
-                disabled={!matrix}
+                disabled={!effectiveMatrix}
                 title="Send to a friend"
                 className="!px-4"
               >
@@ -552,13 +570,13 @@ export function PreviewPanel({
             <Pill
               variant="ghost"
               onClick={() => setSheet(true)}
-              disabled={!matrix}
+              disabled={!effectiveMatrix}
               title="Open a ready-to-print sheet"
             >
               <Printer size={15} /> <span className="hidden sm:inline">Print it</span>
             </Pill>
           </div>
-          {matrix && (
+          {effectiveMatrix && (
             <p className="mt-2.5 flex items-center justify-between text-[10.5px] font-semibold text-ink-muted">
               <span>
                 Prints about <span className="font-bold text-ink-dim">{printCm} cm</span> wide
@@ -571,11 +589,11 @@ export function PreviewPanel({
         </div>
       </IndustrialCard>
 
-      {matrix && (
+      {effectiveMatrix && (
         <PrintSheet
           open={sheet}
           onOpenChange={setSheet}
-          matrix={matrix}
+          matrix={effectiveMatrix}
           style={style}
           payload={payload}
           logoGrid={logoGrid}
