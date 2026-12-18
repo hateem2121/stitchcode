@@ -106,6 +106,47 @@ describe("payloads.ts", () => {
       expect(result).toBe("mailto:support@stitchcode.com?subject=Help%20Needed&body=Please%20check%20this.");
     });
 
+    it("should preserve + subaddressing and @ in Email payload", () => {
+      const f: FormState = {
+        ...baseForm,
+        email: { to: "user+tag@mail.sub.example.com", subject: "Hello", body: "World" },
+      };
+      const result = buildPayload("email", f);
+      expect(result).toBe("mailto:user+tag@mail.sub.example.com?subject=Hello&body=World");
+    });
+
+    it("should percent-encode URI delimiters in Email recipient even if validate is bypassed", () => {
+      const f: FormState = {
+        ...baseForm,
+        email: {
+          to: "user@example.com?bcc=marker%40example.org&body=INJECTED_MARKER",
+          subject: "Hello",
+          body: "World",
+        },
+      };
+      const payload = buildPayload("email", f);
+      const parsed = new URL(payload);
+      expect(parsed.searchParams.get("bcc")).toBeNull();
+      expect(parsed.searchParams.get("subject")).toBe("Hello");
+      expect(parsed.searchParams.get("body")).toBe("World");
+    });
+
+    it("should percent-encode fragment delimiter in Email recipient so subject and body are not truncated", () => {
+      const f: FormState = {
+        ...baseForm,
+        email: {
+          to: "user@example.com#frag",
+          subject: "Hello",
+          body: "World",
+        },
+      };
+      const payload = buildPayload("email", f);
+      const parsed = new URL(payload);
+      expect(parsed.hash).toBe("");
+      expect(parsed.searchParams.get("subject")).toBe("Hello");
+      expect(parsed.searchParams.get("body")).toBe("World");
+    });
+
     it("should build SMS payload (raw message, de-facto SMSTO convention)", () => {
       const f: FormState = {
         ...baseForm,
@@ -177,6 +218,50 @@ describe("payloads.ts", () => {
           email: { to: "invalid-email", subject: "", body: "" },
         }),
       ).toEqual(["Recipient isn't a valid email"]);
+    });
+
+    it("should reject email recipients containing URI delimiters or control characters", () => {
+      const maliciousRecipients = [
+        "user@example.com?bcc=marker%40example.org&body=INJECTED_MARKER",
+        "user@example.com#frag",
+        "user?bcc=evil@example.com",
+        "user&x=1@example.com",
+        "user#frag@example.com",
+        "user=1@example.com",
+        "user%20@example.com",
+        "user/path@example.com",
+        "user\\path@example.com",
+        "user\u0000@example.com",
+        "user@example.com/path",
+        "user@-example.com",
+      ];
+
+      for (const to of maliciousRecipients) {
+        expect(
+          validate("email", {
+            ...baseForm,
+            email: { to, subject: "Hello", body: "World" },
+          }),
+        ).toEqual(["Recipient isn't a valid email"]);
+      }
+    });
+
+    it("should accept valid emails with + tags, dots, hyphens, and subdomains", () => {
+      const validRecipients = [
+        "user+tag@example.com",
+        "first.last@mail.sub.example.co.uk",
+        "dev_team-1@my-company.org",
+        "a@b.co",
+      ];
+
+      for (const to of validRecipients) {
+        expect(
+          validate("email", {
+            ...baseForm,
+            email: { to, subject: "Hello", body: "World" },
+          }),
+        ).toEqual([]);
+      }
     });
   });
 
