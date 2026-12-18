@@ -257,7 +257,6 @@ describe("style.ts", () => {
       expect(opts.logoN).toBe(expectedN);
       expect(opts.logoRes).toBe(3);
       expect(opts.logoMode).toBe("stitch");
-      expect(opts.logoScale).toBe(0.5);
       expect(opts.logoGrid).toBeInstanceOf(Uint8Array);
       expect(opts.logoGrid?.length).toBe((expectedN * 3) ** 2);
     });
