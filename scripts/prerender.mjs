@@ -20,7 +20,7 @@ try {
       emptyOutDir: true,
       copyPublicDir: false,
       minify: false,
-      rollupOptions: {
+      rolldownOptions: {
         output: {
           entryFileNames: "entry-server.mjs",
         },

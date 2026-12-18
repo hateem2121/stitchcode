@@ -5,7 +5,7 @@
 # ------------------------------------------------------------------
 
 # Step 1 — the oven (build-time only; tag-pinned is acceptable here)
-FROM node:24-alpine AS bake
+FROM node:25-alpine AS bake
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci

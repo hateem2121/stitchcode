@@ -1,7 +1,7 @@
 import React from "react";
 import { renderToString } from "react-dom/server";
 import App from "./App.tsx";
-import { setServerSanitizer } from "./lib/sanitize.ts";
+import { setServerSanitizer } from "./lib/sanitizeSvg.ts";
 
 export function render(sanitize?: (svg: string) => string): string {
   setServerSanitizer(sanitize ?? null);

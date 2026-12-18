@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as RadixDialog from "@radix-ui/react-dialog";
-import { sanitizeSVG } from "../lib/sanitize";
+import { sanitizeSvg } from "../lib/sanitizeSvg";
 import { useCanShare, useFinePointer } from "../lib/useBrowserState";
 import { decodeQR } from "../lib/decode";
 import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2, Search } from "lucide-react";
@@ -188,11 +188,8 @@ export function PreviewPanel({
     [matrix, style, logoGrid, logoN],
   );
   
-  // Sanitize SVG with DOMPurify for defense-in-depth
-  const printed = useMemo(
-    () => (printedSVG ? sanitizeSVG(printedSVG) : ""),
-    [printedSVG],
-  );
+  // Sanitize SVG for defense-in-depth
+  const printed = useMemo(() => sanitizeSvg(printedSVG), [printedSVG]);
 
   const subContrast = useMemo(
     () => (matrix ? contrastRatio(style.fg, sub.color) : 0),
@@ -677,7 +674,7 @@ function PrintSheet({
   const cm = ((style.exportPx / 300) * 2.54).toFixed(1);
   /* print exports always carry the 4-module quiet zone; sanitized like
      every other innerHTML sink (the esc() pass in the renderer is layer 1) */
-  const svg = sanitizeSVG(
+  const svg = sanitizeSvg(
     renderSVG(
       matrix,
       { ...toRenderOptions(style, logoGrid, logoN), margin: Math.max(4, style.margin) },

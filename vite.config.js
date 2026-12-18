@@ -143,7 +143,7 @@ export default defineConfig(({ isSsrBuild }) => ({
         copyPublicDir: false,
       }
     : {
-        rollupOptions: {
+        rolldownOptions: {
           input: {
             index: "index.html",
           },
