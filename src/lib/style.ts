@@ -57,6 +57,27 @@ export const DEFAULT_STYLE: StyleState = {
   exportPx: 1024,
 };
 
+/** Returns true when every style setting matches DEFAULT_STYLE. */
+export function isDefaultStyle(s: StyleState): boolean {
+  return (
+    s.ec === DEFAULT_STYLE.ec &&
+    s.margin === DEFAULT_STYLE.margin &&
+    s.fg.toLowerCase() === DEFAULT_STYLE.fg.toLowerCase() &&
+    s.bg.toLowerCase() === DEFAULT_STYLE.bg.toLowerCase() &&
+    s.dotStyle === DEFAULT_STYLE.dotStyle &&
+    s.cornerStyle === DEFAULT_STYLE.cornerStyle &&
+    s.logo === DEFAULT_STYLE.logo &&
+    s.logoMode === DEFAULT_STYLE.logoMode &&
+    s.logoScale === DEFAULT_STYLE.logoScale &&
+    s.logoThreshold === DEFAULT_STYLE.logoThreshold &&
+    s.logoBrightness === DEFAULT_STYLE.logoBrightness &&
+    s.logoContrast === DEFAULT_STYLE.logoContrast &&
+    s.logoFade === DEFAULT_STYLE.logoFade &&
+    s.logoEdge === DEFAULT_STYLE.logoEdge &&
+    s.exportPx === DEFAULT_STYLE.exportPx
+  );
+}
+
 /** Map the user-facing style state onto the renderer's options. */
 export function toRenderOptions(
   s: StyleState,

@@ -72,6 +72,59 @@ export const DEFAULT_FORMS: FormState = {
   phone: "",
 };
 
+/** Returns a fresh empty default value for a single QRType tab. */
+export function emptyFormForType<T extends QRType>(type: T): FormState[T] {
+  switch (type) {
+    case "url":
+      return "" as FormState[T];
+    case "text":
+      return "" as FormState[T];
+    case "wifi":
+      return { ...DEFAULT_FORMS.wifi } as FormState[T];
+    case "vcard":
+      return { ...DEFAULT_FORMS.vcard } as FormState[T];
+    case "email":
+      return { ...DEFAULT_FORMS.email } as FormState[T];
+    case "sms":
+      return { ...DEFAULT_FORMS.sms } as FormState[T];
+    case "phone":
+      return "" as FormState[T];
+  }
+}
+
+/** Returns true when the active QRType tab already matches its empty defaults. */
+export function isFormEmpty(type: QRType, f: FormState): boolean {
+  switch (type) {
+    case "url":
+      return f.url === "";
+    case "text":
+      return f.text === "";
+    case "wifi":
+      return (
+        f.wifi.ssid === "" &&
+        f.wifi.password === "" &&
+        f.wifi.encryption === DEFAULT_FORMS.wifi.encryption &&
+        f.wifi.hidden === DEFAULT_FORMS.wifi.hidden
+      );
+    case "vcard":
+      return (
+        f.vcard.firstName === "" &&
+        f.vcard.lastName === "" &&
+        f.vcard.org === "" &&
+        f.vcard.title === "" &&
+        f.vcard.phone === "" &&
+        f.vcard.email === "" &&
+        f.vcard.website === ""
+      );
+    case "email":
+      return f.email.to === "" && f.email.subject === "" && f.email.body === "";
+    case "sms":
+      return f.sms.number === "" && f.sms.message === "";
+    case "phone":
+      return f.phone === "";
+  }
+}
+
 /* ------------------------- escaping ------------------------------- */
 
 function wifiEscape(v: string): string {

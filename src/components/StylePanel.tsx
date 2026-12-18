@@ -1,10 +1,26 @@
 import { useRef, useState } from "react";
-import { ArrowDownUp, Upload, Trash2, AlertTriangle, Palette, Sparkles } from "lucide-react";
+import * as Collapsible from "@radix-ui/react-collapsible";
+import {
+  ArrowDownUp,
+  Upload,
+  Trash2,
+  AlertTriangle,
+  Palette,
+  Sparkles,
+  ChevronDown,
+  RotateCcw,
+} from "lucide-react";
 import type { ECLevel, DotStyle, CornerStyle, LogoEdge } from "../lib/qr";
 import { EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
-import type { StyleState } from "../lib/style";
+import { DEFAULT_STYLE, isDefaultStyle, type StyleState } from "../lib/style";
 import { SAMPLE_LOGO_URL } from "../lib/sample";
 import { ColorField, IndustrialCard, Pill, Seg, SelectField, SliderRow, Tele, Tip, useToast } from "./ui";
+
+const EDGE_LABELS: Record<LogoEdge, string> = {
+  dither: "Photo",
+  ordered: "Dotty",
+  crisp: "Sharp",
+};
 
 const PRESETS: Array<{ name: string; fg: string; bg: string }> = [
   { name: "Classic black", fg: "#1c1c1a", bg: "#ffffff" },
@@ -34,6 +50,43 @@ export function StylePanel({
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const patch = (p: Partial<StyleState>) => setStyle((s) => ({ ...s, ...p }));
+
+  const atDefault = isDefaultStyle(style);
+  const marginWarning = style.margin < 4;
+  const inlayEcWarning = Boolean(style.logo && style.logoMode === "inlay" && style.ec !== "H");
+  const advancedWarning = marginWarning || inlayEcWarning;
+  const inlayBusyWarning = Boolean(
+    style.logo &&
+      style.logoMode === "inlay" &&
+      mergePct !== null &&
+      mergePct > INLAY_AREA_WARN * 100,
+  );
+  const logoAdjWarning = inlayBusyWarning || Boolean(style.logo && logoWarning);
+
+  const [advancedOpen, setAdvancedOpen] = useState(advancedWarning);
+  const [prevAdvancedWarning, setPrevAdvancedWarning] = useState(advancedWarning);
+  if (advancedWarning !== prevAdvancedWarning) {
+    setPrevAdvancedWarning(advancedWarning);
+    if (advancedWarning) setAdvancedOpen(true);
+  }
+
+  const [logoAdjOpen, setLogoAdjOpen] = useState(logoAdjWarning);
+  const [prevLogoAdjWarning, setPrevLogoAdjWarning] = useState(logoAdjWarning);
+  const hasLogo = Boolean(style.logo);
+  const [prevHasLogo, setPrevHasLogo] = useState(hasLogo);
+  if (hasLogo !== prevHasLogo) {
+    setPrevHasLogo(hasLogo);
+    if (!hasLogo) setLogoAdjOpen(false);
+  }
+  if (logoAdjWarning !== prevLogoAdjWarning) {
+    setPrevLogoAdjWarning(logoAdjWarning);
+    if (logoAdjWarning) setLogoAdjOpen(true);
+  }
+
+  const resetStyle = () => {
+    setStyle(() => ({ ...DEFAULT_STYLE }));
+    toast("info", "Style reset to defaults");
+  };
 
   const applyLogo = (logo: string, doneMsg: string) => {
     /* Stitch needs no extra redundancy; Inlay erases data, so raise to H */
@@ -68,11 +121,21 @@ export function StylePanel({
   return (
     <IndustrialCard id="style" stripe="var(--t-accent)">
       <div className="p-5">
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-[17px] font-black tracking-tight text-ink">02 · Make it yours</h2>
-          <Tele tone="accent">
-            <Palette size={11} /> updates live
-          </Tele>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={resetStyle}
+              disabled={atDefault}
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-transparent px-3 py-1 text-[11px] font-bold text-ink-dim transition-colors hover:border-ink hover:bg-surface2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:bg-transparent disabled:hover:text-ink-dim"
+            >
+              <RotateCcw size={12} /> Reset style
+            </button>
+            <Tele tone="accent">
+              <Palette size={11} /> updates live
+            </Tele>
+          </div>
         </div>
 
         {/* colours */}
@@ -116,7 +179,7 @@ export function StylePanel({
         </div>
 
         {/* module geometry */}
-        <div className="mt-5 space-y-3.5">
+        <div className="mt-5 grid grid-cols-1 gap-3.5 sm:grid-cols-2">
           <div>
             <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Dot shape</span>
             <Seg<DotStyle>
@@ -143,41 +206,6 @@ export function StylePanel({
               ]}
             />
           </div>
-        </div>
-
-        {/* safety level */}
-        <div className="mt-5">
-          <SelectField<ECLevel>
-            label="Safety level"
-            tip="How tough your code is. If it gets a little dirty, smudged or torn, a tougher code still scans. Turn it up when you add a picture."
-            value={style.ec}
-            onChange={(v) => patch({ ec: v })}
-            options={(Object.keys(EC_INFO) as ECLevel[]).map((k) => ({
-              value: k,
-              label: `Level ${k} — ${EC_INFO[k].label} · survives ${EC_INFO[k].recovery}`,
-            }))}
-          />
-          <p className="mt-1.5 text-[11px] font-semibold text-ink-muted">
-            Survives {EC_INFO[style.ec].recovery.toLowerCase()} · holds {EC_INFO[style.ec].capacity.toLowerCase()}
-          </p>
-        </div>
-
-        {/* blank border */}
-        <div className="mt-5">
-          <SliderRow
-            label="Blank border"
-            tip="The empty ring of space around your code. Cameras need at least 4 squares of clear space here — don't put anything in it!"
-            value={style.margin}
-            min={0}
-            max={10}
-            onChange={(v) => patch({ margin: v })}
-            format={(v) => `${v} squares`}
-          />
-          {style.margin < 4 && (
-            <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-warn">
-              <AlertTriangle size={12} /> Too thin — scanners need at least 4 squares
-            </p>
-          )}
         </div>
 
         {/* merged logo */}
@@ -289,61 +317,6 @@ export function StylePanel({
                     </button>
                   ))}
                 </div>
-                <SliderRow
-                  label="How dark"
-                  tip="Slide to make your picture look darker or lighter inside the code. If it disappears, try a darker setting."
-                  value={Math.round(style.logoThreshold * 100)}
-                  min={15}
-                  max={85}
-                  step={5}
-                  onChange={(v) => patch({ logoThreshold: v / 100 })}
-                  format={(v) => `${v}%`}
-                />
-                <SliderRow
-                  label="Brightness"
-                  tip="Makes the whole picture brighter or dimmer — just like your phone screen."
-                  value={Math.round(style.logoBrightness * 100)}
-                  min={40}
-                  max={260}
-                  step={5}
-                  onChange={(v) => patch({ logoBrightness: v / 100 })}
-                  format={(v) => `${v}%`}
-                />
-                <SliderRow
-                  label="Pop"
-                  tip="Makes the dark parts darker and the light parts lighter, so your picture stands out from the code."
-                  value={Math.round(style.logoContrast * 100)}
-                  min={50}
-                  max={260}
-                  step={5}
-                  onChange={(v) => patch({ logoContrast: v / 100 })}
-                  format={(v) => `${v}%`}
-                />
-                <SliderRow
-                  label="Fade"
-                  tip="Softens your picture toward the background so the code on top is easy to scan. If the scan test says it won't work, add more fade."
-                  value={Math.round(style.logoFade * 100)}
-                  min={0}
-                  max={60}
-                  step={5}
-                  onChange={(v) => patch({ logoFade: v / 100 })}
-                  format={(v) => `${v}%`}
-                />
-                <div>
-                  <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-                    Picture style
-                    <Tip text="Photo gives smooth, soft shading. Dotty gives a fun pattern of dots. Sharp gives hard, crisp edges." />
-                  </span>
-                  <Seg<LogoEdge>
-                    value={style.logoEdge}
-                    onChange={(v) => patch({ logoEdge: v })}
-                    options={[
-                      { value: "dither", label: "Photo" },
-                      { value: "ordered", label: "Dotty" },
-                      { value: "crisp", label: "Sharp" },
-                    ]}
-                  />
-                </div>
                 {style.logoMode === "stitch" ? (
                   <p className="flex items-center gap-1.5 text-[11px] font-bold text-ok">
                     ✓ Safe at any size — the whole code sits on top of your picture
@@ -353,10 +326,10 @@ export function StylePanel({
                     <p
                       className={`flex items-center gap-1.5 text-[11px] font-bold ${
                         mergePct > INLAY_AREA_SAFE * 100
-                        ? "text-danger"
-                        : mergePct > INLAY_AREA_WARN * 100
-                          ? "text-warn"
-                          : "text-ok"
+                          ? "text-danger"
+                          : mergePct > INLAY_AREA_WARN * 100
+                            ? "text-warn"
+                            : "text-ok"
                       }`}
                     >
                       {mergePct > INLAY_AREA_SAFE * 100 ? (
@@ -373,6 +346,92 @@ export function StylePanel({
                     </p>
                   )
                 )}
+                <Collapsible.Root
+                  open={logoAdjOpen}
+                  onOpenChange={setLogoAdjOpen}
+                  className="pt-1"
+                >
+                  <Collapsible.Trigger
+                    type="button"
+                    className="flex w-full items-center justify-between gap-2 rounded-[10px] border border-line bg-surface px-3 py-2 text-left transition-colors hover:border-ink"
+                  >
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="text-[12px] font-extrabold text-ink">Logo adjustments</span>
+                      <span
+                        className={`rounded-full border px-2 py-0.5 font-mono text-[9.5px] font-bold ${
+                          logoAdjWarning
+                            ? "border-warn/60 bg-warn/10 text-warn"
+                            : "border-line bg-surface2 text-ink-dim"
+                        }`}
+                      >
+                        {EDGE_LABELS[style.logoEdge]} · Fade {Math.round(style.logoFade * 100)}%
+                      </span>
+                    </span>
+                    <ChevronDown
+                      size={14}
+                      className={`shrink-0 text-ink-dim transition-transform duration-200 ${
+                        logoAdjOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </Collapsible.Trigger>
+                  <Collapsible.Content className="mt-3 space-y-3">
+                    <SliderRow
+                      label="How dark"
+                      tip="Slide to make your picture look darker or lighter inside the code. If it disappears, try a darker setting."
+                      value={Math.round(style.logoThreshold * 100)}
+                      min={15}
+                      max={85}
+                      step={5}
+                      onChange={(v) => patch({ logoThreshold: v / 100 })}
+                      format={(v) => `${v}%`}
+                    />
+                    <SliderRow
+                      label="Brightness"
+                      tip="Makes the whole picture brighter or dimmer — just like your phone screen."
+                      value={Math.round(style.logoBrightness * 100)}
+                      min={40}
+                      max={260}
+                      step={5}
+                      onChange={(v) => patch({ logoBrightness: v / 100 })}
+                      format={(v) => `${v}%`}
+                    />
+                    <SliderRow
+                      label="Contrast"
+                      tip="Makes the dark parts darker and the light parts lighter, so your picture stands out from the code."
+                      value={Math.round(style.logoContrast * 100)}
+                      min={50}
+                      max={260}
+                      step={5}
+                      onChange={(v) => patch({ logoContrast: v / 100 })}
+                      format={(v) => `${v}%`}
+                    />
+                    <SliderRow
+                      label="Fade"
+                      tip="Softens your picture toward the background so the code on top is easy to scan. If the scan test says it won't work, add more fade."
+                      value={Math.round(style.logoFade * 100)}
+                      min={0}
+                      max={60}
+                      step={5}
+                      onChange={(v) => patch({ logoFade: v / 100 })}
+                      format={(v) => `${v}%`}
+                    />
+                    <div>
+                      <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+                        Picture style
+                        <Tip text="Photo gives smooth, soft shading. Dotty gives a fun pattern of dots. Sharp gives hard, crisp edges." />
+                      </span>
+                      <Seg<LogoEdge>
+                        value={style.logoEdge}
+                        onChange={(v) => patch({ logoEdge: v })}
+                        options={[
+                          { value: "dither", label: "Photo" },
+                          { value: "ordered", label: "Dotty" },
+                          { value: "crisp", label: "Sharp" },
+                        ]}
+                      />
+                    </div>
+                  </Collapsible.Content>
+                </Collapsible.Root>
               </div>
             </div>
           )}
@@ -394,21 +453,72 @@ export function StylePanel({
           )}
         </div>
 
-        {/* export size */}
-        <div className="mt-5">
-          <SelectField<string>
-            label="Picture size for saving"
-            tip="How big the picture you save will be. 1024 is perfect for printing, 2048 for really big posters."
-            value={String(style.exportPx)}
-            onChange={(v) => patch({ exportPx: Number(v) })}
-            options={[
-              { value: "256", label: "256 px — small screens" },
-              { value: "512", label: "512 px — web & small print" },
-              { value: "1024", label: "1024 px — printing (best)" },
-              { value: "2048", label: "2048 px — big posters" },
-            ]}
-          />
-        </div>
+        {/* advanced styling (collapsed by default) */}
+        <Collapsible.Root
+          open={advancedOpen}
+          onOpenChange={setAdvancedOpen}
+          className="mt-5 border-t border-line pt-4"
+        >
+          <Collapsible.Trigger
+            type="button"
+            className="flex w-full items-center justify-between gap-3 rounded-[12px] border border-line bg-surface2/75 px-4 py-3 text-left transition-colors hover:border-ink hover:bg-surface2"
+          >
+            <span className="flex flex-wrap items-center gap-2.5">
+              <span className="text-[13px] font-extrabold text-ink">Advanced styling</span>
+              <span
+                className={`rounded-full border px-2.5 py-0.5 font-mono text-[10px] font-bold ${
+                  advancedWarning
+                    ? "border-warn/60 bg-warn/10 text-warn"
+                    : "border-line bg-surface text-ink-dim"
+                }`}
+              >
+                Safety {style.ec} · Border {style.margin}
+              </span>
+            </span>
+            <ChevronDown
+              size={15}
+              className={`shrink-0 text-ink-dim transition-transform duration-200 ${
+                advancedOpen ? "rotate-180" : ""
+              }`}
+            />
+          </Collapsible.Trigger>
+          <Collapsible.Content className="mt-4 space-y-5">
+            {/* safety level */}
+            <div>
+              <SelectField<ECLevel>
+                label="Safety level"
+                tip="How tough your code is. If it gets a little dirty, smudged or torn, a tougher code still scans. Turn it up when you add a picture."
+                value={style.ec}
+                onChange={(v) => patch({ ec: v })}
+                options={(Object.keys(EC_INFO) as ECLevel[]).map((k) => ({
+                  value: k,
+                  label: `Level ${k} — ${EC_INFO[k].label} · survives ${EC_INFO[k].recovery}`,
+                }))}
+              />
+              <p className="mt-1.5 text-[11px] font-semibold text-ink-muted">
+                Survives {EC_INFO[style.ec].recovery.toLowerCase()} · holds {EC_INFO[style.ec].capacity.toLowerCase()}
+              </p>
+            </div>
+
+            {/* blank border */}
+            <div>
+              <SliderRow
+                label="Blank border"
+                tip="The empty ring of space around your code. Cameras need at least 4 squares of clear space here — don't put anything in it!"
+                value={style.margin}
+                min={0}
+                max={10}
+                onChange={(v) => patch({ margin: v })}
+                format={(v) => `${v} squares`}
+              />
+              {style.margin < 4 && (
+                <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-warn">
+                  <AlertTriangle size={12} /> Too thin — scanners need at least 4 squares
+                </p>
+              )}
+            </div>
+          </Collapsible.Content>
+        </Collapsible.Root>
       </div>
     </IndustrialCard>
   );

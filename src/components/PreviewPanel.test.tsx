@@ -29,6 +29,13 @@ describe("PreviewPanel component", () => {
     expect(screen.getByText("Kraft")).toBeInTheDocument();
     expect(screen.getByText("Knit")).toBeInTheDocument();
 
+    // Export size selector and print width estimate
+    expect(screen.getByText("Export size")).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Export size" })).toHaveTextContent(
+      "1024 px — printing (best)",
+    );
+    expect(screen.getByText("big enough to scan ✓")).toBeInTheDocument();
+
     // Export buttons
     expect(screen.getByText("Save image")).toBeInTheDocument();
     expect(screen.getByText("Save SVG")).toBeInTheDocument();

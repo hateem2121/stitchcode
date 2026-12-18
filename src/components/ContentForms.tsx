@@ -14,9 +14,10 @@ import {
   Map,
   BookOpen,
   Globe,
+  RotateCcw,
 } from "lucide-react";
 import type { QRType, FormState } from "../lib/payloads";
-import { QR_TYPE_META } from "../lib/payloads";
+import { QR_TYPE_META, emptyFormForType, isFormEmpty } from "../lib/payloads";
 import { IndustrialCard, Tele, Tip, useToast } from "./ui";
 
 const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
@@ -40,7 +41,7 @@ const IDEAS: Array<{
 }> = [
   {
     icon: Globe,
-    label: "Cool site",
+    label: "Website",
     type: "url",
     apply: (f) => ({ ...f, url: "wikipedia.org/wiki/QR_code" }),
   },
@@ -102,7 +103,7 @@ const IDEAS: Array<{
 
 const SURPRISES = [
   "The cake is a lie. Also: the treasure is buried where the shadow points at noon.",
-  "If you can read this, you found the secret code. You get 10 house points!",
+  "If you can read this, you found the secret code. Nice work!",
   "Riddle: I speak without a mouth and hear without ears. What am I? (An echo!)",
   "Congratulations! This QR code is 100% made of recycled pixels.",
   "Warning: scanning this code may cause sudden urges to build your own.",
@@ -137,14 +138,28 @@ export function ContentForms({
     toast("success", `${idea.label} loaded into the form`);
   };
 
+  const formEmpty = isFormEmpty(type, forms);
+  const clearActiveForm = () => {
+    patch((f) => ({ ...f, [type]: emptyFormForType(type) }));
+    toast("info", "Form cleared");
+  };
+
   return (
     <IndustrialCard id="content" stripe="var(--t-accent2)">
       <div className="p-5">
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-[17px] font-black tracking-tight text-ink">
             01 · What it says
           </h2>
-          <span className="flex items-center gap-2">
+          <span className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={clearActiveForm}
+              disabled={formEmpty}
+              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-transparent px-3 py-1.5 text-[11px] font-bold text-ink-dim transition-colors hover:border-ink hover:bg-surface2 hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:border-line disabled:hover:bg-transparent disabled:hover:text-ink-dim"
+            >
+              <RotateCcw size={12} /> Clear form
+            </button>
             <button
               type="button"
               onClick={surprise}

@@ -827,6 +827,7 @@ function Workbench() {
             logoN={logoN}
             validationErrors={validationErrors}
             onAutoFix={autoFix}
+            onExportPxChange={(exportPx) => setStyle((s) => ({ ...s, exportPx }))}
           />
         </Reveal>
         </div>
@@ -956,8 +957,8 @@ function Workbench() {
               ) : (
                 <>
                   Right now saved builds are only <em>obfuscated</em> on this device — anyone with
-                  access to this browser profile could read them. A passphrase encrypts them for
-                  real (AES-256-GCM, PBKDF2 600k). It cannot be recovered if forgotten.
+                  access to this browser profile could read them. A passphrase protects them with
+                  strong browser encryption. It cannot be recovered if forgotten.
                 </>
               )}
             </p>

@@ -107,7 +107,7 @@ const FAQS = [
   },
   {
     q: "How big can I print my code?",
-    a: "As large as you like. The SVG export is true vector, so a billboard is as sharp as a business card. For PNG, pick 2048px for large-format work and check the 300-DPI size readout under the proof.",
+    a: "As large as you like. The SVG export is true vector, so a billboard is as sharp as a business card. For PNG, pick 2048px for large-format work and check the print size estimate under the proof.",
   },
   {
     q: "How does my picture get into the code?",
