@@ -14,11 +14,12 @@
  */
 const { app, BrowserWindow, Menu, net, protocol, session, shell } = require('electron');
 const path = require('path');
-const { pathToFileURL } = require('node:url');
+const { createAppProtocolHandler } = require('./appProtocol.cjs');
 const { createIsAppUrl } = require('./appUrl.cjs');
 
 /* electron:dev sets this (cross-env) — the packaged app loads the build */
 const DEV_URL = process.env.ELECTRON_RENDERER_URL;
+const DIST_ROOT = path.resolve(__dirname, '../dist');
 const isAppUrl = createIsAppUrl(DEV_URL);
 
 const CSP =
@@ -125,26 +126,10 @@ app.whenReady().then(() => {
     (_webContents, _permission, callback) => callback(false),
   );
 
-  protocol.handle('app', (request) => {
-    /** @type {URL} */
-    let url;
-    try {
-      url = new URL(request.url);
-    } catch {
-      return new Response('Bad Request', { status: 400 });
-    }
-    if (
-      url.protocol !== 'app:' ||
-      url.host !== 'local' ||
-      url.username !== '' ||
-      url.password !== ''
-    ) {
-      return new Response('Forbidden', { status: 403 });
-    }
-    const p = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-    const filePath = path.join(__dirname, '../dist', p);
-    return net.fetch(pathToFileURL(filePath).toString());
-  });
+  protocol.handle(
+    'app',
+    createAppProtocolHandler(DIST_ROOT, (fileUrl) => net.fetch(fileUrl)),
+  );
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
