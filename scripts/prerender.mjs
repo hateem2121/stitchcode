@@ -39,7 +39,7 @@ try {
   const appHtml = render((svg) =>
     domPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: true } }),
   );
-  if (!appHtml || !appHtml.includes("<main>") || !appHtml.includes("<h1")) {
+  if (!appHtml || !/<main[\s>]/i.test(appHtml) || !appHtml.includes("<h1")) {
     throw new Error("Pre-rendered HTML is missing expected <main> or <h1> content");
   }
 
@@ -51,9 +51,11 @@ try {
 
   const outputHtml = template.replace(rootPlaceholder, () => `<div id="root">${appHtml}</div>`);
 
-  // Guardrail: never emit inline <script> tags (strict CSP script-src 'self' blob:)
+  // Guardrail: never emit executable inline <script> tags (strict CSP script-src 'self' blob:)
   const scriptTags = outputHtml.match(/<script\b[^>]*>/gi) ?? [];
-  const inlineScripts = scriptTags.filter((tag) => !/\bsrc\s*=/i.test(tag));
+  const inlineScripts = scriptTags.filter(
+    (tag) => !/\bsrc\s*=/i.test(tag) && !/\btype\s*=\s*["']application\/ld\+json["']/i.test(tag),
+  );
   if (inlineScripts.length > 0) {
     throw new Error(`Pre-rendered HTML contains disallowed inline <script> tag(s): ${inlineScripts.join(", ")}`);
   }
