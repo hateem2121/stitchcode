@@ -3,6 +3,7 @@
 /* ------------------------------------------------------------------ */
 
 import type { ECLevel } from "./qr";
+import { SITE_URL } from "./site";
 
 export type QRType = "url" | "text" | "wifi" | "vcard" | "email" | "sms" | "phone";
 
@@ -55,7 +56,7 @@ export interface FormState {
 }
 
 export const DEFAULT_FORMS: FormState = {
-  url: "https://stitchcode.run",
+  url: SITE_URL,
   text: "",
   wifi: { ssid: "", password: "", encryption: "WPA", hidden: false },
   vcard: {
@@ -79,7 +80,10 @@ function wifiEscape(v: string): string {
 }
 
 function vcardEscape(v: string): string {
-  return v.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/([;,])/g, "\\$1");
+  return sanitizeText(v)
+    .replace(/\\/g, "\\\\")
+    .replace(/\r\n|\r|\n/g, "\\n")
+    .replace(/([;,])/g, "\\$1");
 }
 
 export function normalizeUrl(raw: string): string {
@@ -184,6 +188,7 @@ export interface FieldErrors {
   wifiPassword?: string;
   vcardName?: string;
   vcardEmail?: string;
+  vcardWebsite?: string;
   emailTo?: string;
   smsNumber?: string;
   phone?: string;
@@ -239,6 +244,18 @@ export function validateFields(type: QRType, f: FormState, ec: ECLevel = "L"): F
       }
       if (f.vcard.email && !EMAIL_RE.test(f.vcard.email.trim())) {
         errors.vcardEmail = "The contact email looks invalid";
+      }
+      if (f.vcard.website.trim()) {
+        const u = normalizeUrl(f.vcard.website);
+        if (!u) {
+          errors.vcardWebsite = "Website URLs start with http:// or https://";
+        } else if (
+          // eslint-disable-next-line no-control-regex -- rejecting control characters in URLs
+          /\s|[\u0000-\u001F\u007F]/.test(u) ||
+          !isValidHref(u)
+        ) {
+          errors.vcardWebsite = "The contact website doesn't parse as a valid URL";
+        }
       }
       const testPayload = buildPayload("vcard", f);
       const bytes = new TextEncoder().encode(testPayload).length;

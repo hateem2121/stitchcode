@@ -336,6 +336,7 @@ export function ContentForms({
                   value={forms.vcard.website}
                   onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, website: v } }))}
                   placeholder="https://engines.co"
+                  error={fieldErrors.vcardWebsite}
                 />
                 {fieldErrors.capacity && <Note tone="danger">{fieldErrors.capacity}</Note>}
               </>
@@ -457,7 +458,7 @@ function TextInput({
         aria-describedby={error && !disabled ? errorId : undefined}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className={`w-full rounded-full border-[1.5px] bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 transition-shadow focus:outline-none ${
+        className={`w-full rounded-full border-[1.5px] bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 transition-shadow ${
           hasError
             ? "border-danger shadow-[0_2px_0_0_var(--t-danger)] focus:shadow-[0_2px_0_0_var(--t-danger),0_0_0_3px_color-mix(in_srgb,var(--t-danger)_18%,transparent)]"
             : "border-ink shadow-brutal-sm focus:shadow-brutal"
@@ -499,7 +500,7 @@ function TextArea({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         rows={rows}
-        className={`w-full resize-none rounded-[12px] border-[1.5px] bg-surface px-4 py-2.5 text-[13px] font-semibold leading-relaxed text-ink placeholder:text-ink-muted/60 transition-shadow focus:outline-none ${
+        className={`w-full resize-none rounded-[12px] border-[1.5px] bg-surface px-4 py-2.5 text-[13px] font-semibold leading-relaxed text-ink placeholder:text-ink-muted/60 transition-shadow ${
           hasError
             ? "border-danger shadow-[0_2px_0_0_var(--t-danger)] focus:shadow-[0_2px_0_0_var(--t-danger),0_0_0_3px_color-mix(in_srgb,var(--t-danger)_18%,transparent)]"
             : "border-ink shadow-brutal-sm focus:shadow-brutal"
