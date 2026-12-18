@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import * as RadixDialog from "@radix-ui/react-dialog";
 import { motion, MotionConfig, animate } from "motion/react";
-import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
+import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock, Menu, Check } from "lucide-react";
 import DOMPurify from "dompurify";
 DOMPurify.sanitize(""); // Initialize DOMPurify with window context
 import {
@@ -157,7 +158,7 @@ export default function App() {
   return (
     <ToastProvider>
       <MotionConfig reducedMotion="user">
-      <div className="app-shell relative min-h-screen bg-bg text-ink">
+      <div className="app-shell relative min-h-screen overflow-x-clip bg-bg text-ink">
         {/* ambient layers */}
         <div className="bg-blueprint pointer-events-none fixed inset-0 z-0" aria-hidden />
         <div className="bg-noise pointer-events-none fixed inset-0 z-0 opacity-60" aria-hidden />
@@ -185,8 +186,25 @@ export default function App() {
 /* ------------------------------------------------------------------ */
 /* Header with quick-theme selector                                    */
 /* ------------------------------------------------------------------ */
+const NAV_LINKS = [
+  ["Make a code", "#studio"],
+  ["Tips", "#checklist"],
+  ["Inside a code", "#anatomy"],
+  ["Questions", "#faq"],
+] as const;
+
 function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => void }) {
   const [progress, setProgress] = useState(0);
+  const [themeMenuOpen, setThemeMenuOpen] = useState(false);
+  const [navOpen, setNavOpen] = useState(false);
+  const themeMenuRef = useRef<HTMLDivElement | null>(null);
+  const activeTheme = THEMES.find((t) => t.id === theme) ?? THEMES[0];
+
+  const pickRandomTheme = () => {
+    const others = THEMES.filter((t) => t.id !== theme);
+    onTheme(others[Math.floor(Math.random() * others.length)].id);
+  };
+
   useEffect(() => {
     let raf = 0;
     const onScroll = () => {
@@ -204,30 +222,44 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
       window.removeEventListener("scroll", onScroll);
     };
   }, []);
+
+  useEffect(() => {
+    if (!themeMenuOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (themeMenuRef.current && !themeMenuRef.current.contains(e.target as Node)) {
+        setThemeMenuOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setThemeMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [themeMenuOpen]);
+
   return (
-    <header className="relative sticky top-0 z-50 border-b-[1.5px] border-ink bg-bg/85 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-3 sm:px-8">
-        <a href="#top" className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-ink text-bg shadow-brutal-accent">
+    <header className="sticky top-0 z-50 border-b-[1.5px] border-ink bg-bg/85 backdrop-blur-md">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3 sm:px-8">
+        <a href="#top" className="flex min-w-0 items-center gap-2.5">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-ink text-bg shadow-brutal-accent">
             <QrCode size={19} />
           </span>
           <span className="leading-none">
-            <span className="block font-display text-[16px] font-black tracking-tight">
+            <span className="block font-display text-[15px] font-black tracking-tight sm:text-[16px]">
               RUN <span className="text-accent2">STITCH</span>CODE
             </span>
-            <span className="block font-mono text-[8.5px] font-bold uppercase tracking-[0.28em] text-ink-muted">
+            <span className="block font-mono text-[8.5px] font-bold uppercase tracking-[0.22em] text-ink-muted sm:tracking-[0.28em]">
               qr code studio
             </span>
           </span>
         </a>
 
-        <nav className="hidden items-center gap-5 md:flex">
-          {[
-            ["Make a code", "#studio"],
-            ["Inside a code", "#anatomy"],
-            ["Tips", "#checklist"],
-            ["Questions", "#faq"],
-          ].map(([label, href]) => (
+        <nav aria-label="Primary navigation" className="hidden items-center gap-5 md:flex">
+          {NAV_LINKS.map(([label, href]) => (
             <a
               key={href}
               href={href}
@@ -238,14 +270,19 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
           ))}
         </nav>
 
-        <div className="flex items-center gap-3">
-          <Tele tone="ok" className="hidden sm:inline-flex">
-            <WifiOff size={11} /> 100% offline
-          </Tele>
-          <div className="flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface p-1 shadow-brutal-sm">
+        <div className="flex shrink-0 items-center gap-2.5 md:gap-3">
+          <span className="hidden md:inline-flex">
+            <Tele tone="ok">
+              <WifiOff size={11} /> 100% offline
+            </Tele>
+          </span>
+
+          {/* Desktop theme swatch pill (unchanged at md+) */}
+          <div className="hidden items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface p-1 shadow-brutal-sm md:flex">
             {THEMES.map((t) => (
               <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
                 <motion.button
+                  type="button"
                   aria-label={`Switch to ${t.name} theme`}
                   onClick={() => onTheme(t.id)}
                   whileHover={{ scale: 1.12 }}
@@ -268,11 +305,9 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
             ))}
             <Tip text="Surprise me with a theme">
               <motion.button
+                type="button"
                 aria-label="Random theme"
-                onClick={() => {
-                  const others = THEMES.filter((t) => t.id !== theme);
-                  onTheme(others[Math.floor(Math.random() * others.length)].id);
-                }}
+                onClick={pickRandomTheme}
                 whileHover={{ scale: 1.12, rotate: 12 }}
                 whileTap={{ scale: 0.9, rotate: -12 }}
                 transition={{ type: "spring", stiffness: 500, damping: 24 }}
@@ -282,6 +317,129 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
               </motion.button>
             </Tip>
           </div>
+
+          {/* Mobile compact theme picker popover (< md) */}
+          <div ref={themeMenuRef} className="relative md:hidden">
+            <button
+              type="button"
+              aria-label="Switch color theme"
+              aria-expanded={themeMenuOpen}
+              aria-haspopup="menu"
+              onClick={() => {
+                setNavOpen(false);
+                setThemeMenuOpen((prev) => !prev);
+              }}
+              className="flex h-9 w-9 items-center justify-center rounded-full border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform active:translate-x-[1px] active:translate-y-[1px]"
+            >
+              <span
+                aria-hidden="true"
+                className="h-6 w-6 rounded-full border border-ink"
+                style={{
+                  background: `linear-gradient(135deg, ${activeTheme.bg} 0 50%, ${activeTheme.accent} 50% 100%)`,
+                }}
+              />
+            </button>
+            {themeMenuOpen && (
+              <div
+                role="menu"
+                aria-label="Color themes"
+                className="absolute right-0 top-full z-50 mt-2.5 w-60 rounded-[16px] border-[1.5px] border-ink bg-surface p-2 shadow-brutal"
+              >
+                <div className="flex flex-col gap-1">
+                  {THEMES.map((t) => {
+                    const active = t.id === theme;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
+                        onClick={() => {
+                          onTheme(t.id);
+                          setThemeMenuOpen(false);
+                        }}
+                        className={`flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left transition-colors ${
+                          active ? "bg-surface2 text-ink" : "text-ink-dim hover:bg-surface2/70 hover:text-ink"
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="h-5 w-5 shrink-0 rounded-full border-[1.5px] border-ink"
+                          style={{
+                            background: `linear-gradient(135deg, ${t.bg} 0 50%, ${t.accent} 50% 100%)`,
+                          }}
+                        />
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-[12px] font-extrabold leading-tight">
+                            {t.name}
+                          </span>
+                          <span className="block font-mono text-[9.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
+                            {t.tag}
+                          </span>
+                        </span>
+                        {active && <Check size={14} className="shrink-0 text-accent2" />}
+                      </button>
+                    );
+                  })}
+                </div>
+                <hr className="my-1.5 border-line-soft" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    pickRandomTheme();
+                    setThemeMenuOpen(false);
+                  }}
+                  className="flex w-full items-center gap-2.5 rounded-[10px] px-2.5 py-2 text-left text-[12px] font-extrabold text-ink transition-colors hover:bg-surface2"
+                >
+                  <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-[1.5px] border-ink/50 text-ink-dim">
+                    <Shuffle size={11} />
+                  </span>
+                  <span>Random theme</span>
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Mobile navigation drawer trigger + Radix Dialog (< md) */}
+          <RadixDialog.Root open={navOpen} onOpenChange={setNavOpen}>
+            <RadixDialog.Trigger asChild>
+              <button
+                type="button"
+                aria-label="Open navigation menu"
+                aria-expanded={navOpen}
+                onClick={() => setThemeMenuOpen(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-full border-[1.5px] border-ink bg-surface text-ink shadow-brutal-sm transition-transform active:translate-x-[1px] active:translate-y-[1px] md:hidden"
+              >
+                <Menu size={16} aria-hidden="true" />
+              </button>
+            </RadixDialog.Trigger>
+            <RadixDialog.Portal>
+              <RadixDialog.Overlay className="fixed inset-0 z-40 bg-ink/15 backdrop-blur-[1px] md:hidden" />
+              <RadixDialog.Content className="fixed right-4 top-[68px] z-[60] w-[236px] rounded-[16px] border-[1.5px] border-ink bg-surface p-5 shadow-brutal focus-visible:outline-none md:hidden">
+                <RadixDialog.Title className="sr-only">Navigation menu</RadixDialog.Title>
+                <RadixDialog.Description className="sr-only">
+                  Jump to a section of the studio.
+                </RadixDialog.Description>
+                <nav aria-label="Mobile navigation" className="flex flex-col gap-3.5">
+                  {NAV_LINKS.map(([label, href]) => (
+                    <a
+                      key={href}
+                      href={href}
+                      onClick={() => setNavOpen(false)}
+                      className="text-[15px] font-extrabold uppercase tracking-[0.06em] text-ink transition-colors hover:text-accent2"
+                    >
+                      {label}
+                    </a>
+                  ))}
+                </nav>
+                <hr className="my-4 border-line-soft" />
+                <Tele tone="ok">
+                  <WifiOff size={11} /> 100% offline
+                </Tele>
+              </RadixDialog.Content>
+            </RadixDialog.Portal>
+          </RadixDialog.Root>
         </div>
       </div>
       <div

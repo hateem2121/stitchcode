@@ -491,24 +491,95 @@ export function SpecCell({
 /* Radix tooltip                                                       */
 /* ------------------------------------------------------------------ */
 export function Tip({ text, children }: { text: string; children?: ReactNode }) {
+  const [pinned, setPinned] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const isOpen = pinned || hovered;
+
+  useEffect(() => {
+    if (children || !isOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        (triggerRef.current?.contains(target) || contentRef.current?.contains(target))
+      ) {
+        return;
+      }
+      setPinned(false);
+      setHovered(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setPinned(false);
+        setHovered(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [children, isOpen]);
+
+  if (children) {
+    return (
+      <RadixTooltip.Provider delayDuration={120}>
+        <RadixTooltip.Root>
+          <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
+          <RadixTooltip.Portal>
+            <RadixTooltip.Content
+              sideOffset={6}
+              collisionPadding={12}
+              className="z-[80] max-w-[240px] rounded-[8px] border-[1.5px] border-ink bg-ink px-3 py-2 text-[11.5px] font-semibold leading-snug text-bg shadow-brutal-accent"
+            >
+              {text}
+              <RadixTooltip.Arrow className="fill-ink" />
+            </RadixTooltip.Content>
+          </RadixTooltip.Portal>
+        </RadixTooltip.Root>
+      </RadixTooltip.Provider>
+    );
+  }
+
   return (
     <RadixTooltip.Provider delayDuration={120}>
-      <RadixTooltip.Root>
-        {children ? (
-          <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
-        ) : (
-          <RadixTooltip.Trigger asChild>
-            <span
-              tabIndex={0}
-              className="inline-flex cursor-help items-center text-ink-muted hover:text-accent"
-            >
-              <Info size={12} />
-            </span>
-          </RadixTooltip.Trigger>
-        )}
+      <RadixTooltip.Root
+        open={isOpen}
+        onOpenChange={(next) => {
+          setHovered(next);
+        }}
+      >
+        <RadixTooltip.Trigger asChild>
+          <button
+            ref={triggerRef}
+            type="button"
+            aria-label="More info"
+            aria-expanded={isOpen}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              setPinned((prev) => {
+                if (prev) setHovered(false);
+                return !prev;
+              });
+            }}
+            className="relative -my-1 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors before:absolute before:-inset-1.5 before:content-[''] hover:bg-surface2 hover:text-accent focus-visible:text-accent"
+          >
+            <Info size={13} aria-hidden="true" />
+          </button>
+        </RadixTooltip.Trigger>
         <RadixTooltip.Portal>
           <RadixTooltip.Content
+            ref={contentRef}
             sideOffset={6}
+            collisionPadding={12}
+            onEscapeKeyDown={() => {
+              setPinned(false);
+              setHovered(false);
+            }}
             className="z-[80] max-w-[240px] rounded-[8px] border-[1.5px] border-ink bg-ink px-3 py-2 text-[11.5px] font-semibold leading-snug text-bg shadow-brutal-accent"
           >
             {text}
@@ -579,12 +650,20 @@ export function SelectField<T extends string>({
 /* ------------------------------------------------------------------ */
 /* Pass / fail chip for scan report                                    */
 /* ------------------------------------------------------------------ */
-export function PassFail({ pass, children }: { pass: boolean; children: ReactNode }) {
+export function PassFail({
+  pass,
+  children,
+  className = "",
+}: {
+  pass: boolean;
+  children: ReactNode;
+  className?: string;
+}) {
   return (
     <span
       className={`inline-flex w-[52px] shrink-0 items-center justify-center rounded-full border px-1.5 py-[2px] font-mono text-[9px] font-bold uppercase tracking-[0.1em] ${
         pass ? "border-ok/50 bg-ok/10 text-ok" : "border-danger/50 bg-danger/10 text-danger"
-      }`}
+      } ${className}`}
     >
       {children}
     </span>

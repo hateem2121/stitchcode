@@ -474,19 +474,19 @@ export function PreviewPanel({
             <ul className="divide-y divide-line-soft bg-surface">
               {/* real decode test — we actually scan the rendered code back */}
               {decode && (
-                <li className="flex items-center gap-3 bg-surface2/40 px-4 py-2">
+                <li className="flex items-start gap-3 bg-surface2/40 px-4 py-2.5">
                   {decode.status === "testing" ? (
-                    <span className="pulse-dot h-2 w-2 shrink-0 rounded-full bg-warn" />
+                    <span className="pulse-dot mt-1.5 h-2 w-2 shrink-0 rounded-full bg-warn" />
                   ) : (
-                    <PassFail pass={decode.status === "pass"}>
+                    <PassFail pass={decode.status === "pass"} className="mt-0.5">
                       {decode.status === "pass" ? "pass" : decode.status === "error" ? "n/a" : "risk"}
                     </PassFail>
                   )}
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="flex items-center gap-1.5 text-[12px] font-bold text-ink">
-                      <ScanLine size={12} className="text-accent2" /> We scanned it for you
+                      <ScanLine size={12} className="shrink-0 text-accent2" /> We scanned it for you
                     </p>
-                    <p className="truncate text-[11px] font-medium text-ink-muted">
+                    <p className="text-[11px] font-medium leading-snug text-ink-muted">
                       {decode.status === "testing"
                         ? "Scanning your code…"
                         : decode.status === "pass"
@@ -508,11 +508,13 @@ export function PreviewPanel({
                 </li>
               )}
               {checks.map((c) => (
-                <li key={c.label} className="flex items-center gap-3 px-4 py-2">
-                  <PassFail pass={c.pass}>{c.pass ? "pass" : "risk"}</PassFail>
-                  <div className="min-w-0">
+                <li key={c.label} className="flex items-start gap-3 px-4 py-2.5">
+                  <PassFail pass={c.pass} className="mt-0.5">
+                    {c.pass ? "pass" : "risk"}
+                  </PassFail>
+                  <div className="min-w-0 flex-1">
                     <p className="text-[12px] font-bold text-ink">{c.label}</p>
-                    <p className="truncate text-[11px] font-medium text-ink-muted">{c.detail}</p>
+                    <p className="text-[11px] font-medium leading-snug text-ink-muted">{c.detail}</p>
                   </div>
                 </li>
               ))}
@@ -522,21 +524,28 @@ export function PreviewPanel({
 
         {/* export */}
         <div className="p-5">
-          <div className="flex flex-col gap-2.5 sm:flex-row">
-            <Pill onClick={onDownloadPng} disabled={!matrix} className="flex-1">
-              <Download size={15} /> Save image
+          <div className="grid grid-cols-2 gap-2.5">
+            <Pill onClick={onDownloadPng} disabled={!matrix} className="w-full whitespace-nowrap !px-3.5">
+              <Download size={15} className="shrink-0" /> Save image
             </Pill>
-            <Pill variant="dark" onClick={onDownloadSvg} disabled={!matrix} className="flex-1">
-              <ImageIcon size={15} /> Save SVG
+            <Pill
+              variant="dark"
+              onClick={onDownloadSvg}
+              disabled={!matrix}
+              className="w-full whitespace-nowrap !px-3.5"
+            >
+              <ImageIcon size={15} className="shrink-0" /> Save SVG
             </Pill>
+          </div>
+          <div className="mt-2.5 flex items-center gap-2">
             <Pill
               variant="ghost"
               onClick={onCopy}
               disabled={!matrix}
               title="Copy to clipboard"
-              className="!px-4"
+              className="flex-1 whitespace-nowrap !px-2.5 !text-[11.5px] sm:!px-3 sm:!text-[12px]"
             >
-              <Copy size={15} />
+              <Copy size={14} className="shrink-0" /> Copy
             </Pill>
             {canShare && (
               <Pill
@@ -544,9 +553,9 @@ export function PreviewPanel({
                 onClick={onShare}
                 disabled={!matrix}
                 title="Send to a friend"
-                className="!px-4"
+                className="flex-1 whitespace-nowrap !px-2.5 !text-[11.5px] sm:!px-3 sm:!text-[12px]"
               >
-                <Share2 size={15} />
+                <Share2 size={14} className="shrink-0" /> Share
               </Pill>
             )}
             <Pill
@@ -554,8 +563,9 @@ export function PreviewPanel({
               onClick={() => setSheet(true)}
               disabled={!matrix}
               title="Open a ready-to-print sheet"
+              className="flex-1 whitespace-nowrap !px-2.5 !text-[11.5px] sm:!px-3 sm:!text-[12px]"
             >
-              <Printer size={15} /> <span className="hidden sm:inline">Print it</span>
+              <Printer size={14} className="shrink-0" /> Print it
             </Pill>
           </div>
           {matrix && (
