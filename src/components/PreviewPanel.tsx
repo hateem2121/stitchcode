@@ -460,6 +460,9 @@ export function PreviewPanel({
                 <Gauge size={12} /> Scan checks
               </span>
               <span
+                role="status"
+                aria-live="polite"
+                aria-atomic="true"
                 className={`font-mono text-[11.5px] font-bold ${
                   totalPassed === totalChecks
                     ? "text-ok"
@@ -486,7 +489,12 @@ export function PreviewPanel({
                     <p className="flex items-center gap-1.5 text-[12px] font-bold text-ink">
                       <ScanLine size={12} className="text-accent2" /> We scanned it for you
                     </p>
-                    <p className="truncate text-[11px] font-medium text-ink-muted">
+                    <p
+                      role="status"
+                      aria-live="polite"
+                      aria-atomic="true"
+                      className="truncate text-[11px] font-medium text-ink-muted"
+                    >
                       {decode.status === "testing"
                         ? "Scanning your code…"
                         : decode.status === "pass"

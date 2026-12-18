@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import { ContentForms } from "./ContentForms";
 import { DEFAULT_FORMS, type FormState } from "../lib/payloads";
 import { ToastProvider } from "./ui";
@@ -45,5 +45,41 @@ describe("ContentForms component", () => {
       </ToastProvider>,
     );
     expect(screen.getByPlaceholderText("hello@studio.co")).toBeInTheDocument();
+  });
+
+  it("keeps a polite ARIA status container mounted for the plain HTTP warning without nested live regions", () => {
+    const httpsForms: FormState = { ...DEFAULT_FORMS, url: "https://example.com" };
+    const { rerender } = render(
+      <ToastProvider>
+        <ContentForms type="url" setType={setType} forms={httpsForms} patch={patch} />
+      </ToastProvider>,
+    );
+
+    const tabpanel = screen.getByRole("tabpanel");
+    const statusRegion = within(tabpanel).getByRole("status");
+    expect(statusRegion).toHaveAttribute("aria-live", "polite");
+    expect(statusRegion).toHaveAttribute("aria-atomic", "true");
+    expect(statusRegion).toBeEmptyDOMElement();
+
+    const httpForms: FormState = { ...DEFAULT_FORMS, url: "http://example.com" };
+    rerender(
+      <ToastProvider>
+        <ContentForms type="url" setType={setType} forms={httpForms} patch={patch} />
+      </ToastProvider>,
+    );
+
+    const warningText = screen.getByText("Plain HTTP — most phones will flag this as insecure.");
+    expect(statusRegion).toContainElement(warningText);
+    expect(warningText).not.toHaveAttribute("role");
+    expect(warningText).not.toHaveAttribute("aria-live");
+
+    rerender(
+      <ToastProvider>
+        <ContentForms type="url" setType={setType} forms={httpsForms} patch={patch} />
+      </ToastProvider>,
+    );
+
+    expect(within(tabpanel).getByRole("status")).toBe(statusRegion);
+    expect(statusRegion).toBeEmptyDOMElement();
   });
 });

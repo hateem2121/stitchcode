@@ -173,11 +173,13 @@ export function StylePanel({
             onChange={(v) => patch({ margin: v })}
             format={(v) => `${v} squares`}
           />
-          {style.margin < 4 && (
-            <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-warn">
-              <AlertTriangle size={12} /> Too thin — scanners need at least 4 squares
-            </p>
-          )}
+          <div role="status" aria-live="polite" aria-atomic="true">
+            {style.margin < 4 && (
+              <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-warn">
+                <AlertTriangle size={12} /> Too thin — scanners need at least 4 squares
+              </p>
+            )}
+          </div>
         </div>
 
         {/* merged logo */}
@@ -344,48 +346,54 @@ export function StylePanel({
                     ]}
                   />
                 </div>
-                {style.logoMode === "stitch" ? (
-                  <p className="flex items-center gap-1.5 text-[11px] font-bold text-ok">
-                    ✓ Safe at any size — the whole code sits on top of your picture
-                  </p>
-                ) : (
-                  mergePct !== null && (
-                    <p
-                      className={`flex items-center gap-1.5 text-[11px] font-bold ${
-                        mergePct > INLAY_AREA_SAFE * 100
-                        ? "text-danger"
-                        : mergePct > INLAY_AREA_WARN * 100
-                          ? "text-warn"
-                          : "text-ok"
-                      }`}
-                    >
-                      {mergePct > INLAY_AREA_SAFE * 100 ? (
-                        <>
-                          <AlertTriangle size={12} /> Too busy to scan — make your picture smaller
-                        </>
-                      ) : mergePct > INLAY_AREA_WARN * 100 ? (
-                        <>
-                          <AlertTriangle size={12} /> Getting busy — try more Fade or a smaller picture
-                        </>
-                      ) : (
-                        <>✓ Still easy to scan</>
-                      )}
+                <div role="status" aria-live="polite" aria-atomic="true">
+                  {style.logoMode === "stitch" ? (
+                    <p className="flex items-center gap-1.5 text-[11px] font-bold text-ok">
+                      ✓ Safe at any size — the whole code sits on top of your picture
                     </p>
-                  )
-                )}
+                  ) : (
+                    mergePct !== null && (
+                      <p
+                        className={`flex items-center gap-1.5 text-[11px] font-bold ${
+                          mergePct > INLAY_AREA_SAFE * 100
+                            ? "text-danger"
+                            : mergePct > INLAY_AREA_WARN * 100
+                              ? "text-warn"
+                              : "text-ok"
+                        }`}
+                      >
+                        {mergePct > INLAY_AREA_SAFE * 100 ? (
+                          <>
+                            <AlertTriangle size={12} /> Too busy to scan — make your picture smaller
+                          </>
+                        ) : mergePct > INLAY_AREA_WARN * 100 ? (
+                          <>
+                            <AlertTriangle size={12} /> Getting busy — try more Fade or a smaller picture
+                          </>
+                        ) : (
+                          <>✓ Still easy to scan</>
+                        )}
+                      </p>
+                    )
+                  )}
+                </div>
               </div>
             </div>
           )}
-          {style.logo && style.logoMode === "inlay" && style.ec !== "H" && (
-            <p className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-danger">
-              <AlertTriangle size={12} /> "Into the code" needs the Safety level set to H — or use "Behind the code".
-            </p>
-          )}
-          {style.logo && logoWarning && (
-            <p className="mt-2 flex items-start gap-1.5 text-[11px] font-bold leading-snug text-warn">
-              <AlertTriangle size={12} className="mt-0.5 shrink-0" /> {logoWarning}
-            </p>
-          )}
+          <div role="status" aria-live="polite" aria-atomic="true">
+            {style.logo && style.logoMode === "inlay" && style.ec !== "H" && (
+              <p className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-danger">
+                <AlertTriangle size={12} /> "Into the code" needs the Safety level set to H — or use "Behind the code".
+              </p>
+            )}
+          </div>
+          <div role="status" aria-live="polite" aria-atomic="true">
+            {style.logo && logoWarning && (
+              <p className="mt-2 flex items-start gap-1.5 text-[11px] font-bold leading-snug text-warn">
+                <AlertTriangle size={12} className="mt-0.5 shrink-0" /> {logoWarning}
+              </p>
+            )}
+          </div>
           {!style.logo && (
             <p className="mt-2 text-[10.5px] font-medium leading-snug text-ink-muted">
               Add a picture — or drop it right here! It becomes part of your code (not a sticker on

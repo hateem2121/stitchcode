@@ -200,7 +200,7 @@ export function ContentForms({
 
           <Tabs.Content value={type} className="space-y-3.5 focus-visible:outline-none">
             {type === "url" && (
-              <>
+              <div>
                 <TextInput
                   label="Your link"
                   value={forms.url}
@@ -208,10 +208,14 @@ export function ContentForms({
                   placeholder="your-site.com"
                   tip="Don't worry about the https:// part — we add it for you."
                 />
-                {forms.url && !/^https:\/\//i.test(forms.url.trim()) && (
-                  <Note tone="warn">Plain HTTP — most phones will flag this as insecure.</Note>
-                )}
-              </>
+                <div role="status" aria-live="polite" aria-atomic="true">
+                  {forms.url && !/^https:\/\//i.test(forms.url.trim()) && (
+                    <div className="mt-3.5">
+                      <Note tone="warn">Plain HTTP — most phones will flag this as insecure.</Note>
+                    </div>
+                  )}
+                </div>
+              </div>
             )}
 
             {type === "text" && (
