@@ -25,7 +25,6 @@ const ECL: Record<ECLevel, qrcodegen.QrCode.Ecc> = {
 };
 
 interface BlockMap {
-  size: number;
   /** module index (y·size+x) → codeword index, −1 for function modules */
   moduleToCw: Int32Array;
   /** codeword index → Reed-Solomon block index */
@@ -100,7 +99,6 @@ function getBlockMap(version: number, ec: ECLevel): BlockMap {
   }
 
   const map: BlockMap = {
-    size,
     moduleToCw,
     cwToBlock,
     blockBudget: Math.floor(eccLen / 2),
