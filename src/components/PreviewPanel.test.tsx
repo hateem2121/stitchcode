@@ -30,7 +30,15 @@ describe("PreviewPanel component", () => {
     expect(screen.getByText("Knit")).toBeInTheDocument();
 
     // Export buttons
-    expect(screen.getByText("Save image")).toBeInTheDocument();
-    expect(screen.getByText("Save SVG")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Save image/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Save SVG/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Copy/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Print it/i })).toBeInTheDocument();
+
+    // Scan check advice wraps naturally without truncate clipping
+    const scanLabel = screen.getByText("We scanned it for you");
+    expect(scanLabel.nextElementSibling?.className).not.toContain("truncate");
+    const busyLabel = screen.getByText("How busy it is");
+    expect(busyLabel.nextElementSibling?.className).not.toContain("truncate");
   });
 });

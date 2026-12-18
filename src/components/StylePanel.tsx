@@ -76,7 +76,7 @@ export function StylePanel({
         </div>
 
         {/* colours */}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <ColorField label="Code colour" value={style.fg} onChange={(v) => patch({ fg: v })} />
           <ColorField label="Paper colour" value={style.bg} onChange={(v) => patch({ bg: v })} />
         </div>
@@ -198,7 +198,7 @@ export function StylePanel({
               : "border-line bg-surface2/50"
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
               Your picture in the code
               <Tip text="Your picture actually becomes part of the code — it's not just stuck on top! Make it bigger or fade it, and the live proof tells you right away if it still scans." />

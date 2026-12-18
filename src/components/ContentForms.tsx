@@ -232,7 +232,7 @@ export function ContentForms({
                   onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, ssid: v } }))}
                   placeholder="Studio-Guest"
                 />
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <SegEnc
                     value={forms.wifi.encryption}
                     onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, encryption: v } }))}
@@ -261,7 +261,7 @@ export function ContentForms({
 
             {type === "vcard" && (
               <>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <TextInput
                     label="First name"
                     value={forms.vcard.firstName}
@@ -287,7 +287,7 @@ export function ContentForms({
                   onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, title: v } }))}
                   placeholder="Chief Algorithm Officer"
                 />
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <TextInput
                     label="Phone"
                     value={forms.vcard.phone}
@@ -387,7 +387,7 @@ function TextInput({
 }) {
   const id = useId();
   return (
-    <div className={disabled ? "opacity-45" : ""}>
+    <div className={`min-w-0${disabled ? " opacity-45" : ""}`}>
       <label
         htmlFor={id}
         className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim"
@@ -401,7 +401,7 @@ function TextInput({
         disabled={disabled}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
+        className="w-full min-w-0 rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
       />
     </div>
   );
@@ -451,7 +451,7 @@ function SegEnc({
     { value: "nopass", label: "Open" },
   ];
   return (
-    <div>
+    <div className="min-w-0">
       <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Security</span>
       <div className="inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1">
         {opts.map((o) => (

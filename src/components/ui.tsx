@@ -420,9 +420,9 @@ export function ColorField({
     setText(value);
   }
   return (
-    <div>
+    <div className="min-w-0">
       <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">{label}</span>
-      <div className="flex items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface p-1 pl-1.5 focus-within:shadow-brutal-sm">
+      <div className="flex min-w-0 items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface p-1 pl-1.5 focus-within:shadow-brutal-sm">
         <label
           className="relative h-7 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full border border-ink"
           style={{ background: value }}
@@ -449,7 +449,7 @@ export function ColorField({
           spellCheck={false}
           aria-label={`${label} hex value`}
           placeholder="#1c1c1a"
-          className="w-full bg-transparent font-mono text-[12px] font-bold uppercase text-ink outline-none"
+          className="w-full min-w-0 bg-transparent font-mono text-[12px] font-bold uppercase text-ink outline-none"
         />
       </div>
     </div>
