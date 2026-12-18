@@ -35,6 +35,18 @@ export function StylePanel({
   const [dragging, setDragging] = useState(false);
   const patch = (p: Partial<StyleState>) => setStyle((s) => ({ ...s, ...p }));
 
+  const removeLogo = () => {
+    const prevLogo = style.logo;
+    if (!prevLogo) return;
+    patch({ logo: null });
+    toast("info", "Picture removed from code", {
+      action: {
+        label: "Undo",
+        onClick: () => patch({ logo: prevLogo }),
+      },
+    });
+  };
+
   const applyLogo = (logo: string, doneMsg: string) => {
     /* Stitch needs no extra redundancy; Inlay erases data, so raise to H */
     if (style.logoMode === "inlay" && style.ec !== "H") {
@@ -204,7 +216,7 @@ export function StylePanel({
               <Tip text="Your picture actually becomes part of the code — it's not just stuck on top! Make it bigger or fade it, and the live proof tells you right away if it still scans." />
             </span>
             {style.logo ? (
-              <Pill variant="ghost" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={() => patch({ logo: null })}>
+              <Pill variant="ghost" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={removeLogo}>
                 <Trash2 size={12} /> Remove
               </Pill>
             ) : (

@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { motion, AnimatePresence } from "motion/react";
+import * as RadixAlertDialog from "@radix-ui/react-alert-dialog";
 import * as RadixSelect from "@radix-ui/react-select";
 import * as RadixTooltip from "@radix-ui/react-tooltip";
 import { Check, ChevronDown, Info, AlertTriangle, CheckCircle2 } from "lucide-react";
@@ -18,29 +19,67 @@ import { isValidHex } from "../lib/qr";
 /* Toasts                                                              */
 /* ------------------------------------------------------------------ */
 type ToastKind = "success" | "error" | "info";
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+export interface ToastOptions {
+  action?: ToastAction;
+  durationMs?: number;
+}
 interface Toast {
   id: number;
   kind: ToastKind;
   msg: string;
+  action?: ToastAction;
 }
-const ToastCtx = createContext<(kind: ToastKind, msg: string) => void>(() => {});
+type ToastFn = (kind: ToastKind, msg: string, opts?: ToastOptions) => void;
+const ToastCtx = createContext<ToastFn>(() => {});
 export const useToast = () => useContext(ToastCtx);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const idRef = useRef(0);
-  const push = useCallback((kind: ToastKind, msg: string) => {
-    const id = ++idRef.current;
-    setToasts((t) => [...t.slice(-3), { id, kind, msg }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+  const timersRef = useRef<Map<number, number>>(new Map());
+
+  const dismiss = useCallback((id: number) => {
+    const timer = timersRef.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timersRef.current.delete(id);
+    }
+    setToasts((t) => t.filter((x) => x.id !== id));
   }, []);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
+
+  const push = useCallback<ToastFn>(
+    (kind, msg, opts) => {
+      const id = ++idRef.current;
+      const durationMs = opts?.durationMs ?? (opts?.action ? 6000 : 3200);
+      setToasts((t) => [...t.slice(-3), { id, kind, msg, action: opts?.action }]);
+      const timer = window.setTimeout(() => {
+        timersRef.current.delete(id);
+        setToasts((t) => t.filter((x) => x.id !== id));
+      }, durationMs);
+      timersRef.current.set(id, timer);
+    },
+    [],
+  );
+
   return (
     <ToastCtx.Provider value={push}>
       {children}
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed bottom-5 left-1/2 z-[90] flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-2"
+        className="pointer-events-none fixed bottom-5 left-1/2 z-[90] flex w-[min(92vw,460px)] -translate-x-1/2 flex-col gap-2"
       >
         <AnimatePresence>
           {toasts.map((t) => (
@@ -50,17 +89,98 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.96 }}
               transition={{ type: "spring", stiffness: 420, damping: 28 }}
-              className="pointer-events-auto flex items-center gap-2.5 rounded-full border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[12.5px] font-bold text-bg shadow-brutal-accent"
+              className={`pointer-events-auto flex items-center gap-3 rounded-full border-[1.5px] border-ink bg-ink text-[12.5px] font-bold text-bg shadow-brutal-accent ${
+                t.action ? "py-2 pl-4 pr-2" : "px-4 py-2.5"
+              }`}
             >
               {t.kind === "success" && <CheckCircle2 size={15} className="shrink-0 text-ok" />}
               {t.kind === "error" && <AlertTriangle size={15} className="shrink-0 text-danger" />}
               {t.kind === "info" && <Info size={15} className="shrink-0 text-accent" />}
-              <span className="truncate">{t.msg}</span>
+              <span className="min-w-0 flex-1 truncate">{t.msg}</span>
+              {t.action && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const fn = t.action?.onClick;
+                    dismiss(t.id);
+                    fn?.();
+                  }}
+                  className="shrink-0 cursor-pointer rounded-full bg-accent px-3.5 py-1 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-accent-ink transition-transform hover:brightness-110 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bg active:scale-95"
+                >
+                  {t.action.label}
+                </button>
+              )}
             </motion.div>
           ))}
         </AnimatePresence>
       </div>
     </ToastCtx.Provider>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* ConfirmDialog — accessible modal for destructive confirmations       */
+/* ------------------------------------------------------------------ */
+export function ConfirmDialog({
+  open,
+  onOpenChange,
+  title,
+  description,
+  confirmLabel,
+  cancelLabel = "Cancel",
+  tone = "danger",
+  onConfirm,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  description: ReactNode;
+  confirmLabel: string;
+  cancelLabel?: string;
+  tone?: "danger" | "accent";
+  onConfirm: () => void | Promise<void>;
+}) {
+  return (
+    <RadixAlertDialog.Root open={open} onOpenChange={onOpenChange}>
+      <RadixAlertDialog.Portal>
+        <RadixAlertDialog.Overlay className="fixed inset-0 z-[85] bg-ink/45 backdrop-blur-[1.5px]" />
+        <RadixAlertDialog.Content className="fixed left-1/2 top-1/2 z-[86] w-[min(92vw,420px)] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[16px] border-[2px] border-ink bg-surface shadow-[6px_6px_0_0_var(--t-ink)] focus:outline-none">
+          <div
+            className="h-[6px] w-full"
+            style={{ background: tone === "danger" ? "var(--t-accent)" : "var(--t-accent2)" }}
+          />
+          <div className="p-6">
+            <RadixAlertDialog.Title className="font-display text-[20px] font-black leading-tight tracking-tight text-ink">
+              {title}
+            </RadixAlertDialog.Title>
+            <RadixAlertDialog.Description className="mt-2 text-[13.5px] font-medium leading-relaxed text-ink-dim">
+              {description}
+            </RadixAlertDialog.Description>
+            <div className="mt-6 flex items-center justify-end gap-3">
+              <RadixAlertDialog.Cancel asChild>
+                <button
+                  type="button"
+                  className="inline-flex cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-[12.5px] font-extrabold text-ink shadow-brutal-sm transition-transform hover:-translate-y-0.5 hover:bg-surface2 active:translate-y-0 active:scale-95"
+                >
+                  {cancelLabel}
+                </button>
+              </RadixAlertDialog.Cancel>
+              <RadixAlertDialog.Action asChild>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void onConfirm();
+                  }}
+                  className="inline-flex cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink bg-accent px-4 py-2 text-[12.5px] font-extrabold text-accent-ink shadow-brutal-sm transition-transform hover:-translate-y-0.5 hover:brightness-105 active:translate-y-0 active:scale-95"
+                >
+                  {confirmLabel}
+                </button>
+              </RadixAlertDialog.Action>
+            </div>
+          </div>
+        </RadixAlertDialog.Content>
+      </RadixAlertDialog.Portal>
+    </RadixAlertDialog.Root>
   );
 }
 

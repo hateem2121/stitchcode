@@ -1,8 +1,21 @@
-import { describe, it, expect } from "vitest";
-import { render, screen, act } from "@testing-library/react";
+import { describe, it, expect, beforeEach } from "vitest";
+import { render, screen, act, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import App from "./App";
+import { DEFAULT_FORMS, buildPayload } from "./lib/payloads";
+import { DEFAULT_STYLE } from "./lib/style";
+import { openVault, setPassphrase, vaultSet, __resetVaultForTests } from "./lib/crypto";
 
 describe("App component smoke tests", () => {
+  beforeEach(async () => {
+    localStorage.clear();
+    __resetVaultForTests();
+    await new Promise<void>((resolve) => {
+      const req = indexedDB.deleteDatabase("stitchcode-vault");
+      req.onsuccess = req.onerror = req.onblocked = () => resolve();
+    });
+  });
+
   it("renders main header, navigation, and studio section", async () => {
     render(<App />);
     // flush the async history load (and its state updates) inside act()
@@ -22,4 +35,132 @@ describe("App component smoke tests", () => {
     expect(screen.getByText("Message")).toBeInTheDocument();
     expect(screen.getByText("Phone")).toBeInTheDocument();
   });
+
+  it("renders history summaries and Restore buttons, supports Undo delete at original index, and confirms Clear all", async () => {
+    const user = userEvent.setup();
+    await openVault();
+    const wifiForms = {
+      ...DEFAULT_FORMS,
+      wifi: { ssid: "Home Wi-Fi", password: "secret", encryption: "WPA" as const, hidden: false },
+    };
+    const vcardForms = {
+      ...DEFAULT_FORMS,
+      vcard: { ...DEFAULT_FORMS.vcard, firstName: "Alex", lastName: "Chen" },
+    };
+    const textForms = {
+      ...DEFAULT_FORMS,
+      text: "Treasure clue",
+    };
+
+    const seeded = [
+      {
+        id: "h-0",
+        ts: Date.now() - 30_000,
+        type: "url" as const,
+        forms: DEFAULT_FORMS,
+        style: DEFAULT_STYLE,
+        payload: buildPayload("url", DEFAULT_FORMS),
+      },
+      {
+        id: "h-1",
+        ts: Date.now() - 120_000,
+        type: "wifi" as const,
+        forms: wifiForms,
+        style: DEFAULT_STYLE,
+        payload: buildPayload("wifi", wifiForms),
+      },
+      {
+        id: "h-2",
+        ts: Date.now() - 300_000,
+        type: "vcard" as const,
+        forms: vcardForms,
+        style: DEFAULT_STYLE,
+        payload: buildPayload("vcard", vcardForms),
+      },
+      {
+        id: "h-3",
+        ts: Date.now() - 600_000,
+        type: "text" as const,
+        forms: textForms,
+        style: DEFAULT_STYLE,
+        payload: buildPayload("text", textForms),
+      },
+    ];
+    await vaultSet("history", seeded);
+
+    render(<App />);
+    expect(await screen.findByText("Alex Chen", {}, { timeout: 5000 })).toBeInTheDocument();
+
+    const historyRegion = screen.getByText("Recent builds").closest("div")!.parentElement!;
+    const initialCards = within(historyRegion).getAllByRole("article");
+    expect(initialCards).toHaveLength(4);
+    expect(within(initialCards[1]).getByText("Home Wi-Fi")).toBeInTheDocument();
+    expect(within(initialCards[2]).getByText("Alex Chen")).toBeInTheDocument();
+    expect(within(initialCards[3]).getByText("Treasure clue")).toBeInTheDocument();
+
+    // Every history card has a visible Restore button
+    const restoreButtons = within(historyRegion).getAllByRole("button", { name: /Restore/i });
+    expect(restoreButtons.length).toBe(4);
+
+    // Delete item at index 2 ("Alex Chen") and undo to restore at original index
+    await user.click(screen.getByRole("button", { name: "Delete Alex Chen from history" }));
+    expect(screen.queryByText("Alex Chen")).not.toBeInTheDocument();
+    expect(screen.getByText("Build removed from history")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Undo" }));
+    expect(screen.getByText("Alex Chen")).toBeInTheDocument();
+
+    const cards = within(historyRegion).getAllByRole("article");
+    expect(within(cards[1]).getByText("Home Wi-Fi")).toBeInTheDocument();
+    expect(within(cards[2]).getByText("Alex Chen")).toBeInTheDocument();
+    expect(within(cards[3]).getByText("Treasure clue")).toBeInTheDocument();
+
+    // Clear all opens confirmation dialog; Cancel preserves items
+    await user.click(screen.getByRole("button", { name: /Clear all/i }));
+    const dialog = screen.getByRole("alertdialog");
+    expect(within(dialog).getByText("Clear all 4 saved builds?")).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByText("Alex Chen")).toBeInTheDocument();
+
+    // Confirming Clear all empties history
+    await user.click(screen.getByRole("button", { name: /Clear all/i }));
+    const confirmDialog = screen.getByRole("alertdialog");
+    await user.click(within(confirmDialog).getByRole("button", { name: "Clear all" }));
+    expect(screen.queryByText("Alex Chen")).not.toBeInTheDocument();
+  }, 15_000);
+
+  it("gates Remove passphrase behind a confirmation dialog", async () => {
+    const user = userEvent.setup();
+    await openVault();
+    await setPassphrase("super-secret-pass");
+
+    render(<App />);
+    const summary = await screen.findByText(
+      /History is passphrase-protected on this device/i,
+      {},
+      { timeout: 5000 },
+    );
+    await user.click(summary);
+
+    const removeBtn = screen.getByRole("button", { name: "Remove passphrase" });
+    await user.click(removeBtn);
+
+    const dialog = screen.getByRole("alertdialog");
+    expect(within(dialog).getByText("Remove passphrase protection?")).toBeInTheDocument();
+    expect(within(dialog).getByText(/AES-256-GCM encryption/i)).toBeInTheDocument();
+
+    // Cancel keeps passphrase protection
+    await user.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByText(/History is passphrase-protected on this device/i)).toBeInTheDocument();
+
+    // Confirm removes passphrase protection
+    await user.click(removeBtn);
+    const confirmDialog = screen.getByRole("alertdialog");
+    await user.click(within(confirmDialog).getByRole("button", { name: "Remove passphrase" }));
+    expect(
+      await screen.findByText(/Protect your history with a passphrase/i, {}, { timeout: 5000 }),
+    ).toBeInTheDocument();
+  }, 15_000);
 });

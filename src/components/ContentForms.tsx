@@ -125,16 +125,36 @@ export function ContentForms({
     patch((f) => ({ ...f, [key]: value }));
 
   const surprise = () => {
+    const prevType = type;
+    const prevForms = structuredClone(forms);
     const msg = SURPRISES[Math.floor(Math.random() * SURPRISES.length)];
     setType("text");
     patch((f) => ({ ...f, text: msg }));
-    toast("success", "Surprise loaded — check your code!");
+    toast("success", "Surprise loaded — check your code!", {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          setType(prevType);
+          patch(() => prevForms);
+        },
+      },
+    });
   };
 
   const loadIdea = (idea: (typeof IDEAS)[number]) => {
+    const prevType = type;
+    const prevForms = structuredClone(forms);
     setType(idea.type);
     patch((f) => idea.apply(f));
-    toast("success", `${idea.label} loaded into the form`);
+    toast("success", `${idea.label} loaded into the form`, {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          setType(prevType);
+          patch(() => prevForms);
+        },
+      },
+    });
   };
 
   return (

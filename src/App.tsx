@@ -11,10 +11,10 @@ import {
   type ThemeId,
 } from "./lib/themes";
 import type { QRType, FormState } from "./lib/payloads";
-import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
+import { DEFAULT_FORMS, QR_TYPE_META, buildPayload, summarize, validate } from "./lib/payloads";
 import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance } from "./lib/qr";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
-import { ToastProvider, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
+import { ToastProvider, ConfirmDialog, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
@@ -569,6 +569,8 @@ function Workbench() {
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [vaultLocked, setVaultLocked] = useState(false);
   const [hasPassphrase, setHasPassphrase] = useState(false);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
+  const [confirmRemovePassOpen, setConfirmRemovePassOpen] = useState(false);
 
   // Open the encrypted vault, then load history (cancellable — the promise
   // can resolve after StrictMode's unmount/remount cycle). While a
@@ -735,8 +737,24 @@ function Workbench() {
   };
 
   const removeItem = (id: string) => {
+    const idx = history.findIndex((x) => x.id === id);
+    if (idx < 0) return;
+    const removed = history[idx];
     /* pure update — the persistence effect writes it through */
     setHistory((h) => h.filter((x) => x.id !== id));
+    toast("info", "Build removed from history", {
+      action: {
+        label: "Undo",
+        onClick: () => {
+          setHistory((h) => {
+            if (h.some((x) => x.id === removed.id)) return h;
+            const next = [...h];
+            next.splice(Math.min(idx, next.length), 0, removed);
+            return next.slice(0, HISTORY_MAX);
+          });
+        },
+      },
+    });
   };
 
   const clearAll = () => {
@@ -883,43 +901,59 @@ function Workbench() {
                 {history.length}
               </span>
             </h3>
-            <Pill variant="ghost" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={clearAll}>
+            <Pill
+              variant="ghost"
+              className="!px-3.5 !py-1.5 !text-[10.5px]"
+              onClick={() => setConfirmClearOpen(true)}
+            >
               <Trash2 size={12} /> Clear all
             </Pill>
           </div>
-          <div className="flex gap-3 overflow-x-auto pb-2">
+          <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
             {history.map((item) => {
+              const summary = summarize(item.type, item.forms);
               return (
-                <div
+                <article
                   key={item.id}
-                  className="group relative w-[124px] shrink-0 overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform hover:-translate-y-1"
+                  className="flex flex-col justify-between gap-3 rounded-[12px] border-[1.5px] border-ink bg-surface p-3.5 shadow-brutal-sm transition-transform hover:-translate-y-0.5"
                 >
-                  <button
-                    onClick={() => restore(item)}
-                    title="Restore this build"
-                    className="block w-full p-2.5 text-left"
-                    style={{ background: item.style.bg }}
-                  >
-                    <HistoryThumb item={item} />
-                  </button>
-                  <div className="flex items-center justify-between border-t-[1.5px] border-line bg-surface2/70 px-2.5 py-1.5">
-                    <span className="truncate font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-ink-dim">
-                      {item.type} · {timeAgo(item.ts)}
-                    </span>
-                    <button
-                      onClick={() => removeItem(item.id)}
-                      aria-label="Delete from history"
-                      className="text-ink-muted transition-colors hover:text-danger"
+                  <div className="flex items-start gap-3">
+                    <div
+                      className="h-12 w-12 shrink-0 overflow-hidden rounded-[8px] border border-ink/20 p-1"
+                      style={{ background: item.style.bg }}
                     >
-                      <Trash2 size={12} />
+                      <HistoryThumb item={item} />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p
+                        title={summary}
+                        className="truncate text-[13.5px] font-extrabold leading-snug text-ink"
+                      >
+                        {summary}
+                      </p>
+                      <p className="mt-0.5 truncate font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink-muted">
+                        {QR_TYPE_META[item.type].short} · {timeAgo(item.ts)}
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-line-soft pt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => restore(item)}
+                      className="inline-flex cursor-pointer items-center gap-1 rounded-full border-[1.5px] border-ink bg-surface2 px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink transition-colors hover:bg-ink hover:text-bg focus-visible:bg-ink focus-visible:text-bg"
+                    >
+                      <RotateCcw size={10} /> Restore
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => removeItem(item.id)}
+                      aria-label={`Delete ${summary} from history`}
+                      className="cursor-pointer rounded-lg p-1.5 text-ink-muted transition-colors hover:bg-danger/10 hover:text-danger"
+                    >
+                      <Trash2 size={14} />
                     </button>
                   </div>
-                  <span className="pointer-events-none absolute inset-x-0 bottom-8 flex justify-center opacity-0 transition-opacity group-hover:opacity-100">
-                    <span className="flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 font-mono text-[8.5px] font-bold uppercase text-bg">
-                      <RotateCcw size={9} /> restore
-                    </span>
-                  </span>
-                </div>
+                </article>
               );
             })}
           </div>
@@ -964,8 +998,8 @@ function Workbench() {
             {hasPassphrase ? (
               <button
                 type="button"
-                onClick={onRemovePassphrase}
-                className="mt-3 flex h-8 items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface px-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
+                onClick={() => setConfirmRemovePassOpen(true)}
+                className="mt-3 flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface px-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
               >
                 Remove passphrase
               </button>
@@ -998,6 +1032,28 @@ function Workbench() {
           </div>
         </details>
       )}
+
+      <ConfirmDialog
+        open={confirmClearOpen}
+        onOpenChange={setConfirmClearOpen}
+        title={
+          history.length === 1
+            ? "Clear 1 saved build?"
+            : `Clear all ${history.length} saved builds?`
+        }
+        description="This removes every saved QR code from this device and cannot be undone."
+        confirmLabel="Clear all"
+        onConfirm={clearAll}
+      />
+
+      <ConfirmDialog
+        open={confirmRemovePassOpen}
+        onOpenChange={setConfirmRemovePassOpen}
+        title="Remove passphrase protection?"
+        description="Saved builds will revert from AES-256-GCM encryption to device-only obfuscation. Anyone with access to this browser profile could read them."
+        confirmLabel="Remove passphrase"
+        onConfirm={onRemovePassphrase}
+      />
     </section>
   );
 }
