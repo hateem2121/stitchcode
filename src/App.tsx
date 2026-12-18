@@ -449,15 +449,15 @@ function Opener() {
       <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-16 pt-14 sm:px-8 lg:grid-cols-[1.15fr_0.85fr] lg:pt-20">
         <Reveal>
           <div className="mb-5 flex flex-wrap items-center gap-2">
-            <Tele tone="accent">QR code studio</Tele>
+            <Tele tone="accent">B2B apparel QR studio</Tele>
             <Tele tone="ok">no signup</Tele>
             <Tele tone="ok">works offline</Tele>
           </div>
           <h1 className="font-display text-[clamp(42px,7vw,84px)] font-black leading-[0.95] tracking-[-0.025em] text-ink">
-            Codes that scan
+            Apparel QR
             <br />
             <span className="relative inline-block">
-              <span className="relative z-10">first try,</span>
+              <span className="relative z-10">proofed</span>
               <motion.span
                 initial={{ scaleX: 0 }}
                 animate={{ scaleX: 1 }}
@@ -467,12 +467,13 @@ function Opener() {
               />
             </span>
             <br />
-            every time.
+            for print.
           </h1>
-          <p className="mt-6 max-w-[440px] text-[15px] font-semibold leading-relaxed text-ink-dim">
-            Stitchcode builds your QR codes right on this page — no servers, no waiting. You can
-            even stitch your own picture inside the code, and it checks every single one with a
-            real scanner before you print it.
+          <p className="mt-6 max-w-[460px] text-[15px] font-semibold leading-relaxed text-ink-dim">
+            Offline QR proofing for B2B sportswear and garment manufacturing. Stitch brand marks
+            into hangtag artwork, care label transfers, and EU Digital Product Passport links for
+            OEM and private label runs — verified by a real scanner on textile substrates before
+            factory print.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3.5">
             <Pill onClick={() => document.getElementById("studio")?.scrollIntoView({ behavior: "smooth" })}>
@@ -485,9 +486,9 @@ function Opener() {
               <ScanLine size={14} /> See the tips
             </Pill>
           </div>
-          <div className="mt-10 grid max-w-[440px] grid-cols-3 gap-3">
-            <Stat n={7} label="ways to share" delay={0.5} />
-            <Stat n={5} label="paper tests" delay={0.65} />
+          <div className="mt-10 grid max-w-[460px] grid-cols-3 gap-3">
+            <Stat n={7} label="payload formats" delay={0.5} />
+            <Stat n={5} label="textile & tag proofs" delay={0.65} />
             <Stat n={0} label="data sent out" delay={0.8} />
           </div>
         </Reveal>

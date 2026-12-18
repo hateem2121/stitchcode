@@ -102,24 +102,24 @@ export function Checklist() {
 /* ------------------------------------------------------------------ */
 const FAQS = [
   {
-    q: "Are my codes generated on a server?",
-    a: "No. Everything happens right in your browser — building, styling and saving. Nothing you type is ever sent anywhere, which is also why the whole tool keeps working with no internet.",
+    q: "Are our garment SKUs and QR payloads processed on a server?",
+    a: "No. Encoding, logo stitching, textile proofing, and real-time decoding all run locally in your browser. Pre-release OEM and private label product links, factory batch IDs, and EU Digital Product Passport URLs never leave your device, and the studio works 100% offline.",
   },
   {
-    q: "How big can I print my code?",
-    a: "As large as you like. The SVG export is true vector, so a billboard is as sharp as a business card. For PNG, pick 2048px for large-format work and check the 300-DPI size readout under the proof.",
+    q: "What print sizes and formats work for hangtags and care labels?",
+    a: "Export true vector SVG for factory prepress on garment hangtags, heat-transfer sheets, and woven care labels — it stays sharp at any press resolution. For raster workflows, export 2048px PNG and check the 300-DPI physical size readout under the proof, keeping final label codes at least 2 cm wide.",
   },
   {
-    q: "How does my picture get into the code?",
-    a: "Two ways, and it's never just pasted on top. 'Behind the code' turns your picture into a soft pattern, then redraws the whole code over it — every dark dot and every light dot — so your picture peeks through the gaps of the code's own lattice and nothing important is ever covered. It's safe at any size, even filling the entire code. 'Into the code' lets your picture take the place of some of the code's dots, which looks bolder, so keep it under about a quarter of the code. Either way, the app scans your code back with a real decoder as you build, so you always know it works before you print.",
+    q: "How does logo stitching stay scannable on sportswear labels and hangtags?",
+    a: "Two ISO 18004-safe modes keep finder patterns and timing lines untouched. 'Behind the code' halftones your brand mark into the lattice gaps so every module stays intact across hangtag production runs. 'Into the code' inlays the mark into data modules (keep coverage under 25% with High or Max error correction). Every change is scanned back with a real decoder before you send files to a garment manufacturer.",
   },
   {
-    q: "Why does the app want a light background?",
-    a: "Phone cameras are built to read a dark code on a light background. A light code on a dark background fails on a lot of real phones, so the scan report warns you about it.",
+    q: "Why does textile printing require a dark code on a light background?",
+    a: "Phone cameras and warehouse scanners are calibrated for dark modules on a light background. Inverted light-on-dark heat transfers on black sportswear or dark nylon outerwear fail frequently in retail lighting, so the scan report warns you and recommends a light label patch or high-contrast backing.",
   },
   {
-    q: "What's the blank border for?",
-    a: "It's the empty space that shows a scanner exactly where the code begins. It needs to be at least four squares wide — the app measures yours as you build and warns you the moment it gets too thin.",
+    q: "Why does the studio enforce a 4-module quiet zone on apparel labels?",
+    a: "ISO 18004 requires at least four empty modules on every side so scanners can separate the matrix from care symbols, sewing seams, trims, and die-cut hangtag edges. Stitchcode measures your quiet zone live and enforces the 4-module floor on every SVG and PNG export.",
   },
 ];
 

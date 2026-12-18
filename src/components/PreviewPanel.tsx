@@ -17,11 +17,11 @@ import { INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
 import { IndustrialCard, PassFail, Pill, SpecCell, Tele, useToast } from "./ui";
 
 const SUBSTRATES = [
-  { id: "white", label: "White", finish: "paper", cls: "sub-white", color: "#ffffff" },
-  { id: "kraft", label: "Kraft", finish: "brown paper", cls: "sub-kraft", color: "#bd8a52" },
-  { id: "knit", label: "Knit", finish: "soft fabric", cls: "sub-knit", color: "#dfe3e7" },
-  { id: "cotton", label: "Cotton", finish: "t-shirt fabric", cls: "sub-cotton", color: "#efebe0" },
-  { id: "nylon", label: "Nylon", finish: "jacket fabric", cls: "sub-nylon", color: "#d3d9e1" },
+  { id: "white", label: "White", finish: "matte hangtag stock", cls: "sub-white", color: "#ffffff" },
+  { id: "kraft", label: "Kraft", finish: "recycled hangtag stock", cls: "sub-kraft", color: "#bd8a52" },
+  { id: "knit", label: "Knit", finish: "sportswear knitwear", cls: "sub-knit", color: "#dfe3e7" },
+  { id: "cotton", label: "Cotton", finish: "cotton jersey", cls: "sub-cotton", color: "#efebe0" },
+  { id: "nylon", label: "Nylon", finish: "technical nylon outerwear", cls: "sub-nylon", color: "#d3d9e1" },
 ] as const;
 
 const LOUPE_ZOOM = 3.2;

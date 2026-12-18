@@ -9,7 +9,7 @@ describe("App component smoke tests", () => {
     await act(async () => {});
 
     // Check title and badges
-    expect(screen.getByText("QR code studio")).toBeInTheDocument();
+    expect(screen.getByText("B2B apparel QR studio")).toBeInTheDocument();
     expect(screen.getByText("no signup")).toBeInTheDocument();
     expect(screen.getByText("works offline")).toBeInTheDocument();
 

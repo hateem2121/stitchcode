@@ -2,9 +2,10 @@
 
 [![RUN STITCHCODE — QR code studio banner](https://raw.githubusercontent.com/RUN-APPAREL/stitchcode/main/docs/assets/banner.svg)](https://run-apparel.github.io/stitchcode/)
 
-A friendly QR code studio that stitches your picture *into* the code — and
-checks that it really scans. No servers, no accounts, and nothing you type
-ever leaves the device.
+An offline QR proofing studio for B2B sportswear and apparel manufacturing.
+Stitch brand marks *into* garment hangtags, care labels, and EU Digital Product
+Passport codes — and verify every print proof with a real decoder. No servers,
+no accounts, and nothing you enter ever leaves the workstation.
 
 [![CI](https://github.com/RUN-APPAREL/stitchcode/actions/workflows/ci.yml/badge.svg?style=for-the-badge)](https://github.com/RUN-APPAREL/stitchcode/actions/workflows/ci.yml)
 [![Pages](https://img.shields.io/badge/Pages-ready-16336f?style=for-the-badge&logo=githubpages&logoColor=white&labelColor=1c1c1a)](https://run-apparel.github.io/stitchcode/)
@@ -16,12 +17,15 @@ ever leaves the device.
 
 ## What is this?
 
-**RUN STITCHCODE** is a web app where anyone — even a 5th grader — can build a
-QR code in about one minute. It runs **entirely inside the browser**: there is no
-server, no account, and nothing typed ever leaves the device.
+**RUN STITCHCODE** is a browser-based QR proofing studio built for OEM and
+private label apparel production teams, technical designers, and garment
+manufacturers. It runs **entirely inside the browser**: there is no server, no
+account, and pre-release SKU or Digital Product Passport links never leave the
+device.
 
-Its signature trick is the **Stitch**: a picture is woven *under* the code's
-dots instead of pasted on top, so the code stays 100% readable.
+Its signature technique is the **Stitch**: a brand mark is woven *under* the
+code's dots instead of pasted over finder patterns, keeping ISO 18004
+scannability intact across hangtag stock and textile substrates.
 
 ```
    your picture          fine halftone           code painted on top
