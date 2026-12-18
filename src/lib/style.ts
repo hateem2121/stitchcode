@@ -1,4 +1,13 @@
-import type { ECLevel, DotStyle, CornerStyle, QRRenderOptions, LogoEdge } from "./qr";
+import {
+  INLAY_AREA_SAFE,
+  contrastRatio,
+  luminance,
+  type ECLevel,
+  type DotStyle,
+  type CornerStyle,
+  type QRRenderOptions,
+  type LogoEdge,
+} from "./qr";
 
 /**
  * Style state shared between the StylePanel, PreviewPanel and history —
@@ -77,4 +86,71 @@ export function toRenderOptions(
     logoMode: s.logoMode,
     logoScale: s.logoScale,
   };
+}
+
+export interface AutoFixResult {
+  patch: Partial<StyleState>;
+  changes: string[];
+}
+
+/**
+ * Compute a targeted style patch that repairs only the failing scan checks or
+ * live decode issues, returning both the partial update and human-readable
+ * change labels for the toast.
+ */
+export function buildAutoFixPatch(
+  s: StyleState,
+  decodeFailed = false,
+  logoArea = 0,
+): AutoFixResult {
+  const patch: Partial<StyleState> = {};
+  const changes: string[] = [];
+
+  if (s.margin < 4) {
+    patch.margin = 4;
+    changes.push("border");
+  }
+
+  if (contrastRatio(s.fg, s.bg) < 4.5 || luminance(s.fg) >= luminance(s.bg)) {
+    patch.fg = "#1c1c1a";
+    patch.bg = "#ffffff";
+    changes.push("colours");
+  }
+
+  if (s.logo !== null) {
+    if (s.logoMode === "inlay" && s.ec !== "H") {
+      patch.ec = "H";
+      changes.push("safety level");
+    }
+
+    if (
+      s.logoMode === "inlay" &&
+      (logoArea > INLAY_AREA_SAFE || decodeFailed) &&
+      s.logoScale > 0.4
+    ) {
+      patch.logoScale = 0.4;
+      changes.push("picture size");
+    }
+
+    if (decodeFailed) {
+      let nudgedPicture = false;
+      if (s.logoFade < 0.4) {
+        patch.logoFade = 0.4;
+        nudgedPicture = true;
+      }
+      if (s.logoBrightness < 1.5) {
+        patch.logoBrightness = 1.5;
+        nudgedPicture = true;
+      }
+      if (s.logoContrast < 1.3) {
+        patch.logoContrast = 1.3;
+        nudgedPicture = true;
+      }
+      if (nudgedPicture) {
+        changes.push("picture settings");
+      }
+    }
+  }
+
+  return { patch, changes };
 }

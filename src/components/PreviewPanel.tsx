@@ -31,6 +31,7 @@ interface Check {
   label: string;
   detail: string;
   pass: boolean;
+  fixable: boolean;
 }
 
 export function PreviewPanel({
@@ -51,8 +52,8 @@ export function PreviewPanel({
   logoN: number;
   /** blocking problems with the current payload (already EC-aware) */
   validationErrors?: string[];
-  /** applies safer picture settings when the decode test fails */
-  onAutoFix?: () => void;
+  /** repairs failing scan-check or decode settings */
+  onAutoFix?: (context: { decodeFailed: boolean }) => void;
 }) {
   const toast = useToast();
   const [substrate, setSubstrate] = useState<SubstrateId>("white");
@@ -184,6 +185,7 @@ export function PreviewPanel({
             ? "Enough empty space around the code"
             : "Not enough empty space — cameras may miss the code",
         pass: style.margin >= 4,
+        fixable: true,
       },
       {
         label: "Dark vs light",
@@ -192,6 +194,7 @@ export function PreviewPanel({
             ? "The code stands out clearly from the background"
             : "Too faint — make the code darker or the background lighter",
         pass: ratio >= 4.5,
+        fixable: true,
       },
       {
         label: "Right way round",
@@ -199,6 +202,7 @@ export function PreviewPanel({
           ? "Dark code on a light background — easy for cameras"
           : "Light code on dark — most phone cameras struggle with this",
         pass: polarity,
+        fixable: true,
       },
       {
         /* scan distance rule of thumb: readable distance ≈ code width × 10,
@@ -213,6 +217,7 @@ export function PreviewPanel({
             : `Needs ≥ ${minCm.toFixed(1)} cm across (at 5 cm the squares print only ${mmAt5cm.toFixed(2)} mm — below the 0.4 mm floor)`;
         })(),
         pass: 50 / (matrix.size + 2 * Math.max(4, style.margin)) >= 0.4,
+        fixable: false,
       },
     ];
     if (style.logo) {
@@ -228,6 +233,7 @@ export function PreviewPanel({
                 : "It sits under the code, so nothing important is covered — safe at any size"
               : "Adding your picture…",
           pass: true,
+          fixable: true,
         });
       } else {
         const okLogo = style.ec === "H" && area <= INLAY_AREA_SAFE;
@@ -243,11 +249,17 @@ export function PreviewPanel({
               ? "Set Safety level to Max, or switch to 'Behind the code'"
               : "It covers too much of the code — make the picture smaller",
           pass: okLogo,
+          fixable: true,
         });
       }
     }
     if (payload.startsWith("http://")) {
-      list.push({ label: "Link safety", detail: "Uses http, not https — phones will show a warning", pass: false });
+      list.push({
+        label: "Link safety",
+        detail: "Uses http, not https — phones will show a warning",
+        pass: false,
+        fixable: false,
+      });
     }
     list.push({
       label: "How busy it is",
@@ -258,6 +270,7 @@ export function PreviewPanel({
             ? "A fair bit going on — print it 3 cm wide or bigger"
             : "Very busy — print it large, and always test it first",
       pass: matrix.version <= 20,
+      fixable: false,
     });
     return list;
   }, [matrix, style, payload, logoN]);
@@ -268,6 +281,8 @@ export function PreviewPanel({
   const totalPassed = passed + (decode?.status === "pass" ? 1 : 0);
   const verified =
     matrix !== null && totalChecks > 0 && totalPassed === totalChecks;
+  const decodeFailed = decode?.status === "fail";
+  const canAutoFix = decodeFailed || checks.some((c) => c.fixable && !c.pass);
 
   const modulePx = matrix ? style.exportPx / (matrix.size + style.margin * 2) : 0;
   const printCm = ((style.exportPx / 300) * 2.54).toFixed(1);
@@ -455,21 +470,32 @@ export function PreviewPanel({
         {/* scan-safety report */}
         {matrix && (
           <div className="mx-5 mt-4 overflow-hidden rounded-[12px] border-[1.5px] border-line">
-            <div className="flex items-center justify-between border-b-[1.5px] border-line bg-surface2/60 px-4 py-2">
+            <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-line bg-surface2/60 px-4 py-2">
               <span className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-ink-muted">
                 <Gauge size={12} /> Scan checks
               </span>
-              <span
-                className={`font-mono text-[11.5px] font-bold ${
-                  totalPassed === totalChecks
-                    ? "text-ok"
-                    : totalPassed >= totalChecks / 2
-                      ? "text-warn"
-                      : "text-danger"
-                }`}
-              >
-                {totalPassed}/{totalChecks}
-              </span>
+              <div className="flex items-center gap-2">
+                {canAutoFix && onAutoFix && (
+                  <button
+                    type="button"
+                    onClick={() => onAutoFix({ decodeFailed })}
+                    className="flex shrink-0 items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.04] active:scale-95"
+                  >
+                    <Sparkles size={11} /> Fix it for me
+                  </button>
+                )}
+                <span
+                  className={`font-mono text-[11.5px] font-bold ${
+                    totalPassed === totalChecks
+                      ? "text-ok"
+                      : totalPassed >= totalChecks / 2
+                        ? "text-warn"
+                        : "text-danger"
+                  }`}
+                >
+                  {totalPassed}/{totalChecks}
+                </span>
+              </div>
             </div>
             <ul className="divide-y divide-line-soft bg-surface">
               {/* real decode test — we actually scan the rendered code back */}
@@ -496,15 +522,6 @@ export function PreviewPanel({
                             : "It won't scan — try more Fade, or make the picture smaller"}
                     </p>
                   </div>
-                  {decode.status === "fail" && onAutoFix && (
-                    <button
-                      type="button"
-                      onClick={onAutoFix}
-                      className="ml-auto flex shrink-0 items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.04] active:scale-95"
-                    >
-                      <Sparkles size={11} /> Fix it for me
-                    </button>
-                  )}
                 </li>
               )}
               {checks.map((c) => (
