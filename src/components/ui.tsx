@@ -11,7 +11,7 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import * as RadixSelect from "@radix-ui/react-select";
 import * as RadixTooltip from "@radix-ui/react-tooltip";
-import { Check, ChevronDown, Info, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { Check, ChevronDown, Info, TriangleAlert, CircleCheck } from "lucide-react";
 import { isValidHex } from "../lib/qr";
 
 /* ------------------------------------------------------------------ */
@@ -52,8 +52,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               transition={{ type: "spring", stiffness: 420, damping: 28 }}
               className="pointer-events-auto flex items-center gap-2.5 rounded-full border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[12.5px] font-bold text-bg shadow-brutal-accent"
             >
-              {t.kind === "success" && <CheckCircle2 size={15} className="shrink-0 text-ok" />}
-              {t.kind === "error" && <AlertTriangle size={15} className="shrink-0 text-danger" />}
+              {t.kind === "success" && <CircleCheck size={15} className="shrink-0 text-ok" />}
+              {t.kind === "error" && <TriangleAlert size={15} className="shrink-0 text-danger" />}
               {t.kind === "info" && <Info size={15} className="shrink-0 text-accent" />}
               <span className="truncate">{t.msg}</span>
             </motion.div>
