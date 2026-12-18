@@ -3,6 +3,7 @@ import { Plus, ShieldCheck, Ruler, Contrast, Aperture, Printer, BookOpen, Micros
 import { Reveal, Tele, Decode } from "./ui";
 import DOMPurify from "dompurify";
 import { createMatrix, renderSVG } from "../lib/qr";
+import { siteUrl } from "../lib/site";
 import { FAQS } from "../data/siteMetadata";
 
 /* ------------------------------------------------------------------ */
@@ -146,9 +147,11 @@ export function FAQ() {
                 role="region"
                 aria-labelledby={`faq-trigger-${i}`}
                 aria-hidden={!isOpen}
-                className={`collapse-grid ${isOpen ? "is-open" : ""}`}
+                className={`collapse-grid ${
+                  isOpen ? "is-open grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                }`}
               >
-                <div className="overflow-hidden">
+                <div className="min-h-0 overflow-hidden">
                   <p className="px-5 pb-5 text-[13px] font-medium leading-relaxed text-ink-dim">{f.a}</p>
                 </div>
               </div>
@@ -163,9 +166,10 @@ export function FAQ() {
 /* ------------------------------------------------------------------ */
 /* Anatomy — an interactive tour of a real code's working parts        */
 /* ------------------------------------------------------------------ */
-const ANATOMY_PAYLOAD =
-  "https://stitchcode.run/inside-a-qr-code?finders=7x7-corner-squares&timing=alternating-line" +
-  "&alignment=5x5-target&version=name-tag&format=safety-bits&data=your-message-lives-here";
+const ANATOMY_PAYLOAD = siteUrl(
+  "inside-a-qr-code?finders=7x7-corner-squares&timing=alternating-line" +
+    "&alignment=5x5-target&version=name-tag&format=safety-bits&data=your-message-lives-here",
+);
 
 interface AnatomyPart {
   id: string;
@@ -367,10 +371,13 @@ export function Anatomy() {
                 </button>
                 <div
                   id={`anatomy-panel-${pt.id}`}
+                  role="region"
                   aria-hidden={!on}
-                  className={`collapse-grid ${on ? "is-open" : ""}`}
+                  className={`collapse-grid ${
+                    on ? "is-open grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                  }`}
                 >
-                  <div className="overflow-hidden">
+                  <div className="min-h-0 overflow-hidden">
                     <p className="px-4 pb-4 pl-[58px] text-[13px] font-medium leading-relaxed text-ink-dim">
                       {pt.body}
                     </p>

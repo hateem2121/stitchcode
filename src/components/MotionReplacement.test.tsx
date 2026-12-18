@@ -85,7 +85,7 @@ describe("Seg sliding pill and keyboard navigation", () => {
 
   function SegHarness() {
     const [val, setVal] = useState<"a" | "b" | "c">("a");
-    return <Seg options={[...options]} value={val} onChange={setVal} />;
+    return <Seg options={[...options]} value={val} onChange={setVal} aria-label="Test options" />;
   }
 
   it("updates sliding pill position, aria-checked, and roving focus on click and arrow keys", () => {
