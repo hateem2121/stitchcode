@@ -109,32 +109,68 @@ const SURPRISES = [
   "Knock knock. Who's there? QR. QR who? QR you ready for a laugh yet?",
 ];
 
+function cloneForms(f: FormState): FormState {
+  return {
+    ...f,
+    wifi: { ...f.wifi },
+    vcard: { ...f.vcard },
+    email: { ...f.email },
+    sms: { ...f.sms },
+  };
+}
+
 export function ContentForms({
   type,
   setType,
   forms,
   patch,
+  onUndoPreset,
 }: {
   type: QRType;
   setType: (t: QRType) => void;
   forms: FormState;
   patch: (fn: (f: FormState) => FormState) => void;
+  onUndoPreset?: (prevType: QRType, prevForms: FormState) => void;
 }) {
   const toast = useToast();
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     patch((f) => ({ ...f, [key]: value }));
 
   const surprise = () => {
+    const prevType = type;
+    const prevForms = cloneForms(forms);
     const msg = SURPRISES[Math.floor(Math.random() * SURPRISES.length)];
     setType("text");
     patch((f) => ({ ...f, text: msg }));
-    toast("success", "Surprise loaded — check your code!");
+    toast("success", "Surprise loaded — check your code!", {
+      duration: 6000,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          onUndoPreset?.(prevType, prevForms);
+          setType(prevType);
+          patch(() => prevForms);
+        },
+      },
+    });
   };
 
   const loadIdea = (idea: (typeof IDEAS)[number]) => {
+    const prevType = type;
+    const prevForms = cloneForms(forms);
     setType(idea.type);
     patch((f) => idea.apply(f));
-    toast("success", `${idea.label} loaded into the form`);
+    toast("success", `${idea.label} loaded into the form`, {
+      duration: 6000,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          onUndoPreset?.(prevType, prevForms);
+          setType(prevType);
+          patch(() => prevForms);
+        },
+      },
+    });
   };
 
   return (

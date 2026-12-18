@@ -18,29 +18,67 @@ import { isValidHex } from "../lib/qr";
 /* Toasts                                                              */
 /* ------------------------------------------------------------------ */
 type ToastKind = "success" | "error" | "info";
+interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
+interface ToastOptions {
+  action?: ToastAction;
+  duration?: number;
+}
 interface Toast {
   id: number;
   kind: ToastKind;
   msg: string;
+  action?: ToastAction;
 }
-const ToastCtx = createContext<(kind: ToastKind, msg: string) => void>(() => {});
+type PushToast = (kind: ToastKind, msg: string, options?: ToastOptions) => void;
+const ToastCtx = createContext<PushToast>(() => {});
 export const useToast = () => useContext(ToastCtx);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const idRef = useRef(0);
-  const push = useCallback((kind: ToastKind, msg: string) => {
-    const id = ++idRef.current;
-    setToasts((t) => [...t.slice(-3), { id, kind, msg }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+  const timersRef = useRef<Map<number, number>>(new Map());
+
+  const dismiss = useCallback((id: number) => {
+    const timer = timersRef.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timersRef.current.delete(id);
+    }
+    setToasts((t) => t.filter((x) => x.id !== id));
   }, []);
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((timer) => window.clearTimeout(timer));
+      timers.clear();
+    };
+  }, []);
+
+  const push = useCallback<PushToast>(
+    (kind, msg, options) => {
+      const id = ++idRef.current;
+      const duration = options?.duration ?? (options?.action ? 6000 : 3200);
+      setToasts((t) => [...t.slice(-3), { id, kind, msg, action: options?.action }]);
+      const timer = window.setTimeout(() => {
+        timersRef.current.delete(id);
+        setToasts((t) => t.filter((x) => x.id !== id));
+      }, duration);
+      timersRef.current.set(id, timer);
+    },
+    [],
+  );
+
   return (
     <ToastCtx.Provider value={push}>
       {children}
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed bottom-5 left-1/2 z-[90] flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-2"
+        className="pointer-events-none fixed bottom-5 left-1/2 z-[90] flex w-[min(92vw,440px)] -translate-x-1/2 flex-col items-center gap-2"
       >
         <AnimatePresence>
           {toasts.map((t) => (
@@ -50,12 +88,27 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.96 }}
               transition={{ type: "spring", stiffness: 420, damping: 28 }}
-              className="pointer-events-auto flex items-center gap-2.5 rounded-full border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[12.5px] font-bold text-bg shadow-brutal-accent"
+              className={`pointer-events-auto flex max-w-full items-center gap-2.5 rounded-full border-[1.5px] border-ink bg-ink text-[12.5px] font-bold text-bg shadow-brutal-accent ${
+                t.action ? "py-1.5 pl-4 pr-1.5" : "px-4 py-2.5"
+              }`}
             >
               {t.kind === "success" && <CheckCircle2 size={15} className="shrink-0 text-ok" />}
               {t.kind === "error" && <AlertTriangle size={15} className="shrink-0 text-danger" />}
               {t.kind === "info" && <Info size={15} className="shrink-0 text-accent" />}
-              <span className="truncate">{t.msg}</span>
+              <span className="min-w-0 truncate">{t.msg}</span>
+              {t.action && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const action = t.action;
+                    dismiss(t.id);
+                    action?.onClick();
+                  }}
+                  className="ml-1 shrink-0 cursor-pointer rounded-full bg-accent px-3.5 py-1 font-mono text-[11px] font-extrabold uppercase tracking-[0.08em] text-accent-ink transition-transform hover:scale-[1.03] active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-bg"
+                >
+                  {t.action.label}
+                </button>
+              )}
             </motion.div>
           ))}
         </AnimatePresence>

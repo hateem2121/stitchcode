@@ -610,6 +610,7 @@ function Workbench() {
 
   const [unlockInput, setUnlockInput] = useState("");
   const [passInput, setPassInput] = useState("");
+  const [confirmingRemovePass, setConfirmingRemovePass] = useState(false);
 
   const onSetPassphrase = async () => {
     const pass = passInput.trim();
@@ -630,10 +631,12 @@ function Workbench() {
   const onRemovePassphrase = async () => {
     await removePassphrase();
     setHasPassphrase(false);
+    setConfirmingRemovePass(false);
     toast("info", "Passphrase removed — history is back to device-only obfuscation");
   };
-  
+
   const saveTimer = useRef<number | null>(null);
+  const skipAutosaveSigRef = useRef<string | null>(null);
 
   const payload = useMemo(() => buildPayload(type, forms), [type, forms]);
 
@@ -681,6 +684,12 @@ function Workbench() {
      are created outside it, and persistence happens in the effect below. */
   useEffect(() => {
     if (!payload || !matrix || !historyLoaded) return;
+    const currentSig = historySignature({ payload, style });
+    if (skipAutosaveSigRef.current === currentSig) {
+      skipAutosaveSigRef.current = null;
+      return;
+    }
+    skipAutosaveSigRef.current = null;
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       const item: HistoryItem = {
@@ -726,22 +735,47 @@ function Workbench() {
   }, [history, historyLoaded, toast]);
 
   const restore = (item: HistoryItem) => {
+    const mergedStyle = { ...DEFAULT_STYLE, ...item.style };
+    skipAutosaveSigRef.current = historySignature({ payload: item.payload, style: mergedStyle });
     setType(item.type);
     setForms(item.forms);
     /* merge with defaults so older saved items lacking new fields stay valid */
-    setStyle({ ...DEFAULT_STYLE, ...item.style });
+    setStyle(mergedStyle);
     toast("success", "Build restored from history");
-    document.getElementById("studio")?.scrollIntoView({ behavior: "smooth" });
+    document.getElementById("studio")?.scrollIntoView?.({ behavior: "smooth" });
+  };
+
+  const onUndoPreset = (prevType: QRType, prevForms: FormState) => {
+    const prevPayload = buildPayload(prevType, prevForms);
+    skipAutosaveSigRef.current = historySignature({ payload: prevPayload, style });
   };
 
   const removeItem = (id: string) => {
+    const snapshot = history;
+    const target = snapshot.find((x) => x.id === id);
+    if (!target) return;
     /* pure update — the persistence effect writes it through */
-    setHistory((h) => h.filter((x) => x.id !== id));
+    setHistory(snapshot.filter((x) => x.id !== id));
+    toast("info", "Build removed from history", {
+      duration: 6000,
+      action: {
+        label: "Undo",
+        onClick: () => setHistory(snapshot),
+      },
+    });
   };
 
   const clearAll = () => {
+    if (history.length === 0) return;
+    const snapshot = history;
     setHistory([]);
-    toast("info", "History cleared");
+    toast("info", "History cleared", {
+      duration: 6000,
+      action: {
+        label: "Undo",
+        onClick: () => setHistory(snapshot),
+      },
+    });
   };
 
   const filenameBase = `stitchcode-${type}-${summarize(type, forms).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24) || "code"}`;
@@ -805,7 +839,13 @@ function Workbench() {
 
       <div className="space-y-6">
         <Reveal>
-          <ContentForms type={type} setType={setType} forms={forms} patch={setForms} />
+          <ContentForms
+            type={type}
+            setType={setType}
+            forms={forms}
+            patch={setForms}
+            onUndoPreset={onUndoPreset}
+          />
         </Reveal>
         {/* on desktop the live proof sits side-by-side with the style settings */}
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
@@ -887,39 +927,54 @@ function Workbench() {
               <Trash2 size={12} /> Clear all
             </Pill>
           </div>
-          <div className="flex gap-3 overflow-x-auto pb-2">
+          <div className="flex gap-4 overflow-x-auto pb-2 pt-1.5" aria-label="Recent builds" role="region">
             {history.map((item) => {
+              const summary = summarize(item.type, item.forms);
               return (
-                <div
+                <article
                   key={item.id}
-                  className="group relative w-[124px] shrink-0 overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform hover:-translate-y-1"
+                  className="flex w-[228px] shrink-0 flex-col justify-between overflow-hidden rounded-[14px] border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform hover:-translate-y-1"
                 >
-                  <button
-                    onClick={() => restore(item)}
-                    title="Restore this build"
-                    className="block w-full p-2.5 text-left"
+                  <div
+                    className="flex items-center justify-center border-b-[1.5px] border-line p-4"
                     style={{ background: item.style.bg }}
                   >
-                    <HistoryThumb item={item} />
-                  </button>
-                  <div className="flex items-center justify-between border-t-[1.5px] border-line bg-surface2/70 px-2.5 py-1.5">
-                    <span className="truncate font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-ink-dim">
-                      {item.type} · {timeAgo(item.ts)}
-                    </span>
-                    <button
-                      onClick={() => removeItem(item.id)}
-                      aria-label="Delete from history"
-                      className="text-ink-muted transition-colors hover:text-danger"
-                    >
-                      <Trash2 size={12} />
-                    </button>
+                    <div className="w-28">
+                      <HistoryThumb item={item} />
+                    </div>
                   </div>
-                  <span className="pointer-events-none absolute inset-x-0 bottom-8 flex justify-center opacity-0 transition-opacity group-hover:opacity-100">
-                    <span className="flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 font-mono text-[8.5px] font-bold uppercase text-bg">
-                      <RotateCcw size={9} /> restore
-                    </span>
-                  </span>
-                </div>
+                  <div className="flex flex-col gap-3 bg-surface p-3.5">
+                    <div className="min-w-0">
+                      <div
+                        className="truncate text-[13px] font-bold text-ink"
+                        title={summary}
+                      >
+                        {summary}
+                      </div>
+                      <div className="mt-0.5 truncate font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink-dim">
+                        {item.type} · {timeAgo(item.ts)}
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 border-t border-line-soft pt-2.5">
+                      <button
+                        type="button"
+                        onClick={() => restore(item)}
+                        aria-label={`Restore ${summary}`}
+                        className="inline-flex cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-ink px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-bg transition-transform hover:scale-[1.03] active:scale-95"
+                      >
+                        <RotateCcw size={11} /> Restore
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => removeItem(item.id)}
+                        aria-label={`Delete ${summary} from history`}
+                        className="inline-flex h-8 w-8 min-h-[32px] min-w-[32px] shrink-0 cursor-pointer items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-danger/10 hover:text-danger"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                </article>
               );
             })}
           </div>
@@ -938,7 +993,12 @@ function Workbench() {
 
       {/* history privacy controls — honest about what protection means */}
       {historyLoaded && !vaultLocked && (
-        <details className="mt-4 rounded-[12px] border-[1.5px] border-line bg-surface2/40 px-5 py-3.5">
+        <details
+          className="mt-4 rounded-[12px] border-[1.5px] border-line bg-surface2/40 px-5 py-3.5"
+          onToggle={(e) => {
+            if (!e.currentTarget.open) setConfirmingRemovePass(false);
+          }}
+        >
           <summary className="flex cursor-pointer select-none items-center gap-2 font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
             <Lock size={12} className="shrink-0" />
             {hasPassphrase
@@ -962,13 +1022,37 @@ function Workbench() {
               )}
             </p>
             {hasPassphrase ? (
-              <button
-                type="button"
-                onClick={onRemovePassphrase}
-                className="mt-3 flex h-8 items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface px-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
-              >
-                Remove passphrase
-              </button>
+              confirmingRemovePass ? (
+                <div className="mt-3 flex flex-col gap-3 rounded-[12px] border-[1.5px] border-line bg-surface p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                  <p className="text-[12.5px] font-medium leading-snug text-ink-dim">
+                    Removing your passphrase switches history back to device-only obfuscation.
+                  </p>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={onRemovePassphrase}
+                      className="flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-ink px-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-bg shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
+                    >
+                      Confirm removal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingRemovePass(false)}
+                      className="flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface px-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink transition-transform hover:scale-[1.03] active:scale-95"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmingRemovePass(true)}
+                  className="mt-3 flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface px-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
+                >
+                  Remove passphrase
+                </button>
+              )
             ) : (
               <form
                 className="mt-3 flex flex-wrap items-center gap-2"
