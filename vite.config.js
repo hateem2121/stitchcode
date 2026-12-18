@@ -78,7 +78,6 @@ export default defineConfig({
         advancedChunks: {
           groups: [
             { name: "vendor-react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
-            { name: "vendor-motion", test: /node_modules[\\/](motion|framer-motion)[\\/]/ },
             { name: "vendor-ui", test: /node_modules[\\/](@radix-ui|lucide-react|@dnd-kit)[\\/]/ },
             { name: "vendor-qr", test: /node_modules[\\/](qrcode|dompurify|barcode-detector|zxing-wasm)[\\/]/ },
           ],

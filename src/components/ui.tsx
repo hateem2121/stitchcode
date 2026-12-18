@@ -3,12 +3,10 @@ import {
   useCallback,
   useContext,
   useEffect,
-  useId,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { motion, AnimatePresence } from "motion/react";
 import * as RadixSelect from "@radix-ui/react-select";
 import * as RadixTooltip from "@radix-ui/react-tooltip";
 import { Check, ChevronDown, Info, AlertTriangle, CheckCircle2 } from "lucide-react";
@@ -22,18 +20,41 @@ interface Toast {
   id: number;
   kind: ToastKind;
   msg: string;
+  leaving?: boolean;
 }
+const TOAST_DURATION_MS = 3200;
+const TOAST_EXIT_MS = 200;
 const ToastCtx = createContext<(kind: ToastKind, msg: string) => void>(() => {});
 export const useToast = () => useContext(ToastCtx);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const idRef = useRef(0);
+  const timersRef = useRef<Set<number>>(new Set());
+
+  useEffect(() => {
+    const timers = timersRef.current;
+    return () => {
+      timers.forEach((timerId) => window.clearTimeout(timerId));
+      timers.clear();
+    };
+  }, []);
+
   const push = useCallback((kind: ToastKind, msg: string) => {
     const id = ++idRef.current;
-    setToasts((t) => [...t.slice(-3), { id, kind, msg }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+    setToasts((t) => [...t.slice(-3), { id, kind, msg, leaving: false }]);
+    const leaveTimer = window.setTimeout(() => {
+      timersRef.current.delete(leaveTimer);
+      setToasts((t) => t.map((x) => (x.id === id ? { ...x, leaving: true } : x)));
+      const removeTimer = window.setTimeout(() => {
+        timersRef.current.delete(removeTimer);
+        setToasts((t) => t.filter((x) => x.id !== id));
+      }, TOAST_EXIT_MS);
+      timersRef.current.add(removeTimer);
+    }, TOAST_DURATION_MS);
+    timersRef.current.add(leaveTimer);
   }, []);
+
   return (
     <ToastCtx.Provider value={push}>
       {children}
@@ -42,23 +63,18 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         aria-live="polite"
         className="pointer-events-none fixed bottom-5 left-1/2 z-[90] flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-2"
       >
-        <AnimatePresence>
-          {toasts.map((t) => (
-            <motion.div
-              key={t.id}
-              initial={{ opacity: 0, y: 16, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.96 }}
-              transition={{ type: "spring", stiffness: 420, damping: 28 }}
-              className="pointer-events-auto flex items-center gap-2.5 rounded-full border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[12.5px] font-bold text-bg shadow-brutal-accent"
-            >
-              {t.kind === "success" && <CheckCircle2 size={15} className="shrink-0 text-ok" />}
-              {t.kind === "error" && <AlertTriangle size={15} className="shrink-0 text-danger" />}
-              {t.kind === "info" && <Info size={15} className="shrink-0 text-accent" />}
-              <span className="truncate">{t.msg}</span>
-            </motion.div>
-          ))}
-        </AnimatePresence>
+        {toasts.map((t) => (
+          <div
+            key={t.id}
+            data-state={t.leaving ? "leaving" : "open"}
+            className={`${t.leaving ? "toast-exit" : "toast-enter"} pointer-events-auto flex items-center gap-2.5 rounded-full border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[12.5px] font-bold text-bg shadow-brutal-accent`}
+          >
+            {t.kind === "success" && <CheckCircle2 size={15} className="shrink-0 text-ok" />}
+            {t.kind === "error" && <AlertTriangle size={15} className="shrink-0 text-danger" />}
+            {t.kind === "info" && <Info size={15} className="shrink-0 text-accent" />}
+            <span className="truncate">{t.msg}</span>
+          </div>
+        ))}
       </div>
     </ToastCtx.Provider>
   );
@@ -134,20 +150,17 @@ export function Pill({
     ghost: "bg-surface text-ink shadow-brutal-sm",
   }[variant];
   return (
-    <motion.button
+    <button
       type={type}
       title={title}
       disabled={disabled}
       onClick={onClick}
-      whileHover={disabled ? undefined : { scale: 1.03, y: -1 }}
-      whileTap={disabled ? undefined : { scale: 0.96 }}
-      transition={{ type: "spring", stiffness: 400, damping: 25 }}
-      className={`${base} ${variants} ${
+      className={`pill-btn ${base} ${variants} ${
         disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"
       } ${className}`}
     >
       {children}
-    </motion.button>
+    </button>
   );
 }
 
@@ -294,8 +307,8 @@ export function Seg<T extends string>({
   onChange: (v: T) => void;
   className?: string;
 }) {
-  const gid = useId();
   const btns = useRef<Array<HTMLButtonElement | null>>([]);
+  const activeIdx = options.findIndex((o) => o.value === value);
 
   /* WAI-ARIA radio pattern: roving focus + arrow-key cycling */
   const onKey = (e: React.KeyboardEvent) => {
@@ -316,10 +329,21 @@ export function Seg<T extends string>({
 
   return (
     <div
-      className={`inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1 ${className}`}
+      className={`relative grid w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1 ${className}`}
+      style={{ gridTemplateColumns: `repeat(${options.length}, minmax(0, 1fr))` }}
       role="radiogroup"
       onKeyDown={onKey}
     >
+      {activeIdx >= 0 && options.length > 0 && (
+        <span
+          aria-hidden="true"
+          className="seg-pill pointer-events-none absolute bottom-1 left-1 top-1 rounded-full bg-ink"
+          style={{
+            width: `calc((100% - 0.5rem) / ${options.length})`,
+            transform: `translateX(${activeIdx * 100}%)`,
+          }}
+        />
+      )}
       {options.map((o, i) => {
         const active = o.value === value;
         return (
@@ -334,17 +358,10 @@ export function Seg<T extends string>({
             tabIndex={active ? 0 : -1}
             title={o.title}
             onClick={() => onChange(o.value)}
-            className={`relative flex-1 rounded-full px-2 py-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.05em] transition-colors ${
+            className={`relative rounded-full px-2 py-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.05em] transition-colors ${
               active ? "text-accent-ink" : "text-ink-dim hover:text-ink"
             }`}
           >
-            {active && (
-              <motion.span
-                layoutId={`seg-pill-${gid}`}
-                className="absolute inset-0 rounded-full bg-ink"
-                transition={{ type: "spring", stiffness: 500, damping: 32 }}
-              />
-            )}
             <span className="relative z-10 flex items-center justify-center gap-1">{o.label}</span>
           </button>
         );

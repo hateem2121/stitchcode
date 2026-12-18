@@ -388,6 +388,128 @@ body {
 .stagger.is-in > *:nth-child(7) { animation-delay: 0.52s; }
 .stagger.is-in > *:nth-child(8) { animation-delay: 0.6s; }
 
+/* Interactive spring-like button transitions */
+.btn-spring,
+.btn-spring-spin,
+.pill-btn {
+  transition: transform 0.18s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.15s ease, border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+.btn-spring:hover {
+  transform: scale(1.12);
+}
+.btn-spring:active {
+  transform: scale(0.9);
+}
+.btn-spring-spin:hover {
+  transform: scale(1.12) rotate(12deg);
+}
+.btn-spring-spin:active {
+  transform: scale(0.9) rotate(-12deg);
+}
+.pill-btn:hover:not(:disabled) {
+  transform: translateY(-1px) scale(1.03);
+}
+.pill-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+/* Opener headline underline and xl specimen entrance */
+@keyframes opener-underline {
+  from {
+    transform: skewX(-8deg) scaleX(0);
+  }
+  to {
+    transform: skewX(-8deg) scaleX(1);
+  }
+}
+.opener-underline {
+  animation: opener-underline 0.55s cubic-bezier(0.22, 1, 0.36, 1) 0.45s both;
+}
+
+@keyframes specimen-enter {
+  from {
+    opacity: 0;
+    transform: translateY(30px) rotate(-4deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) rotate(0deg);
+  }
+}
+.specimen-enter {
+  animation: specimen-enter 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Toast enter/exit transitions */
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.95);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+@keyframes toast-out {
+  from {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(8px) scale(0.96);
+  }
+}
+.toast-enter {
+  animation: toast-in 0.24s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.toast-exit {
+  animation: toast-out 0.18s ease-in forwards;
+}
+
+/* Segmented control sliding pill */
+.seg-pill {
+  transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* FAQ icon rotation and grid-row collapse panels (FAQ + Anatomy) */
+.faq-icon {
+  transition: transform 0.24s cubic-bezier(0.34, 1.56, 0.64, 1), background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
+}
+.collapse-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+}
+.collapse-grid.is-open {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+/* Anatomy highlight overlays */
+@keyframes anatomy-ring-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.anatomy-ring-in {
+  animation: anatomy-ring-in 0.22s ease-out both;
+}
+@keyframes anatomy-region-in {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+.anatomy-region-in {
+  animation: anatomy-region-in 0.28s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
 /* Respect OS motion preferences */
 @media (prefers-reduced-motion: reduce) {
   html {
@@ -402,8 +524,36 @@ body {
   .reveal,
   .reveal.is-in,
   .stagger > *,
-  .stagger.is-in > * {
+  .stagger.is-in > *,
+  .specimen-enter,
+  .toast-enter,
+  .toast-exit,
+  .anatomy-ring-in,
+  .anatomy-region-in {
     animation: none;
     opacity: 1;
+  }
+  .opener-underline {
+    animation: none;
+    transform: skewX(-8deg) scaleX(1);
+  }
+  .toast-exit {
+    opacity: 0;
+  }
+  .btn-spring,
+  .btn-spring-spin,
+  .pill-btn,
+  .seg-pill,
+  .faq-icon,
+  .collapse-grid {
+    transition: none;
+  }
+  .btn-spring:hover,
+  .btn-spring:active,
+  .btn-spring-spin:hover,
+  .btn-spring-spin:active,
+  .pill-btn:hover:not(:disabled),
+  .pill-btn:active:not(:disabled) {
+    transform: none;
   }
 }

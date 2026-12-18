@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { motion, AnimatePresence } from "motion/react";
 import { Plus, ShieldCheck, Ruler, Contrast, Aperture, Printer, BookOpen, Microscope } from "lucide-react";
 import { Reveal, Tele, Decode } from "./ui";
 import DOMPurify from "dompurify";
@@ -152,32 +151,27 @@ export function FAQ() {
                   className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
                 >
                   <span className="text-[14px] font-black tracking-tight text-ink">{f.q}</span>
-                <motion.span
-                  animate={{ rotate: isOpen ? 45 : 0 }}
-                  transition={{ type: "spring", stiffness: 400, damping: 25 }}
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-[1.5px] ${
-                    isOpen ? "border-ink bg-accent text-accent-ink" : "border-line text-ink-dim"
-                  }`}
-                >
-                  <Plus size={14} />
-                </motion.span>
+                  <span
+                    className={`faq-icon flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-[1.5px] ${
+                      isOpen
+                        ? "rotate-45 border-ink bg-accent text-accent-ink"
+                        : "rotate-0 border-line text-ink-dim"
+                    }`}
+                  >
+                    <Plus size={14} />
+                  </span>
                 </button>
               </h3>
-              <AnimatePresence initial={false}>
-                {isOpen && (
-                  <motion.div
-                    id={`faq-panel-${i}`}
-                    role="region"
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                    className="overflow-hidden"
-                  >
-                    <p className="px-5 pb-5 text-[13px] font-medium leading-relaxed text-ink-dim">{f.a}</p>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              <div
+                id={`faq-panel-${i}`}
+                role="region"
+                aria-hidden={!isOpen}
+                className={`collapse-grid ${isOpen ? "is-open" : ""}`}
+              >
+                <div className="overflow-hidden">
+                  <p className="px-5 pb-5 text-[13px] font-medium leading-relaxed text-ink-dim">{f.a}</p>
+                </div>
+              </div>
             </div>
           );
         })}
@@ -311,34 +305,25 @@ export function Anatomy() {
               <div className="qr-live" dangerouslySetInnerHTML={{ __html: svg }} />
 
               {/* highlight region for the active part */}
-              <AnimatePresence mode="wait">
-                {part.ring ? (
-                  <motion.span
-                    key="ring"
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="pointer-events-none absolute inset-0 rounded-[8px] border-[3px] border-dashed border-accent2"
+              {part.ring ? (
+                <span
+                  key="ring"
+                  className="anatomy-ring-in pointer-events-none absolute inset-0 rounded-[8px] border-[3px] border-dashed border-accent2"
+                />
+              ) : (
+                part.region && (
+                  <span
+                    key={part.id}
+                    className="anatomy-region-in pointer-events-none absolute rounded-[4px] border-[2.5px] border-accent2 bg-accent2/25"
+                    style={{
+                      left: `${part.region.left * 100}%`,
+                      top: `${part.region.top * 100}%`,
+                      width: `${part.region.w * 100}%`,
+                      height: `${part.region.h * 100}%`,
+                    }}
                   />
-                ) : (
-                  part.region && (
-                    <motion.span
-                      key={part.id}
-                      initial={{ opacity: 0, scale: 0.6 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      exit={{ opacity: 0, scale: 0.6 }}
-                      transition={{ type: "spring", stiffness: 400, damping: 25 }}
-                      className="pointer-events-none absolute rounded-[4px] border-[2.5px] border-accent2 bg-accent2/25"
-                      style={{
-                        left: `${part.region.left * 100}%`,
-                        top: `${part.region.top * 100}%`,
-                        width: `${part.region.w * 100}%`,
-                        height: `${part.region.h * 100}%`,
-                      }}
-                    />
-                  )
-                )}
-              </AnimatePresence>
+                )
+              )}
 
               {/* hotspot dots */}
               {parts.map((pt) => {
@@ -383,6 +368,7 @@ export function Anatomy() {
               >
                 <button
                   type="button"
+                  aria-expanded={on}
                   onClick={() => setActive(pt.id)}
                   className="flex w-full items-center gap-3.5 px-4 py-3 text-left"
                 >
@@ -397,21 +383,16 @@ export function Anatomy() {
                     {pt.name}
                   </span>
                 </button>
-                <AnimatePresence initial={false}>
-                  {on && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: "auto", opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                      className="overflow-hidden"
-                    >
-                      <p className="px-4 pb-4 pl-[58px] text-[13px] font-medium leading-relaxed text-ink-dim">
-                        {pt.body}
-                      </p>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                <div
+                  aria-hidden={!on}
+                  className={`collapse-grid ${on ? "is-open" : ""}`}
+                >
+                  <div className="overflow-hidden">
+                    <p className="px-4 pb-4 pl-[58px] text-[13px] font-medium leading-relaxed text-ink-dim">
+                      {pt.body}
+                    </p>
+                  </div>
+                </div>
               </div>
             );
           })}

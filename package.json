@@ -47,7 +47,6 @@
     "date-fns": "^4.1.0",
     "dompurify": "^3.4.13",
     "lucide-react": "^0.511.0",
-    "motion": "^12.18.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
