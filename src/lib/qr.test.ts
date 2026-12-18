@@ -8,6 +8,7 @@ import {
   renderSVG,
   type QRRenderOptions,
 } from "./qr";
+import { svgToImageData } from "../test/raster";
 
 describe("qr.ts", () => {
   describe("createMatrix", () => {
@@ -106,7 +107,42 @@ describe("qr.ts", () => {
         512,
       );
       expect(svg).toContain("<svg");
-      expect(svg).toContain("<circle");
+      expect(svg).toContain("<path");
+      expect(svg).toContain("a.44 .44");
+    });
+
+    it("emits fewer than 20 child elements and no transparent subpixels for V10 full-bleed stitched SVG", () => {
+      // Payload sized to produce a Version 10 QR code at EC level Q
+      const payload = "a".repeat(145);
+      const m = createMatrix(payload, "Q");
+      expect(m.version).toBe(10);
+
+      const logoN = logoRegionModules(m.size, 1.0);
+      const logoRes = 3;
+      const N = logoN * logoRes;
+      const logoGrid = new Uint8Array(N * N);
+      for (let i = 0; i < logoGrid.length; i++) logoGrid[i] = i % 2;
+
+      const stitchedOpts: QRRenderOptions = {
+        ...renderOpts,
+        ec: "Q",
+        logoGrid,
+        logoN,
+        logoRes,
+        logoMode: "stitch",
+        logoScale: 1.0,
+      };
+
+      const opaqueSvg = renderSVG(m, stitchedOpts, 560);
+      const opaqueChildren = opaqueSvg.match(/<(?!\/|svg\b)[a-zA-Z]+/g) ?? [];
+      expect(opaqueChildren.length).toBeLessThan(20);
+      expect(opaqueSvg).not.toContain('fill="transparent"');
+
+      const transparentSvg = renderSVG(m, { ...stitchedOpts, bg: "transparent" }, 560);
+      const transparentChildren = transparentSvg.match(/<(?!\/|svg\b)[a-zA-Z]+/g) ?? [];
+      expect(transparentChildren.length).toBeLessThan(20);
+      // No <path> element should ever be emitted with fill="transparent"
+      expect(transparentSvg).not.toMatch(/<path\b[^>]*fill="transparent"/);
     });
 
     it("omits background rect and uses evenodd finder cutouts when bg is transparent", () => {
@@ -154,13 +190,18 @@ describe("qr.ts", () => {
       // verify no dark base rect was emitted for a dark module inside the inlay region
       // except for functional patterns (like timing row/col 6).
       const mg = renderOpts.margin;
+      const pxPerModule = 4;
+      const img = svgToImageData(svg, pxPerModule);
       let checkedDataModule = false;
       for (let y = ox; y < ox + logoN; y++) {
         for (let x = ox; x < ox + logoN; x++) {
           if (x === 6 || y === 6 || !m.get(x, y)) continue;
           // Skip alignment pattern region around (m.size - 7, m.size - 7)
           if (Math.abs(x - (m.size - 7)) <= 2 && Math.abs(y - (m.size - 7)) <= 2) continue;
-          expect(svg).not.toContain(`<rect x="${mg + x}" y="${mg + y}" width="1" height="1"`);
+          const px = (mg + x) * pxPerModule + 1;
+          const py = (mg + y) * pxPerModule + 1;
+          const alpha = img.data[(py * img.width + px) * 4 + 3];
+          expect(alpha).toBe(0);
           checkedDataModule = true;
         }
       }
