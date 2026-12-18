@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   openVault,
   vaultGet,
@@ -10,6 +10,68 @@ import {
   PASSPHRASE_MIN,
   __resetVaultForTests,
 } from "./crypto";
+
+function b64ToBytes(b64: string): Uint8Array {
+  const binary = atob(b64);
+  const out = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
+  return out;
+}
+
+async function unsealRaw(rawKey: Uint8Array, packed: string): Promise<Uint8Array> {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    rawKey as unknown as ArrayBuffer,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["decrypt"],
+  );
+  const raw = b64ToBytes(packed);
+  const iv = raw.slice(0, 12);
+  const ct = raw.slice(12);
+  const plain = await crypto.subtle.decrypt(
+    { name: "AES-GCM", iv: iv as unknown as ArrayBuffer },
+    key,
+    ct as unknown as ArrayBuffer,
+  );
+  return new Uint8Array(plain);
+}
+
+async function readIdbKey<T = unknown>(key: string): Promise<T | undefined> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open("stitchcode-vault", 1);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  try {
+    return await new Promise<T | undefined>((resolve, reject) => {
+      const tx = db.transaction("kv", "readonly");
+      const req = tx.objectStore("kv").get(key);
+      req.onsuccess = () => resolve(req.result as T | undefined);
+      req.onerror = () => reject(req.error);
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function writeIdbKey(key: string, value: unknown): Promise<void> {
+  const db = await new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open("stitchcode-vault", 1);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction("kv", "readwrite");
+      tx.objectStore("kv").put(value, key);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } finally {
+    db.close();
+  }
+}
 
 /** Fresh vault (and fresh session) for every test. */
 async function resetVault(): Promise<void> {
@@ -206,5 +268,113 @@ describe("crypto vault v2", () => {
     await openVault();
     expect(await vaultGet("history")).toBeNull();
     expect(localStorage.getItem("__enc:stitchcode:history")).toBeNull();
+  });
+
+  it("rotates the DEK and re-encrypts records on passphrase upgrade", async () => {
+    await openVault();
+    const preHistory = [{ id: "pre-1", ts: 1699999999, payload: "pre-passphrase-secret" }];
+    const preOther = { theme: "dark" };
+    await vaultSet("history", preHistory);
+    await vaultSet("other", preOther);
+
+    const preWrapKey = localStorage.getItem("stitchcode:device-wrap-key");
+    expect(preWrapKey).toBeTruthy();
+    const preMeta = await readIdbKey<{ v: 2; wrap: { wrappedDek: string } }>("meta");
+    expect(preMeta?.wrap.wrappedDek).toBeTruthy();
+
+    const oldDekRaw = await unsealRaw(b64ToBytes(preWrapKey!), preMeta!.wrap.wrappedDek);
+
+    await expect(setPassphrase("test-passphrase-1234")).resolves.toBe(true);
+    expect(localStorage.getItem("stitchcode:device-wrap-key")).toBeNull();
+    expect(isPassphraseProtected()).toBe(true);
+
+    /* pre-existing records must already be re-encrypted under the new DEK */
+    const reencryptedOther = await readIdbKey<{ v: 2; ct: string }>("other");
+    expect(reencryptedOther?.ct).toBeTruthy();
+    await expect(unsealRaw(oldDekRaw, reencryptedOther!.ct)).rejects.toMatchObject({
+      name: "OperationError",
+    });
+
+    /* post-passphrase records must also fail decryption under the old DEK */
+    const postHistory = [
+      ...preHistory,
+      { id: "post-1", ts: 1700000000, payload: "INERT_PASSPHRASE_MARKER" },
+    ];
+    await vaultSet("history", postHistory);
+    const postHistoryRecord = await readIdbKey<{ v: 2; ct: string }>("history");
+    expect(postHistoryRecord?.ct).toBeTruthy();
+    await expect(unsealRaw(oldDekRaw, postHistoryRecord!.ct)).rejects.toMatchObject({
+      name: "OperationError",
+    });
+
+    /* reloading and unlocking with the passphrase reads both pre-existing and newly saved entries */
+    await reopenVault();
+    expect(isPassphraseProtected()).toBe(true);
+    await expect(unlockVault("test-passphrase-1234")).resolves.toBe(true);
+    expect(await vaultGet("history")).toEqual(postHistory);
+    expect(await vaultGet("other")).toEqual(preOther);
+  });
+
+  it("preserves unexpected non-v2 entries in IndexedDB during passphrase upgrade", async () => {
+    await openVault();
+    await vaultSet("history", [{ id: "a", ts: 1, payload: "keep-me" }]);
+    await writeIdbKey("unexpected-legacy", { v: 1, raw: "untouched" });
+
+    await expect(setPassphrase("test-passphrase-1234")).resolves.toBe(true);
+    expect(await readIdbKey("unexpected-legacy")).toEqual({ v: 1, raw: "untouched" });
+
+    await reopenVault();
+    await expect(unlockVault("test-passphrase-1234")).resolves.toBe(true);
+    expect(await vaultGet("history")).toEqual([{ id: "a", ts: 1, payload: "keep-me" }]);
+  });
+
+  it("keeps the vault consistent on the old device key if the write transaction fails", async () => {
+    await openVault();
+    const initialHistory = [{ id: "a", ts: 1, payload: "before-abort" }];
+    await vaultSet("history", initialHistory);
+    const preWrapKey = localStorage.getItem("stitchcode:device-wrap-key");
+    expect(preWrapKey).toBeTruthy();
+
+    /* Grab the fake-indexeddb store prototype since jsdom doesn't expose global IDBObjectStore */
+    const storeProto = await new Promise<IDBObjectStore>((resolve, reject) => {
+      const req = indexedDB.open("stitchcode-vault", 1);
+      req.onsuccess = () => {
+        const db = req.result;
+        const tx = db.transaction("kv", "readonly");
+        const proto = Object.getPrototypeOf(tx.objectStore("kv")) as IDBObjectStore;
+        tx.oncomplete = () => {
+          db.close();
+          resolve(proto);
+        };
+      };
+      req.onerror = () => reject(req.error);
+    });
+
+    const origPut = storeProto.put;
+    const putSpy = vi
+      .spyOn(storeProto, "put")
+      .mockImplementation(function (this: IDBObjectStore, value: unknown, key?: IDBValidKey) {
+        if (key === "meta") {
+          throw new DOMException("Quota exceeded", "QuotaExceededError");
+        }
+        return origPut.call(this, value, key);
+      });
+
+    try {
+      await expect(setPassphrase("test-passphrase-1234")).rejects.toMatchObject({
+        name: "QuotaExceededError",
+      });
+    } finally {
+      putSpy.mockRestore();
+    }
+
+    expect(isPassphraseProtected()).toBe(false);
+    expect(localStorage.getItem("stitchcode:device-wrap-key")).toBe(preWrapKey);
+    expect(await vaultGet("history")).toEqual(initialHistory);
+
+    /* verify IndexedDB transaction was rolled back and device vault still opens after reload */
+    await reopenVault();
+    expect(isPassphraseProtected()).toBe(false);
+    expect(await vaultGet("history")).toEqual(initialHistory);
   });
 });
