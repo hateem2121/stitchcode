@@ -67,7 +67,6 @@ describe("qr.ts", () => {
 
   describe("renderSVG", () => {
     const renderOpts: QRRenderOptions = {
-      ec: "M",
       margin: 4,
       fg: "#1c1c1a",
       bg: "#ffffff",
@@ -77,7 +76,6 @@ describe("qr.ts", () => {
       logoN: 0,
       logoRes: 1,
       logoMode: "inlay",
-      logoScale: 0.3,
     };
 
     it("should render clean valid SVG without errors", () => {
@@ -126,12 +124,10 @@ describe("qr.ts", () => {
 
       const stitchedOpts: QRRenderOptions = {
         ...renderOpts,
-        ec: "Q",
         logoGrid,
         logoN,
         logoRes,
         logoMode: "stitch",
-        logoScale: 1.0,
       };
 
       const opaqueSvg = renderSVG(m, stitchedOpts, 560);
