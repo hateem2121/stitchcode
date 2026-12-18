@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, MotionConfig, animate } from "motion/react";
 import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
-import DOMPurify from "dompurify";
-DOMPurify.sanitize(""); // Initialize DOMPurify with window context
+import { sanitizeSvg } from "./lib/sanitizeSvg";
 import {
   THEMES,
   applyTheme,
@@ -14,12 +13,15 @@ import type { QRType, FormState } from "./lib/payloads";
 import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
 import { createMatrix, type QRMatrix, luminance } from "./lib/qr";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
+import { SITE_URL, siteUrl } from "./lib/site";
 import { ToastProvider, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, renderStyledSVG, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
+import { usePrefersReducedMotion } from "./lib/usePrefersReducedMotion";
 import { Anatomy, Checklist, FAQ } from "./components/Sections";
 import {
   openVault,
@@ -27,26 +29,18 @@ import {
   setPassphrase,
   removePassphrase,
   isPassphraseProtected,
-  vaultGet,
-  vaultSet,
   PASSPHRASE_MIN,
 } from "./lib/crypto";
+import {
+  type HistoryItem,
+  HISTORY_MAX,
+  loadHistory,
+  saveHistory,
+} from "./lib/history";
 
 /* ------------------------------------------------------------------ */
-/* History persistence                                                 */
+/* History helpers                                                     */
 /* ------------------------------------------------------------------ */
-interface HistoryItem {
-  id: string;
-  ts: number;
-  type: QRType;
-  forms: FormState;
-  style: StyleState;
-  payload: string;
-}
-const HISTORY_VAULT_KEY = "history";
-/** Kept small on purpose: history stores full style (including the logo data
- *  URL) and encrypted blobs must fit the localStorage quota. */
-const HISTORY_MAX = 8;
 
 /** Identity of a build for autosave dedupe — includes a logo fingerprint
  *  (length + head/tail) so swapping the picture with identical settings still
@@ -93,35 +87,9 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
       live = false;
     };
   }, [item]);
-  // Sanitize SVG output with DOMPurify for defense-in-depth
-  const sanitizedThumb = DOMPurify.sanitize(thumb, { USE_PROFILES: { svg: true, svgFilters: true } });
+  // Sanitize SVG output for defense-in-depth
+  const sanitizedThumb = sanitizeSvg(thumb);
   return <div className="qr-live" dangerouslySetInnerHTML={{ __html: sanitizedThumb }} />;
-}
-
-/**
- * Loads history from the encrypted vault (IndexedDB). Legacy localStorage
- * formats are adopted by openVault()'s migration pass before this runs.
- */
-async function loadHistory(): Promise<HistoryItem[]> {
-  try {
-    const stored = await vaultGet<HistoryItem[]>(HISTORY_VAULT_KEY);
-    if (!Array.isArray(stored)) return [];
-    return stored.filter(
-      (x): x is HistoryItem =>
-        !!x &&
-        typeof x === "object" &&
-        typeof x.id === "string" &&
-        typeof x.ts === "number" &&
-        typeof x.type === "string" &&
-        typeof x.payload === "string" &&
-        !!x.style &&
-        typeof x.style === "object" &&
-        !!x.forms &&
-        typeof x.forms === "object",
-    );
-  } catch {
-    return [];
-  }
 }
 
 export default function App() {
@@ -156,7 +124,9 @@ export default function App() {
           <Header theme={theme} onTheme={switchTheme} />
           <main id="main-content" tabIndex={-1} className="focus:outline-none">
             <Opener />
-            <Workbench />
+            <ErrorBoundary>
+              <Workbench />
+            </ErrorBoundary>
             <Checklist />
             <Anatomy />
             <FAQ />
@@ -234,8 +204,8 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
               <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
                 <motion.button
                   type="button"
-                  aria-pressed={theme === t.id}
                   aria-label={`Switch to ${t.name} theme`}
+                  aria-pressed={theme === t.id}
                   onClick={() => onTheme(t.id)}
                   whileHover={{ scale: 1.12 }}
                   whileTap={{ scale: 0.9 }}
@@ -268,7 +238,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                 transition={{ type: "spring", stiffness: 500, damping: 24 }}
                 className="ml-0.5 flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink"
               >
-                <Shuffle size={11} />
+                <Shuffle size={11} aria-hidden="true" />
               </motion.button>
             </Tip>
           </div>
@@ -287,9 +257,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
 /* Opener — characteristic of the subject                              */
 /* ------------------------------------------------------------------ */
 function Stat({ n, label, delay }: { n: number; label: string; delay: number }) {
-  const [reduced] = useState(
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
+  const reduced = usePrefersReducedMotion();
   const [v, setV] = useState(0);
   useEffect(() => {
     if (reduced) return;
@@ -318,9 +286,9 @@ function Stat({ n, label, delay }: { n: number; label: string; delay: number }) 
  * hero shows the actual signature effect: a stitched two-colour weave.
  */
 const SPECIMEN_PRESETS = [
-  { id: "plain", label: "Plain", payload: "https://stitchcode.run", scale: 0, on: false },
-  { id: "woven", label: "Woven", payload: "https://stitchcode.run", scale: 0.5, on: true },
-  { id: "full", label: "Full", payload: "https://stitchcode.run", scale: 1, on: true },
+  { id: "plain", label: "Plain", payload: SITE_URL, scale: 0, on: false },
+  { id: "woven", label: "Woven", payload: SITE_URL, scale: 0.5, on: true },
+  { id: "full", label: "Full", payload: SITE_URL, scale: 1, on: true },
 ];
 
 /**
@@ -365,19 +333,20 @@ function useStitchedSVG(payload: string, scale: number, stitched: boolean, px = 
 function Opener() {
   const [spec, setSpec] = useState<string>("woven");
   const cardRef = useRef<HTMLDivElement>(null);
+  const reduced = usePrefersReducedMotion();
   const preset = SPECIMEN_PRESETS.find((p) => p.id === spec) ?? SPECIMEN_PRESETS[1];
 
   const sampleSVG = useStitchedSVG(preset.payload, preset.scale, preset.on);
   const watermarkSVG = useStitchedSVG(
-    "https://stitchcode.run/field-manual?batch=2026&press=offset&substrate=kraft",
+    siteUrl("field-manual?batch=2026&press=offset&substrate=kraft"),
     0.8,
     true,
     560,
   );
 
-  // Sanitize SVG outputs with DOMPurify for defense-in-depth
-  const sample = DOMPurify.sanitize(sampleSVG, { USE_PROFILES: { svg: true, svgFilters: true } });
-  const watermark = DOMPurify.sanitize(watermarkSVG, { USE_PROFILES: { svg: true, svgFilters: true } });
+  // Sanitize SVG outputs for defense-in-depth
+  const sample = sanitizeSvg(sampleSVG);
+  const watermark = sanitizeSvg(watermarkSVG);
 
   /* tactile pointer-tilt on the specimen card — listener scoped to the card
      itself (a window-wide handler forced layout work on every mouse move,
@@ -385,7 +354,11 @@ function Opener() {
      pointerenter instead of re-measured per event */
   useEffect(() => {
     const card = cardRef.current;
-    if (!card || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!card) return;
+    if (reduced) {
+      card.style.transform = "";
+      return;
+    }
     let raf = 0;
     let r: DOMRect | null = null;
     const onEnter = () => {
@@ -414,8 +387,9 @@ function Opener() {
       card.removeEventListener("pointermove", onMove);
       card.removeEventListener("pointerleave", onLeave);
       cancelAnimationFrame(raf);
+      card.style.transform = "";
     };
-  }, []);
+  }, [reduced]);
 
   return (
     <section id="top" className="relative overflow-hidden">
@@ -689,11 +663,11 @@ function Workbench() {
     if (persistTimer.current) window.clearTimeout(persistTimer.current);
     persistTimer.current = window.setTimeout(async () => {
       try {
-        await vaultSet(HISTORY_VAULT_KEY, history);
+        await saveHistory(history);
       } catch {
         /* quota exceeded — keep the newest half and retry once */
         try {
-          await vaultSet("history", history.slice(0, Math.ceil(HISTORY_MAX / 2)));
+          await saveHistory(history.slice(0, Math.ceil(HISTORY_MAX / 2)));
         } catch {
           toast("error", "Couldn't save history — browser storage is full");
         }
@@ -839,7 +813,7 @@ function Workbench() {
                 placeholder="Your passphrase"
                 aria-label="History passphrase"
                 autoComplete="current-password"
-                className="h-9 min-w-[220px] flex-1 rounded-full border-[1.5px] border-ink bg-surface2 px-4 text-[13px] font-medium text-ink outline-none focus:shadow-brutal-sm"
+                className="h-9 min-w-[220px] flex-1 rounded-full border-[1.5px] border-ink bg-surface2 px-4 text-[13px] font-medium text-ink focus:shadow-brutal-sm"
               />
               <button
                 type="submit"
@@ -874,8 +848,10 @@ function Workbench() {
                   className="group relative w-[124px] shrink-0 overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform hover:-translate-y-1"
                 >
                   <button
+                    type="button"
                     onClick={() => restore(item)}
                     title="Restore this build"
+                    aria-label="Restore this build"
                     className="block w-full p-2.5 text-left"
                     style={{ background: item.style.bg }}
                   >
@@ -965,7 +941,7 @@ function Workbench() {
                   aria-label="New history passphrase"
                   autoComplete="new-password"
                   minLength={PASSPHRASE_MIN}
-                  className="h-9 min-w-[240px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink outline-none focus:shadow-brutal-sm"
+                  className="h-9 min-w-[240px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink focus:shadow-brutal-sm"
                 />
                 <button
                   type="submit"

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as RadixDialog from "@radix-ui/react-dialog";
-import DOMPurify from "dompurify";
+import { sanitizeSvg } from "../lib/sanitizeSvg";
 import { decodeQR } from "../lib/decode";
 import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2, Search } from "lucide-react";
 import type { QRMatrix } from "../lib/qr";
@@ -190,11 +190,8 @@ export function PreviewPanel({
     [matrix, style, logoGrid, logoN],
   );
   
-  // Sanitize SVG with DOMPurify for defense-in-depth
-  const printed = useMemo(() => 
-    printedSVG ? DOMPurify.sanitize(printedSVG, { USE_PROFILES: { svg: true, svgFilters: true } }) : "",
-    [printedSVG]
-  );
+  // Sanitize SVG for defense-in-depth
+  const printed = useMemo(() => sanitizeSvg(printedSVG), [printedSVG]);
 
   const subContrast = useMemo(
     () => (matrix ? contrastRatio(style.fg, sub.color) : 0),
@@ -427,7 +424,6 @@ export function PreviewPanel({
             <div className="relative w-full max-w-[300px]">
               <div
                 ref={scopeRef}
-                key={`${payload}:${style.fg}:${style.bg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
                 role="img"
                 aria-label={`Live QR code preview on ${sub.label.toLowerCase()} ${sub.finish} for ${payload.length > 80 ? `${payload.slice(0, 77)}…` : payload}`}
                 className={`qr-pop qr-live ${loupeOn ? "touch-none cursor-crosshair" : ""}`}
@@ -586,10 +582,10 @@ export function PreviewPanel({
         <div className="p-5">
           <div className="flex flex-col gap-2.5 sm:flex-row">
             <Pill onClick={onDownloadPng} disabled={!matrix} className="flex-1">
-              <Download size={15} /> Save image
+              <Download size={15} aria-hidden="true" /> Save image
             </Pill>
             <Pill variant="dark" onClick={onDownloadSvg} disabled={!matrix} className="flex-1">
-              <ImageIcon size={15} /> Save SVG
+              <ImageIcon size={15} aria-hidden="true" /> Save SVG
             </Pill>
             <Pill
               variant="ghost"
@@ -681,13 +677,12 @@ function PrintSheet({
   const cm = ((style.exportPx / 300) * 2.54).toFixed(1);
   /* print exports always carry the 4-module quiet zone; sanitized like
      every other innerHTML sink (the esc() pass in the renderer is layer 1) */
-  const svg = DOMPurify.sanitize(
+  const svg = sanitizeSvg(
     renderSVG(
       matrix,
       { ...toRenderOptions(style, logoGrid, logoN), margin: Math.max(4, style.margin) },
       640,
     ),
-    { USE_PROFILES: { svg: true, svgFilters: true } },
   );
   const date = new Date().toLocaleDateString(undefined, {
     day: "2-digit",
@@ -705,11 +700,11 @@ function PrintSheet({
   }, [onOpenChange]);
 
   const framed = (width: string, key: string) => (
-    <div className="relative" key={key}>
+    <div className="print-qr-frame relative min-w-0 max-w-full" key={key}>
       {TICKS.map((t) => (
         <span key={t} className={`pointer-events-none absolute h-3.5 w-3.5 border-neutral-400 ${t}`} />
       ))}
-      <div className="qr-live" style={{ width }} dangerouslySetInnerHTML={{ __html: svg }} />
+      <div className="print-qr qr-live max-w-full" style={{ width }} dangerouslySetInnerHTML={{ __html: svg }} />
     </div>
   );
 
@@ -717,8 +712,13 @@ function PrintSheet({
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="print-overlay fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]" />
-        <RadixDialog.Content className="fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-none">
+        <RadixDialog.Overlay className="print-backdrop fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]" />
+        <RadixDialog.Content
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onOpenChange(false);
+          }}
+          className="print-overlay fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-none"
+        >
           <RadixDialog.Title className="sr-only">Print proof sheet</RadixDialog.Title>
           <RadixDialog.Description className="sr-only">
             Paper-size proof of your QR code with a minimum-size scan check.
