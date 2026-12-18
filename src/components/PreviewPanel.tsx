@@ -8,6 +8,7 @@ import {
   canvasToBlob,
   contrastRatio,
   downloadBlob,
+  getExportDimensions,
   luminance,
   renderCanvas,
   renderSVG,
@@ -246,6 +247,17 @@ export function PreviewPanel({
         });
       }
     }
+    if (style.frameStyle !== "none") {
+      const captionRatio = contrastRatio(style.frameTextColor, style.frameColor);
+      list.push({
+        label: "Frame label contrast",
+        detail:
+          captionRatio >= 4.5
+            ? `Label text stands out clearly on the frame (${captionRatio.toFixed(1)}:1)`
+            : `Too faint (${captionRatio.toFixed(1)}:1) — needs at least 4.5:1 between label and frame`,
+        pass: captionRatio >= 4.5,
+      });
+    }
     if (payload.startsWith("http://")) {
       list.push({ label: "Link safety", detail: "Uses http, not https — phones will show a warning", pass: false });
     }
@@ -269,8 +281,25 @@ export function PreviewPanel({
   const verified =
     matrix !== null && totalChecks > 0 && totalPassed === totalChecks;
 
-  const modulePx = matrix ? style.exportPx / (matrix.size + style.margin * 2) : 0;
-  const printCm = ((style.exportPx / 300) * 2.54).toFixed(1);
+  const exportDims = useMemo(
+    () =>
+      matrix
+        ? getExportDimensions(
+            matrix.size,
+            Math.max(4, style.margin),
+            style.frameStyle,
+            style.frameText,
+            style.exportPx,
+          )
+        : null,
+    [matrix, style.margin, style.frameStyle, style.frameText, style.exportPx],
+  );
+  const exportW = exportDims?.width ?? style.exportPx;
+  const exportH = exportDims?.height ?? style.exportPx;
+  const isSquareExport = exportW === exportH;
+  const modulePx = exportDims ? exportW / exportDims.layout.outerWidth : 0;
+  const printCmW = ((exportW / 300) * 2.54).toFixed(1);
+  const printCmH = ((exportH / 300) * 2.54).toFixed(1);
 
   const doPng = async (): Promise<Blob | null> => {
     if (!matrix) return null;
@@ -283,7 +312,7 @@ export function PreviewPanel({
       const blob = await doPng();
       if (!blob) return;
       downloadBlob(blob, `${filenameBase}.png`);
-      toast("success", `PNG saved at ${style.exportPx} × ${style.exportPx}px`);
+      toast("success", `PNG saved at ${exportW} × ${exportH}px`);
     } catch {
       toast("error", "PNG export failed — try again");
     }
@@ -379,7 +408,7 @@ export function PreviewPanel({
           {matrix ? (
             <div className="relative w-full max-w-[300px]">
               <div
-                key={`${payload}:${style.fg}:${style.bg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
+                key={`${payload}:${style.fg}:${style.bg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${style.frameStyle}:${logoN}`}
                 className="qr-pop qr-live"
                 dangerouslySetInnerHTML={{ __html: printed }}
                 onPointerMove={onScopeMove}
@@ -401,7 +430,7 @@ export function PreviewPanel({
                 </div>
               )}
               {finePointer && !lens && (
-                <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+                <span className="pointer-events-none absolute -bottom-5 right-0 z-[2] font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
                   hover to magnify
                 </span>
               )}
@@ -433,8 +462,12 @@ export function PreviewPanel({
           <div className="grid grid-cols-2 gap-2 px-5 pt-4">
             <SpecCell
               label="Size when saved"
-              value={`${style.exportPx} px`}
-              hint={`prints about ${printCm} cm wide`}
+              value={isSquareExport ? `${exportW} px` : `${exportW} × ${exportH} px`}
+              hint={
+                isSquareExport
+                  ? `prints about ${printCmW} cm wide`
+                  : `prints ${printCmW} × ${printCmH} cm`
+              }
             />
             <SpecCell label="Each tiny square" value={`${modulePx.toFixed(1)} px`} hint="this small on a screen" />
             <SpecCell
@@ -561,10 +594,14 @@ export function PreviewPanel({
           {matrix && (
             <p className="mt-2.5 flex items-center justify-between text-[10.5px] font-semibold text-ink-muted">
               <span>
-                Prints about <span className="font-bold text-ink-dim">{printCm} cm</span> wide
+                Prints about{" "}
+                <span className="font-bold text-ink-dim">
+                  {isSquareExport ? `${printCmW} cm` : `${printCmW} × ${printCmH} cm`}
+                </span>
+                {isSquareExport ? " wide" : ""}
               </span>
-              <span className={Number(printCm) < 2 ? "font-bold text-danger" : "font-bold text-ok"}>
-                {Number(printCm) < 2 ? "too small — make it bigger" : "big enough to scan ✓"}
+              <span className={Number(printCmW) < 2 ? "font-bold text-danger" : "font-bold text-ok"}>
+                {Number(printCmW) < 2 ? "too small — make it bigger" : "big enough to scan ✓"}
               </span>
             </p>
           )}
@@ -613,7 +650,15 @@ function PrintSheet({
   logoGrid: Uint8Array | null;
   logoN: number;
 }) {
-  const cm = ((style.exportPx / 300) * 2.54).toFixed(1);
+  const { width: exportW, height: exportH } = getExportDimensions(
+    matrix.size,
+    Math.max(4, style.margin),
+    style.frameStyle,
+    style.frameText,
+    style.exportPx,
+  );
+  const cmW = ((exportW / 300) * 2.54).toFixed(1);
+  const cmH = ((exportH / 300) * 2.54).toFixed(1);
   /* print exports always carry the 4-module quiet zone; sanitized like
      every other innerHTML sink (the esc() pass in the renderer is layer 1) */
   const svg = DOMPurify.sanitize(
@@ -689,9 +734,9 @@ function PrintSheet({
               </div>
               <div className="mt-4 border-t-2 border-neutral-900" />
 
-              <div className="flex justify-center py-10">{framed(`${cm}cm`, "main")}</div>
+              <div className="flex justify-center py-10">{framed(`${cmW}cm`, "main")}</div>
               <p className="text-center font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500">
-                {cm} × {cm} cm — your chosen size
+                {cmW} × {cmH} cm — your chosen size
               </p>
 
               <div className="mt-9 grid grid-cols-[auto_1fr] items-center gap-6 border-t border-dashed border-neutral-300 pt-7">

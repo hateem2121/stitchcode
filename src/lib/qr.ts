@@ -7,6 +7,14 @@ import { qrcodegen } from "./qrcodegen/qrcodegen";
 export type ECLevel = "L" | "M" | "Q" | "H";
 export type DotStyle = "square" | "rounded" | "dots";
 export type CornerStyle = "square" | "rounded";
+export type FrameStyle = "none" | "bottom-bar" | "top-bar" | "badge" | "circle";
+
+/** Maximum length for CTA frame captions. */
+export const FRAME_CAPTION_MAX = 28;
+
+/** Built-in system sans-serif stack — 100% offline, zero network font requests. */
+export const FRAME_FONT_FAMILY =
+  'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
 
 export interface QRRenderOptions {
   ec: ECLevel;
@@ -32,6 +40,265 @@ export interface QRRenderOptions {
   logoMode: "stitch" | "inlay";
   /** logo region as fraction of the code width (0.1 – 0.5) */
   logoScale: number;
+  /** optional CTA frame preset ("none" leaves output bit-for-bit unchanged) */
+  frameStyle?: FrameStyle;
+  /** optional CTA caption text (trimmed & capped at FRAME_CAPTION_MAX chars) */
+  frameText?: string;
+  /** frame border and banner fill colour */
+  frameColor?: string;
+  /** caption text colour */
+  frameTextColor?: string;
+}
+
+export interface FrameRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  r: number;
+}
+
+export interface FramePointer {
+  cx: number;
+  tipY: number;
+  baseY: number;
+  halfBase: number;
+}
+
+export interface FrameCircle {
+  cx: number;
+  cy: number;
+  innerRadius: number;
+  outerRadius: number;
+  strokeRadius: number;
+}
+
+/**
+ * Pure layout geometry for CTA frames in QR module units.
+ * Shared by renderSVG, renderCanvas, and PreviewPanel so live preview,
+ * raster export, print proof, and dimension readouts always agree.
+ */
+export interface FrameLayout {
+  hasFrame: boolean;
+  frameStyle: FrameStyle;
+  /** QR matrix + quiet zone side length in modules */
+  qrTotal: number;
+  outerWidth: number;
+  outerHeight: number;
+  /** Top-left origin of the QR + quiet zone square inside the frame */
+  qrOriginX: number;
+  qrOriginY: number;
+  strokeWidth: number;
+  cornerRadius: number;
+  /** Outer rectangular border stroke (for bottom-bar, top-bar, badge) */
+  borderRect?: FrameRect;
+  /** Solid CTA bar (bottom-bar or top-bar) */
+  barRect?: FrameRect;
+  /** Pill CTA banner (badge or circle) */
+  pillRect?: FrameRect;
+  /** Pointer triangle connecting badge pill to QR card */
+  pointer?: FramePointer;
+  /** Circular ring geometry (circle) */
+  circle?: FrameCircle;
+  /** Normalized caption text (trimmed, max 28 chars) */
+  caption: string;
+  captionFontSize: number;
+  captionX: number;
+  captionY: number;
+  captionMaxWidth: number;
+}
+
+function fitCaptionFontSize(text: string, maxWidth: number, baseSize: number): number {
+  if (!text || maxWidth <= 0) return baseSize;
+  const estWidth = text.length * 0.64 * baseSize;
+  if (estWidth <= maxWidth) return baseSize;
+  return Math.max(baseSize * 0.42, maxWidth / (text.length * 0.64));
+}
+
+/**
+ * Computes frame geometry strictly outside the active QR quiet zone.
+ * For "none", returns an unframed square layout matching qrSize + margin * 2.
+ */
+export function computeFrameLayout(
+  qrSize: number,
+  margin: number,
+  frameStyle?: FrameStyle,
+  frameText?: string,
+): FrameLayout {
+  const style: FrameStyle = frameStyle ?? "none";
+  const qrTotal = qrSize + margin * 2;
+  const caption = (frameText ?? "").trim().slice(0, FRAME_CAPTION_MAX);
+
+  if (style === "none") {
+    return {
+      hasFrame: false,
+      frameStyle: "none",
+      qrTotal,
+      outerWidth: qrTotal,
+      outerHeight: qrTotal,
+      qrOriginX: 0,
+      qrOriginY: 0,
+      strokeWidth: 0,
+      cornerRadius: 0,
+      caption: "",
+      captionFontSize: 0,
+      captionX: 0,
+      captionY: 0,
+      captionMaxWidth: 0,
+    };
+  }
+
+  if (style === "circle") {
+    const halfDiag = (qrTotal * Math.SQRT2) / 2;
+    const innerRadius = halfDiag + Math.max(0.6, qrTotal * 0.02);
+    const strokeWidth = Math.max(1.0, qrTotal * 0.036);
+    const outerRadius = innerRadius + strokeWidth;
+    const strokeRadius = innerRadius + strokeWidth / 2;
+    const cx = outerRadius;
+    const cy = outerRadius;
+    const qrOriginX = cx - qrTotal / 2;
+    const qrOriginY = cy - qrTotal / 2;
+    const pillHeight = Math.max(4.6, qrTotal * 0.155);
+    const pillWidth = Math.min(outerRadius * 1.48, qrTotal * 1.1);
+    const pillY = cy + outerRadius - pillHeight * 0.68;
+    const outerWidth = outerRadius * 2;
+    const outerHeight =
+      caption.length > 0 ? Math.max(outerRadius * 2, pillY + pillHeight + 0.4) : outerRadius * 2;
+    const captionMaxWidth = pillWidth - pillHeight * 0.8;
+    const captionFontSize = fitCaptionFontSize(caption, captionMaxWidth, pillHeight * 0.48);
+
+    return {
+      hasFrame: true,
+      frameStyle: "circle",
+      qrTotal,
+      outerWidth,
+      outerHeight,
+      qrOriginX,
+      qrOriginY,
+      strokeWidth,
+      cornerRadius: pillHeight / 2,
+      circle: { cx, cy, innerRadius, outerRadius, strokeRadius },
+      pillRect:
+        caption.length > 0
+          ? { x: cx - pillWidth / 2, y: pillY, w: pillWidth, h: pillHeight, r: pillHeight / 2 }
+          : undefined,
+      caption,
+      captionFontSize,
+      captionX: cx,
+      captionY: pillY + pillHeight / 2,
+      captionMaxWidth,
+    };
+  }
+
+  const strokeWidth = Math.max(0.8, qrTotal * 0.032);
+  const cornerRadius = Math.max(1.2, qrTotal * 0.048);
+  const borderR = Math.max(0, cornerRadius - strokeWidth / 2);
+
+  if (style === "badge") {
+    const cardSize = qrTotal + strokeWidth * 2;
+    const gap = Math.max(1.4, qrTotal * 0.045);
+    const pillHeight = Math.max(4.6, qrTotal * 0.16);
+    const outerWidth = cardSize;
+    const outerHeight = cardSize + gap + pillHeight;
+    const captionMaxWidth = outerWidth - pillHeight * 0.85;
+    const captionFontSize = fitCaptionFontSize(caption, captionMaxWidth, pillHeight * 0.48);
+
+    return {
+      hasFrame: true,
+      frameStyle: "badge",
+      qrTotal,
+      outerWidth,
+      outerHeight,
+      qrOriginX: strokeWidth,
+      qrOriginY: strokeWidth,
+      strokeWidth,
+      cornerRadius,
+      borderRect: {
+        x: strokeWidth / 2,
+        y: strokeWidth / 2,
+        w: cardSize - strokeWidth,
+        h: cardSize - strokeWidth,
+        r: borderR,
+      },
+      pillRect: {
+        x: 0,
+        y: cardSize + gap,
+        w: outerWidth,
+        h: pillHeight,
+        r: pillHeight / 2,
+      },
+      pointer: {
+        cx: outerWidth / 2,
+        tipY: cardSize + gap * 0.22,
+        baseY: cardSize + gap + 0.4,
+        halfBase: Math.max(1.0, gap * 0.72),
+      },
+      caption,
+      captionFontSize,
+      captionX: outerWidth / 2,
+      captionY: cardSize + gap + pillHeight / 2,
+      captionMaxWidth,
+    };
+  }
+
+  /* "bottom-bar" and "top-bar" */
+  const barHeight = Math.max(4.6, qrTotal * 0.165);
+  const outerWidth = qrTotal + strokeWidth * 2;
+  const outerHeight = qrTotal + strokeWidth * 2 + barHeight;
+  const isTop = style === "top-bar";
+  const barH = barHeight + strokeWidth;
+  const captionMaxWidth = outerWidth - strokeWidth * 3.5;
+  const captionFontSize = fitCaptionFontSize(caption, captionMaxWidth, barHeight * 0.48);
+
+  return {
+    hasFrame: true,
+    frameStyle: style,
+    qrTotal,
+    outerWidth,
+    outerHeight,
+    qrOriginX: strokeWidth,
+    qrOriginY: isTop ? barH : strokeWidth,
+    strokeWidth,
+    cornerRadius,
+    borderRect: {
+      x: strokeWidth / 2,
+      y: strokeWidth / 2,
+      w: outerWidth - strokeWidth,
+      h: outerHeight - strokeWidth,
+      r: borderR,
+    },
+    barRect: {
+      x: 0,
+      y: isTop ? 0 : strokeWidth + qrTotal,
+      w: outerWidth,
+      h: barH,
+      r: cornerRadius,
+    },
+    caption,
+    captionFontSize,
+    captionX: outerWidth / 2,
+    captionY: isTop ? barH / 2 : strokeWidth + qrTotal + barH / 2,
+    captionMaxWidth,
+  };
+}
+
+/**
+ * Computes pixel export dimensions from target width and frame layout.
+ * Unframed codes return exact square dimensions (targetWidthPx × targetWidthPx).
+ */
+export function getExportDimensions(
+  qrSize: number,
+  margin: number,
+  frameStyle: FrameStyle | undefined,
+  frameText: string | undefined,
+  targetWidthPx: number,
+): { width: number; height: number; layout: FrameLayout } {
+  const layout = computeFrameLayout(qrSize, margin, frameStyle, frameText);
+  if (!layout.hasFrame) {
+    return { width: targetWidthPx, height: targetWidthPx, layout };
+  }
+  const height = Math.max(1, Math.round(targetWidthPx * (layout.outerHeight / layout.outerWidth)));
+  return { width: targetWidthPx, height, layout };
 }
 
 /**
@@ -386,9 +653,14 @@ export function isFunctional(
 
 const f = (n: number) => (Math.round(n * 1000) / 1000).toString();
 
-/** Escape dynamic string content for SVG attributes (fg/bg colours etc.). */
+/** Escape dynamic string content for SVG text and attributes (colours, captions, etc.). */
 const esc = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
 
 function finderSVG(ox: number, oy: number, o: QRRenderOptions): string {
   const r = o.cornerStyle === "rounded";
@@ -514,18 +786,89 @@ function stitchLogoSVG(
   return out;
 }
 
+/** Build an SVG path for a rectangle with independent top and bottom corner radii. */
+function barPathSVG(x: number, y: number, w: number, h: number, rTop: number, rBottom: number): string {
+  const rt = Math.min(rTop, w / 2, h / 2);
+  const rb = Math.min(rBottom, w / 2, h / 2);
+  return (
+    `M${f(x + rt)},${f(y)}` +
+    `H${f(x + w - rt)}` +
+    (rt > 0 ? `A${f(rt)},${f(rt)} 0 0 1 ${f(x + w)},${f(y + rt)}` : "") +
+    `V${f(y + h - rb)}` +
+    (rb > 0 ? `A${f(rb)},${f(rb)} 0 0 1 ${f(x + w - rb)},${f(y + h)}` : "") +
+    `H${f(x + rb)}` +
+    (rb > 0 ? `A${f(rb)},${f(rb)} 0 0 1 ${f(x)},${f(y + h - rb)}` : "") +
+    `V${f(y + rt)}` +
+    (rt > 0 ? `A${f(rt)},${f(rt)} 0 0 1 ${f(x + rt)},${f(y)}` : "") +
+    `Z`
+  );
+}
+
+/** Render vector CTA frame border, banner/pill, and escaped caption for SVG. */
+function frameSVG(layout: FrameLayout, o: QRRenderOptions): string {
+  const frameColor = esc(o.frameColor ?? o.fg);
+  const textColor = esc(o.frameTextColor ?? "#ffffff");
+  let out = "";
+
+  if (layout.borderRect) {
+    const b = layout.borderRect;
+    out += `<rect x="${f(b.x)}" y="${f(b.y)}" width="${f(b.w)}" height="${f(b.h)}" rx="${f(b.r)}" fill="none" stroke="${frameColor}" stroke-width="${f(layout.strokeWidth)}"/>`;
+  }
+
+  if (layout.barRect) {
+    const b = layout.barRect;
+    const isTop = layout.frameStyle === "top-bar";
+    const d = barPathSVG(b.x, b.y, b.w, b.h, isTop ? b.r : 0, isTop ? 0 : b.r);
+    out += `<path d="${d}" fill="${frameColor}"/>`;
+  }
+
+  if (layout.circle) {
+    const c = layout.circle;
+    out += `<circle cx="${f(c.cx)}" cy="${f(c.cy)}" r="${f(c.strokeRadius)}" fill="none" stroke="${frameColor}" stroke-width="${f(layout.strokeWidth)}"/>`;
+  }
+
+  if (layout.pointer) {
+    const p = layout.pointer;
+    out += `<polygon points="${f(p.cx)},${f(p.tipY)} ${f(p.cx - p.halfBase)},${f(p.baseY)} ${f(p.cx + p.halfBase)},${f(p.baseY)}" fill="${frameColor}"/>`;
+  }
+
+  if (layout.pillRect) {
+    const p = layout.pillRect;
+    out += `<rect x="${f(p.x)}" y="${f(p.y)}" width="${f(p.w)}" height="${f(p.h)}" rx="${f(p.r)}" fill="${frameColor}"/>`;
+  }
+
+  if (layout.caption) {
+    out +=
+      `<text x="${f(layout.captionX)}" y="${f(layout.captionY)}" ` +
+      `fill="${textColor}" font-family="${esc(FRAME_FONT_FAMILY)}" ` +
+      `font-size="${f(layout.captionFontSize)}" font-weight="800" ` +
+      `text-anchor="middle" dominant-baseline="central">${esc(layout.caption)}</text>`;
+  }
+
+  return out;
+}
+
 /**
  * Renders a QR matrix to an SVG string. Dynamic attribute content (fg/bg
- * colours, which originate from user input) is escaped via esc(); the two
- * innerHTML sinks (preview card, print sheet) additionally sanitize with
- * DOMPurify as defense-in-depth.
+ * colours and frame captions, which originate from user input) is escaped via
+ * esc(); the innerHTML sinks (preview card, print sheet, history) additionally
+ * sanitize with DOMPurify as defense-in-depth.
  */
 export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
   const centers = alignmentCenters(m.version);
-  const total = m.size + o.margin * 2;
+  const { width, height, layout } = getExportDimensions(
+    m.size,
+    o.margin,
+    o.frameStyle,
+    o.frameText,
+    px,
+  );
+  const total = layout.qrTotal;
   const crisp = o.dotStyle === "square" ? ` shape-rendering="crispEdges"` : "";
-  
-  let body = `<rect width="${total}" height="${total}" fill="${esc(o.bg)}"/>`;
+
+  let qrBody = layout.hasFrame
+    ? ""
+    : `<rect width="${total}" height="${total}" fill="${esc(o.bg)}"/>`;
 
   for (let y = 0; y < m.size; y++) {
     for (let x = 0; x < m.size; x++) {
@@ -535,26 +878,44 @@ export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
       const py_ = y + o.margin;
       const styled = !isFunctional(x, y, m.size, centers);
       if (o.dotStyle === "dots" && styled) {
-        body += `<circle cx="${f(px_ + 0.5)}" cy="${f(py_ + 0.5)}" r="0.44" fill="${esc(o.fg)}"/>`;
+        qrBody += `<circle cx="${f(px_ + 0.5)}" cy="${f(py_ + 0.5)}" r="0.44" fill="${esc(o.fg)}"/>`;
       } else if (o.dotStyle === "rounded" && styled) {
-        body += `<rect x="${f(px_ + 0.06)}" y="${f(py_ + 0.06)}" width="0.88" height="0.88" rx="0.3" fill="${esc(o.fg)}"/>`;
+        qrBody += `<rect x="${f(px_ + 0.06)}" y="${f(py_ + 0.06)}" width="0.88" height="0.88" rx="0.3" fill="${esc(o.fg)}"/>`;
       } else {
-        body += `<rect x="${px_}" y="${py_}" width="1" height="1" fill="${esc(o.fg)}"/>`;
+        qrBody += `<rect x="${px_}" y="${py_}" width="1" height="1" fill="${esc(o.fg)}"/>`;
       }
     }
   }
 
   const mg = o.margin;
-  body += finderSVG(mg, mg, o);
-  body += finderSVG(mg + m.size - 7, mg, o);
-  body += finderSVG(mg, mg + m.size - 7, o);
+  qrBody += finderSVG(mg, mg, o);
+  qrBody += finderSVG(mg + m.size - 7, mg, o);
+  qrBody += finderSVG(mg, mg + m.size - 7, o);
 
-  body += mergedLogoSVG(m, o, centers, mg);
+  qrBody += mergedLogoSVG(m, o, centers, mg);
+
+  if (!layout.hasFrame) {
+    return (
+      `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ` +
+      `viewBox="0 0 ${total} ${total}" width="${px}" height="${px}"${crisp} role="img" aria-label="QR code">` +
+      qrBody +
+      `</svg>`
+    );
+  }
+
+  const bgRect =
+    o.bg !== "transparent"
+      ? `<rect width="${f(layout.outerWidth)}" height="${f(layout.outerHeight)}" fill="${esc(o.bg)}"/>`
+      : "";
+  const qrGroup = `<g transform="translate(${f(layout.qrOriginX)}, ${f(layout.qrOriginY)})"${crisp}>${qrBody}</g>`;
+  const frameMarkup = frameSVG(layout, o);
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ` +
-    `viewBox="0 0 ${total} ${total}" width="${px}" height="${px}"${crisp} role="img" aria-label="QR code">` +
-    body +
+    `viewBox="0 0 ${f(layout.outerWidth)} ${f(layout.outerHeight)}" width="${width}" height="${height}" role="img" aria-label="QR code">` +
+    bgRect +
+    qrGroup +
+    frameMarkup +
     `</svg>`
   );
 }
@@ -590,21 +951,127 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+function rrBar(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  rTop: number,
+  rBottom: number,
+) {
+  const rt = Math.min(rTop, w / 2, h / 2);
+  const rb = Math.min(rBottom, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rt, y);
+  ctx.lineTo(x + w - rt, y);
+  if (rt > 0) ctx.arcTo(x + w, y, x + w, y + rt, rt);
+  ctx.lineTo(x + w, y + h - rb);
+  if (rb > 0) ctx.arcTo(x + w, y + h, x + w - rb, y + h, rb);
+  ctx.lineTo(x + rb, y + h);
+  if (rb > 0) ctx.arcTo(x, y + h, x, y + h - rb, rb);
+  ctx.lineTo(x, y + rt);
+  if (rt > 0) ctx.arcTo(x, y, x + rt, y, rt);
+  ctx.closePath();
+}
+
+function drawFrameCanvas(
+  ctx: CanvasRenderingContext2D,
+  layout: FrameLayout,
+  o: QRRenderOptions,
+  s: number,
+) {
+  const frameColor = o.frameColor ?? o.fg;
+  const textColor = o.frameTextColor ?? "#ffffff";
+
+  if (layout.borderRect) {
+    const b = layout.borderRect;
+    ctx.strokeStyle = frameColor;
+    ctx.lineWidth = layout.strokeWidth * s;
+    rr(ctx, b.x * s, b.y * s, b.w * s, b.h * s, b.r * s);
+    ctx.stroke();
+  }
+
+  if (layout.barRect) {
+    const b = layout.barRect;
+    const isTop = layout.frameStyle === "top-bar";
+    ctx.fillStyle = frameColor;
+    rrBar(
+      ctx,
+      b.x * s,
+      b.y * s,
+      b.w * s,
+      b.h * s,
+      isTop ? b.r * s : 0,
+      isTop ? 0 : b.r * s,
+    );
+    ctx.fill();
+  }
+
+  if (layout.circle) {
+    const c = layout.circle;
+    ctx.strokeStyle = frameColor;
+    ctx.lineWidth = layout.strokeWidth * s;
+    ctx.beginPath();
+    ctx.arc(c.cx * s, c.cy * s, c.strokeRadius * s, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  if (layout.pointer) {
+    const p = layout.pointer;
+    ctx.fillStyle = frameColor;
+    ctx.beginPath();
+    ctx.moveTo(p.cx * s, p.tipY * s);
+    ctx.lineTo((p.cx - p.halfBase) * s, p.baseY * s);
+    ctx.lineTo((p.cx + p.halfBase) * s, p.baseY * s);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  if (layout.pillRect) {
+    const p = layout.pillRect;
+    ctx.fillStyle = frameColor;
+    rr(ctx, p.x * s, p.y * s, p.w * s, p.h * s, p.r * s);
+    ctx.fill();
+  }
+
+  if (layout.caption) {
+    ctx.fillStyle = textColor;
+    ctx.font = `800 ${layout.captionFontSize * s}px ${FRAME_FONT_FAMILY}`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(layout.caption, layout.captionX * s, layout.captionY * s, layout.captionMaxWidth * s);
+  }
+}
+
 export async function renderCanvas(
   m: QRMatrix,
   o: QRRenderOptions,
   px: number,
 ): Promise<HTMLCanvasElement> {
-  const total = m.size + o.margin * 2;
-  const s = px / total;
+  const { width, height, layout } = getExportDimensions(
+    m.size,
+    o.margin,
+    o.frameStyle,
+    o.frameText,
+    px,
+  );
+  const s = width / layout.outerWidth;
   const canvas = document.createElement("canvas");
-  canvas.width = px;
-  canvas.height = px;
+  canvas.width = width;
+  canvas.height = height;
   const ctx = canvas.getContext("2d")!;
   const centers = alignmentCenters(m.version);
 
-  ctx.fillStyle = o.bg;
-  ctx.fillRect(0, 0, px, px);
+  if (o.bg !== "transparent") {
+    ctx.fillStyle = o.bg;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  ctx.save();
+  if (layout.hasFrame) {
+    ctx.translate(layout.qrOriginX * s, layout.qrOriginY * s);
+  }
 
   const module = (x: number, y: number, styled: boolean) => {
     const X = (x + o.margin) * s;
@@ -712,6 +1179,12 @@ export async function renderCanvas(
         }
       }
     }
+  }
+
+  ctx.restore();
+
+  if (layout.hasFrame) {
+    drawFrameCanvas(ctx, layout, o, s);
   }
 
   return canvas;

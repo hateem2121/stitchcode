@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { decodeQR } from "./decode";
-import { createMatrix, type ECLevel } from "./qr";
-import { matrixToImageData } from "../test/raster";
+import { createMatrix, logoRegionModules, type ECLevel, type FrameStyle } from "./qr";
+import { framedMatrixToImageData, matrixToImageData } from "../test/raster";
 
 describe("decode round-trip (render → scan)", () => {
   const cases: Array<[string, ECLevel]> = [
@@ -39,5 +39,26 @@ describe("decode round-trip (render → scan)", () => {
   it("still returns null for blank pixels", async () => {
     const blank = new ImageData(120, 120);
     expect(await decodeQR(blank)).toBeNull();
+  });
+
+  const frameStyles: FrameStyle[] = ["bottom-bar", "top-bar", "badge", "circle"];
+  for (const frameStyle of frameStyles) {
+    it(`decodes a framed QR code cleanly with '${frameStyle}' preset`, async () => {
+      const payload = `https://stitchcode.run/frame/${frameStyle}`;
+      const matrix = createMatrix(payload, "Q");
+      const image = framedMatrixToImageData(matrix, frameStyle, "Scan me", { quiet: 4 });
+      expect(await decodeQR(image)).toBe(payload);
+    });
+  }
+
+  it("decodes a Circle-framed QR code combined with a stitched logo", async () => {
+    const payload = "https://stitchcode.run/circle-stitched-logo";
+    const matrix = createMatrix(payload, "Q");
+    const logoN = logoRegionModules(matrix.size, 0.34);
+    const image = framedMatrixToImageData(matrix, "circle", "Scan for video", {
+      quiet: 4,
+      stitchLogoN: logoN,
+    });
+    expect(await decodeQR(image)).toBe(payload);
   });
 });

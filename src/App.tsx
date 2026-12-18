@@ -12,12 +12,12 @@ import {
 } from "./lib/themes";
 import type { QRType, FormState } from "./lib/payloads";
 import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
-import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance } from "./lib/qr";
+import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance, contrastRatio } from "./lib/qr";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
 import { ToastProvider, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
-import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
+import { DEFAULT_STYLE, normalizeStyle, toRenderOptions, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { useLogoGrid } from "./lib/useLogoGrid";
 import { Anatomy, Checklist, FAQ } from "./components/Sections";
@@ -127,19 +127,24 @@ async function loadHistory(): Promise<HistoryItem[]> {
   try {
     const stored = await vaultGet<HistoryItem[]>(HISTORY_VAULT_KEY);
     if (!Array.isArray(stored)) return [];
-    return stored.filter(
-      (x): x is HistoryItem =>
-        !!x &&
-        typeof x === "object" &&
-        typeof x.id === "string" &&
-        typeof x.ts === "number" &&
-        typeof x.type === "string" &&
-        typeof x.payload === "string" &&
-        !!x.style &&
-        typeof x.style === "object" &&
-        !!x.forms &&
-        typeof x.forms === "object",
-    );
+    return stored
+      .filter(
+        (x): x is HistoryItem =>
+          !!x &&
+          typeof x === "object" &&
+          typeof x.id === "string" &&
+          typeof x.ts === "number" &&
+          typeof x.type === "string" &&
+          typeof x.payload === "string" &&
+          !!x.style &&
+          typeof x.style === "object" &&
+          !!x.forms &&
+          typeof x.forms === "object",
+      )
+      .map((x) => ({
+        ...x,
+        style: normalizeStyle(x.style),
+      }));
   } catch {
     return [];
   }
@@ -729,7 +734,7 @@ function Workbench() {
     setType(item.type);
     setForms(item.forms);
     /* merge with defaults so older saved items lacking new fields stay valid */
-    setStyle({ ...DEFAULT_STYLE, ...item.style });
+    setStyle(normalizeStyle(item.style));
     toast("success", "Build restored from history");
     document.getElementById("studio")?.scrollIntoView({ behavior: "smooth" });
   };
@@ -782,6 +787,11 @@ function Workbench() {
       if (fgLum >= bgLum) {
         fixes.fg = "#1c1c1a";
         fixes.bg = "#ffffff";
+      }
+
+      // Ensure frame label contrast meets 4.5:1 when a frame is active
+      if (s.frameStyle !== "none" && contrastRatio(s.frameTextColor, s.frameColor) < 4.5) {
+        fixes.frameTextColor = luminance(s.frameColor) > 0.35 ? "#1c1c1a" : "#ffffff";
       }
       
       return { ...s, ...fixes };

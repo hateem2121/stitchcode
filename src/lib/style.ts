@@ -1,4 +1,13 @@
-import type { ECLevel, DotStyle, CornerStyle, QRRenderOptions, LogoEdge } from "./qr";
+import type { ECLevel, DotStyle, CornerStyle, FrameStyle, QRRenderOptions, LogoEdge } from "./qr";
+import { FRAME_CAPTION_MAX } from "./qr";
+
+const VALID_FRAME_STYLES: ReadonlySet<FrameStyle> = new Set([
+  "none",
+  "bottom-bar",
+  "top-bar",
+  "badge",
+  "circle",
+]);
 
 /**
  * Style state shared between the StylePanel, PreviewPanel and history —
@@ -36,6 +45,14 @@ export interface StyleState {
    * (hard 1-bit cut).
    */
   logoEdge: LogoEdge;
+  /** vector CTA frame preset ("none" keeps unframed square output) */
+  frameStyle: FrameStyle;
+  /** CTA caption text rendered inside the frame (max 28 chars) */
+  frameText: string;
+  /** frame border and banner background colour */
+  frameColor: string;
+  /** CTA caption text colour */
+  frameTextColor: string;
   exportPx: number;
 }
 
@@ -54,8 +71,35 @@ export const DEFAULT_STYLE: StyleState = {
   logoContrast: 1.2,
   logoFade: 0.25,
   logoEdge: "dither",
+  frameStyle: "none",
+  frameText: "Scan me",
+  frameColor: "#1c1c1a",
+  frameTextColor: "#ffffff",
   exportPx: 1024,
 };
+
+/**
+ * Merge partial or legacy persisted style objects against DEFAULT_STYLE so
+ * older saved builds without frame fields load cleanly as unframed codes.
+ */
+export function normalizeStyle(partial?: Partial<StyleState> | null): StyleState {
+  const merged: StyleState = { ...DEFAULT_STYLE, ...(partial ?? {}) };
+  if (!VALID_FRAME_STYLES.has(merged.frameStyle)) {
+    merged.frameStyle = "none";
+  }
+  if (typeof merged.frameText !== "string") {
+    merged.frameText = DEFAULT_STYLE.frameText;
+  } else if (merged.frameText.length > FRAME_CAPTION_MAX) {
+    merged.frameText = merged.frameText.slice(0, FRAME_CAPTION_MAX);
+  }
+  if (typeof merged.frameColor !== "string" || !merged.frameColor) {
+    merged.frameColor = DEFAULT_STYLE.frameColor;
+  }
+  if (typeof merged.frameTextColor !== "string" || !merged.frameTextColor) {
+    merged.frameTextColor = DEFAULT_STYLE.frameTextColor;
+  }
+  return merged;
+}
 
 /** Map the user-facing style state onto the renderer's options. */
 export function toRenderOptions(
@@ -76,5 +120,9 @@ export function toRenderOptions(
     logoRes: s.logoMode === "stitch" ? 3 : 1,
     logoMode: s.logoMode,
     logoScale: s.logoScale,
+    frameStyle: s.frameStyle,
+    frameText: s.frameText,
+    frameColor: s.frameColor,
+    frameTextColor: s.frameTextColor,
   };
 }

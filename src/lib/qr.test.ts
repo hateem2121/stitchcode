@@ -1,12 +1,19 @@
 import { describe, it, expect } from "vitest";
+import DOMPurify from "dompurify";
 import {
   createMatrix,
   logoRegionModules,
   luminance,
   contrastRatio,
   renderSVG,
+  computeFrameLayout,
+  getExportDimensions,
+  FRAME_CAPTION_MAX,
+  FRAME_FONT_FAMILY,
+  type FrameStyle,
   type QRRenderOptions,
 } from "./qr";
+import { DEFAULT_STYLE, normalizeStyle, toRenderOptions } from "./style";
 
 describe("qr.ts", () => {
   describe("createMatrix", () => {
@@ -106,6 +113,146 @@ describe("qr.ts", () => {
       );
       expect(svg).toContain("<svg");
       expect(svg).toContain("<circle");
+    });
+
+    it("keeps unframed SVG output bit-for-bit identical when frameStyle is 'none'", () => {
+      const m = createMatrix("https://example.com", "M");
+      const baseline = renderSVG(m, renderOpts, 512);
+      const explicitNone = renderSVG(
+        m,
+        {
+          ...renderOpts,
+          frameStyle: "none",
+          frameText: "Scan me",
+          frameColor: "#1c1c1a",
+          frameTextColor: "#ffffff",
+        },
+        512,
+      );
+      expect(explicitNone).toBe(baseline);
+    });
+
+    it("renders all active frame presets with matching viewBox and export dimensions", () => {
+      const m = createMatrix("https://example.com", "M");
+      const styles: FrameStyle[] = ["bottom-bar", "top-bar", "badge", "circle"];
+      for (const frameStyle of styles) {
+        const svg = renderSVG(
+          m,
+          {
+            ...renderOpts,
+            frameStyle,
+            frameText: "Scan me",
+            frameColor: "#16336f",
+            frameTextColor: "#ffffff",
+          },
+          512,
+        );
+        const dims = getExportDimensions(m.size, renderOpts.margin, frameStyle, "Scan me", 512);
+        expect(svg).toContain(`width="${dims.width}" height="${dims.height}"`);
+        expect(svg).toContain("<text");
+        expect(svg).toContain("Scan me");
+        expect(svg).toContain(FRAME_FONT_FAMILY.replace(/"/g, "&quot;"));
+      }
+    });
+
+    it("safely escapes special characters in frame captions and survives DOMPurify", () => {
+      const m = createMatrix("https://example.com", "M");
+      const caption = `A <B> & "C" 'D'`;
+      const svg = renderSVG(
+        m,
+        {
+          ...renderOpts,
+          frameStyle: "bottom-bar",
+          frameText: caption,
+          frameColor: "#1c1c1a",
+          frameTextColor: "#ffffff",
+        },
+        512,
+      );
+      expect(svg).not.toContain("<B>");
+      expect(svg).toContain("A &lt;B&gt; &amp; &quot;C&quot; &#39;D&#39;");
+
+      const sanitized = DOMPurify.sanitize(svg, {
+        USE_PROFILES: { svg: true, svgFilters: true },
+      });
+      const container = document.createElement("div");
+      container.innerHTML = sanitized;
+      const textEl = container.querySelector("text");
+      expect(textEl).not.toBeNull();
+      expect(textEl?.textContent).toBe(caption);
+    });
+  });
+
+  describe("computeFrameLayout", () => {
+    it("places circular border strictly outside the circumscribed QR + quiet zone diagonal", () => {
+      const qrSize = 29;
+      const margin = 4;
+      const qrTotal = qrSize + margin * 2;
+      const halfDiag = (qrTotal * Math.SQRT2) / 2;
+      const layout = computeFrameLayout(qrSize, margin, "circle", "Scan me");
+
+      expect(layout.hasFrame).toBe(true);
+      expect(layout.circle).toBeDefined();
+      expect(layout.circle!.innerRadius).toBeGreaterThanOrEqual(halfDiag);
+      expect(layout.pillRect).toBeDefined();
+      // Caption pill top must remain strictly below the quiet zone bottom edge
+      const quietZoneBottom = layout.qrOriginY + qrTotal;
+      expect(layout.pillRect!.y).toBeGreaterThan(quietZoneBottom);
+    });
+
+    it("keeps rectangular frame bars strictly outside the quiet zone", () => {
+      const qrSize = 25;
+      const margin = 4;
+      const qrTotal = qrSize + margin * 2;
+
+      const bottom = computeFrameLayout(qrSize, margin, "bottom-bar", "Scan me");
+      expect(bottom.barRect!.y).toBeGreaterThanOrEqual(bottom.qrOriginY + qrTotal);
+
+      const top = computeFrameLayout(qrSize, margin, "top-bar", "Scan me");
+      expect(top.barRect!.y + top.barRect!.h).toBeLessThanOrEqual(top.qrOriginY);
+
+      const badge = computeFrameLayout(qrSize, margin, "badge", "Scan me");
+      expect(badge.pillRect!.y).toBeGreaterThan(badge.qrOriginY + qrTotal);
+    });
+
+    it("truncates captions at 28 characters and scales font size down for long text", () => {
+      const longText = "A".repeat(45);
+      const shortLayout = computeFrameLayout(25, 4, "bottom-bar", "Scan me");
+      const longLayout = computeFrameLayout(25, 4, "bottom-bar", longText);
+
+      expect(longLayout.caption.length).toBe(FRAME_CAPTION_MAX);
+      expect(longLayout.captionFontSize).toBeLessThan(shortLayout.captionFontSize);
+    });
+  });
+
+  describe("normalizeStyle (legacy history compatibility)", () => {
+    it("fills missing frame fields with DEFAULT_STYLE so legacy entries open as unframed", () => {
+      const legacy = {
+        ec: "H" as const,
+        margin: 4,
+        fg: "#16336f",
+        bg: "#eef2fb",
+        dotStyle: "rounded" as const,
+        cornerStyle: "rounded" as const,
+        logo: null,
+        logoMode: "stitch" as const,
+        logoScale: 0.34,
+        logoThreshold: 0.5,
+        logoBrightness: 1.5,
+        logoContrast: 1.2,
+        logoFade: 0.25,
+        logoEdge: "dither" as const,
+        exportPx: 1024,
+      };
+      const normalized = normalizeStyle(legacy);
+      expect(normalized.frameStyle).toBe("none");
+      expect(normalized.frameText).toBe(DEFAULT_STYLE.frameText);
+      expect(normalized.frameColor).toBe(DEFAULT_STYLE.frameColor);
+      expect(normalized.frameTextColor).toBe(DEFAULT_STYLE.frameTextColor);
+      expect(normalized.fg).toBe("#16336f");
+
+      const opts = toRenderOptions(normalized, null, 0);
+      expect(opts.frameStyle).toBe("none");
     });
   });
 });

@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { ArrowDownUp, Upload, Trash2, AlertTriangle, Palette, Sparkles } from "lucide-react";
-import type { ECLevel, DotStyle, CornerStyle, LogoEdge } from "../lib/qr";
-import { EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
+import type { ECLevel, DotStyle, CornerStyle, FrameStyle, LogoEdge } from "../lib/qr";
+import { contrastRatio, EC_INFO, FRAME_CAPTION_MAX, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
 import type { StyleState } from "../lib/style";
 import { SAMPLE_LOGO_URL } from "../lib/sample";
 import { ColorField, IndustrialCard, Pill, Seg, SelectField, SliderRow, Tele, Tip, useToast } from "./ui";
@@ -15,6 +15,21 @@ const PRESETS: Array<{ name: string; fg: string; bg: string }> = [
   { name: "Cool grey", fg: "#1f2937", bg: "#f6f7f8" },
   { name: "Honey", fg: "#7a4a00", bg: "#ffe9b8" },
   { name: "Ocean", fg: "#073042", bg: "#dff3f2" },
+];
+
+const CTA_CHIPS = [
+  "Scan me",
+  "Scan for menu",
+  "Scan for Wi-Fi",
+  "Scan for video",
+] as const;
+
+const FRAME_OPTIONS: Array<{ value: FrameStyle; label: string }> = [
+  { value: "none", label: "None" },
+  { value: "bottom-bar", label: "Bottom" },
+  { value: "top-bar", label: "Top" },
+  { value: "badge", label: "Badge" },
+  { value: "circle", label: "Circle" },
 ];
 
 export function StylePanel({
@@ -177,6 +192,79 @@ export function StylePanel({
             <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-warn">
               <AlertTriangle size={12} /> Too thin — scanners need at least 4 squares
             </p>
+          )}
+        </div>
+
+        {/* vector CTA frame */}
+        <div className="mt-5 rounded-[12px] border-[1.5px] border-line bg-surface2/40 p-3.5">
+          <span className="mb-2 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+            Frame &amp; label
+            <Tip text="Add a print-ready border and call-to-action label around your code. The frame always sits strictly outside the blank border so scanning stays reliable." />
+          </span>
+          <Seg<FrameStyle>
+            value={style.frameStyle}
+            onChange={(v) => patch({ frameStyle: v })}
+            options={FRAME_OPTIONS}
+          />
+          {style.frameStyle !== "none" && (
+            <div className="mt-3.5 space-y-3">
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label htmlFor="frame-caption-input" className="text-[12px] font-bold text-ink-dim">
+                    Label text
+                  </label>
+                  <span className="font-mono text-[10px] font-bold text-ink-muted">
+                    {style.frameText.length}/{FRAME_CAPTION_MAX}
+                  </span>
+                </div>
+                <input
+                  id="frame-caption-input"
+                  type="text"
+                  maxLength={FRAME_CAPTION_MAX}
+                  value={style.frameText}
+                  onChange={(e) => patch({ frameText: e.target.value.slice(0, FRAME_CAPTION_MAX) })}
+                  placeholder="Scan me"
+                  className="w-full rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-2 text-[12.5px] font-bold text-ink placeholder:text-ink-muted/70 focus:shadow-brutal-sm focus:outline-none"
+                />
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {CTA_CHIPS.map((chip) => {
+                    const active = style.frameText === chip;
+                    return (
+                      <button
+                        key={chip}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => patch({ frameText: chip })}
+                        className={`rounded-full border-[1.5px] px-2.5 py-0.5 text-[10.5px] font-extrabold transition-all ${
+                          active
+                            ? "border-ink bg-ink text-bg shadow-brutal-accent"
+                            : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
+                        }`}
+                      >
+                        {chip}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <ColorField
+                  label="Frame colour"
+                  value={style.frameColor}
+                  onChange={(v) => patch({ frameColor: v })}
+                />
+                <ColorField
+                  label="Label colour"
+                  value={style.frameTextColor}
+                  onChange={(v) => patch({ frameTextColor: v })}
+                />
+              </div>
+              {contrastRatio(style.frameTextColor, style.frameColor) < 4.5 && (
+                <p className="flex items-center gap-1.5 text-[11px] font-bold text-warn">
+                  <AlertTriangle size={12} /> Low label contrast — pick colours with at least 4.5:1 contrast
+                </p>
+              )}
+            </div>
           )}
         </div>
 
