@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { Plus, ShieldCheck, Ruler, Contrast, Aperture, Printer, BookOpen, Microscope } from "lucide-react";
 import { Reveal, Tele, Decode } from "./ui";
-import DOMPurify from "dompurify";
+import { sanitizeSvg } from "../lib/sanitizeSvg";
 import { createMatrix, renderSVG } from "../lib/qr";
 import { siteUrl } from "../lib/site";
 import { FAQS } from "../data/siteMetadata";
@@ -202,7 +202,7 @@ export function Anatomy() {
       },
       560,
     );
-    return { svg: DOMPurify.sanitize(svgStr, { USE_PROFILES: { svg: true, svgFilters: true } }), version: m.version, size: m.size };
+    return { svg: sanitizeSvg(svgStr), version: m.version, size: m.size };
   }, []);
 
   /* every coordinate derives from the real module count, so it's exact */

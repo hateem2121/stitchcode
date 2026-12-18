@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, MotionConfig, animate } from "motion/react";
 import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
-import DOMPurify from "dompurify";
-DOMPurify.sanitize(""); // Initialize DOMPurify with window context
+import { sanitizeSvg } from "./lib/sanitizeSvg";
 import {
   THEMES,
   applyTheme,
@@ -88,8 +87,8 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
       live = false;
     };
   }, [item]);
-  // Sanitize SVG output with DOMPurify for defense-in-depth
-  const sanitizedThumb = DOMPurify.sanitize(thumb, { USE_PROFILES: { svg: true, svgFilters: true } });
+  // Sanitize SVG output for defense-in-depth
+  const sanitizedThumb = sanitizeSvg(thumb);
   return <div className="qr-live" dangerouslySetInnerHTML={{ __html: sanitizedThumb }} />;
 }
 
@@ -345,9 +344,9 @@ function Opener() {
     560,
   );
 
-  // Sanitize SVG outputs with DOMPurify for defense-in-depth
-  const sample = DOMPurify.sanitize(sampleSVG, { USE_PROFILES: { svg: true, svgFilters: true } });
-  const watermark = DOMPurify.sanitize(watermarkSVG, { USE_PROFILES: { svg: true, svgFilters: true } });
+  // Sanitize SVG outputs for defense-in-depth
+  const sample = sanitizeSvg(sampleSVG);
+  const watermark = sanitizeSvg(watermarkSVG);
 
   /* tactile pointer-tilt on the specimen card — listener scoped to the card
      itself (a window-wide handler forced layout work on every mouse move,
