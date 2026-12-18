@@ -14,10 +14,11 @@
  */
 const { app, BrowserWindow, Menu, net, protocol, session, shell } = require('electron');
 const path = require('path');
-const { pathToFileURL } = require('node:url');
+const { createAppProtocolHandler, isAppUrl } = require('./appProtocol.cjs');
 
 /* electron:dev sets this (cross-env) — the packaged app loads the build */
 const DEV_URL = process.env.ELECTRON_RENDERER_URL;
+const DIST_ROOT = path.resolve(__dirname, '../dist');
 
 const CSP =
   "default-src 'self'; " +
@@ -30,14 +31,6 @@ const CSP =
   "object-src 'none'; " +
   "base-uri 'self'; " +
   "form-action 'self';";
-
-/**
- * @param {string} url
- */
-function isAppUrl(url) {
-  if (DEV_URL) return url.startsWith(DEV_URL);
-  return url.startsWith('app://');
-}
 
 function minimalMenu() {
   /* macOS needs a basic app menu for copy/paste/quit to behave; no View
@@ -117,7 +110,7 @@ protocol.registerSchemesAsPrivileged([
 
 app.on('web-contents-created', (_event, contents) => {
   contents.on('will-navigate', (event, url) => {
-    if (!isAppUrl(url)) event.preventDefault();
+    if (!isAppUrl(url, DEV_URL)) event.preventDefault();
   });
   contents.on('will-attach-webview', (event) => {
     event.preventDefault();
@@ -132,12 +125,10 @@ app.whenReady().then(() => {
     (_webContents, _permission, callback) => callback(false),
   );
 
-  protocol.handle('app', (request) => {
-    const url = new URL(request.url);
-    const p = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-    const filePath = path.join(__dirname, '../dist', p);
-    return net.fetch(pathToFileURL(filePath).toString());
-  });
+  protocol.handle(
+    'app',
+    createAppProtocolHandler(DIST_ROOT, (fileUrl) => net.fetch(fileUrl)),
+  );
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
