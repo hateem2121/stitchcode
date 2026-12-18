@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import DOMPurify from "dompurify";
+import { sanitizeSvg } from "./sanitizeSvg";
 import { decodeQR } from "./decode";
 import type { QRMatrix } from "./qr";
 import {
@@ -137,14 +137,8 @@ export function useQrPreview({
     [enabled, matrix, style, logoGrid, logoN],
   );
 
-  // Sanitize SVG with DOMPurify for defense-in-depth
-  const printed = useMemo(
-    () =>
-      printedSVG
-        ? DOMPurify.sanitize(printedSVG, { USE_PROFILES: { svg: true, svgFilters: true } })
-        : "",
-    [printedSVG],
-  );
+  // Sanitize SVG for defense-in-depth
+  const printed = useMemo(() => sanitizeSvg(printedSVG), [printedSVG]);
 
   const subContrast = useMemo(
     () => (matrix ? contrastRatio(style.fg, sub.color) : 0),

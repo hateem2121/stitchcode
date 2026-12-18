@@ -9,7 +9,6 @@ export type DotStyle = "square" | "rounded" | "dots";
 export type CornerStyle = "square" | "rounded";
 
 export interface QRRenderOptions {
-  ec: ECLevel;
   /** quiet zone, in modules — spec minimum is 4 */
   margin: number;
   fg: string;
@@ -30,8 +29,6 @@ export interface QRRenderOptions {
   /** sub-pixels per module in logoGrid (stitch: 3, inlay: 1) */
   logoRes: number;
   logoMode: "stitch" | "inlay";
-  /** logo region as fraction of the code width (0.1 – 0.5) */
-  logoScale: number;
 }
 
 /**
@@ -204,12 +201,12 @@ export interface QRMatrix {
 
 export const EC_INFO: Record<
   ECLevel,
-  { label: string; recovery: string; capacity: string; pct: number }
+  { label: string; recovery: string; capacity: string }
 > = {
-  L: { label: "Low", recovery: "≈ 7% damage", capacity: "100% capacity", pct: 100 },
-  M: { label: "Medium", recovery: "≈ 15% damage", capacity: "≈ 79% capacity", pct: 79 },
-  Q: { label: "High", recovery: "≈ 25% damage", capacity: "≈ 58% capacity", pct: 58 },
-  H: { label: "Max", recovery: "≈ 30% damage", capacity: "≈ 43% capacity", pct: 43 },
+  L: { label: "Low", recovery: "≈ 7% damage", capacity: "100% capacity" },
+  M: { label: "Medium", recovery: "≈ 15% damage", capacity: "≈ 79% capacity" },
+  Q: { label: "High", recovery: "≈ 25% damage", capacity: "≈ 58% capacity" },
+  H: { label: "Max", recovery: "≈ 30% damage", capacity: "≈ 43% capacity" },
 };
 
 /* ------------------------------------------------------------------ */
@@ -409,28 +406,107 @@ function getFunctionalMask(version: number, size: number): Uint8Array {
 }
 
 /* ------------------------------------------------------------------ */
-/* SVG renderer                                                        */
+/* Shared QR draw plan                                                 */
 /* ------------------------------------------------------------------ */
 
-const f = (n: number) => (Math.round(n * 1000) / 1000).toString();
+type SeamRole = "none" | "background" | "module" | "halftone";
 
-/** Escape dynamic string content for SVG attributes (fg/bg colours etc.). */
-const esc = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+type DrawCommand =
+  | {
+      kind: "rect";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      fill: string;
+      seam: SeamRole;
+    }
+  | {
+      kind: "roundRect";
+      x: number;
+      y: number;
+      w: number;
+      h: number;
+      rx: number;
+      fill: string;
+      seam: "none";
+      /** True for finder-pattern rings, emitted as standalone SVG <rect> elements. */
+      standalone?: boolean;
+    }
+  | {
+      kind: "circle";
+      cx: number;
+      cy: number;
+      r: number;
+      fill: string;
+      seam: "none";
+    };
 
-const BASE_ROUNDED_SUFFIX =
-  "h.28a.3 .3 0 0 1 .3 .3v.28a.3 .3 0 0 1 -.3 .3h-.28a.3 .3 0 0 1 -.3 -.3v-.28a.3 .3 0 0 1 .3 -.3z";
-const STITCH_ROUNDED_SUFFIX =
-  "h.24a.17 .17 0 0 1 .17 .17v.24a.17 .17 0 0 1 -.17 .17h-.24a.17 .17 0 0 1 -.17 -.17v-.24a.17 .17 0 0 1 .17 -.17z";
+interface QRDrawPlan {
+  total: number;
+  commands: DrawCommand[];
+}
 
-function finderSVG(ox: number, oy: number, rounded: boolean, fg: string, bg: string): string {
-  const ro = rounded ? 2.3 : 0;
-  const ri = rounded ? 1.5 : 0;
-  const rc = rounded ? 1.05 : 0;
-  return (
-    `<rect x="${f(ox)}" y="${f(oy)}" width="7" height="7" rx="${ro}" fill="${fg}"/>` +
-    `<rect x="${f(ox + 1)}" y="${f(oy + 1)}" width="5" height="5" rx="${ri}" fill="${bg}"/>` +
-    `<rect x="${f(ox + 2)}" y="${f(oy + 2)}" width="3" height="3" rx="${rc}" fill="${fg}"/>`
+const DATA_DOT_RADIUS = 0.44;
+const DATA_ROUNDED_OFFSET = 0.06;
+const DATA_ROUNDED_SIZE = 0.88;
+const DATA_ROUNDED_RADIUS = 0.3;
+
+const FINDER_OUTER_RADIUS = 2.3;
+const FINDER_INNER_RADIUS = 1.5;
+const FINDER_CENTER_RADIUS = 1.05;
+
+const STITCH_DOT_RADIUS = 0.27;
+const STITCH_ROUNDED_OFFSET = 0.21;
+const STITCH_ROUNDED_SIZE = 0.58;
+const STITCH_ROUNDED_RADIUS = 0.17;
+const STITCH_SQUARE_OFFSET = 0.19;
+const STITCH_SQUARE_SIZE = 0.62;
+
+const SVG_HALFTONE_OVERLAP = 0.02;
+const CANVAS_SEAM_OVERLAP_PX = 0.5;
+
+function pushFinderCommands(
+  commands: DrawCommand[],
+  ox: number,
+  oy: number,
+  o: QRRenderOptions,
+): void {
+  const rounded = o.cornerStyle === "rounded";
+  commands.push(
+    {
+      kind: "roundRect",
+      x: ox,
+      y: oy,
+      w: 7,
+      h: 7,
+      rx: rounded ? FINDER_OUTER_RADIUS : 0,
+      fill: o.fg,
+      seam: "none",
+      standalone: true,
+    },
+    {
+      kind: "roundRect",
+      x: ox + 1,
+      y: oy + 1,
+      w: 5,
+      h: 5,
+      rx: rounded ? FINDER_INNER_RADIUS : 0,
+      fill: o.bg,
+      seam: "none",
+      standalone: true,
+    },
+    {
+      kind: "roundRect",
+      x: ox + 2,
+      y: oy + 2,
+      w: 3,
+      h: 3,
+      rx: rounded ? FINDER_CENTER_RADIUS : 0,
+      fill: o.fg,
+      seam: "none",
+      standalone: true,
+    },
   );
 }
 
@@ -452,32 +528,163 @@ function finderSVG(ox: number, oy: number, rounded: boolean, fg: string, bg: str
  * module" trick that keeps dithered QR art scannable). Nothing is erased, so
  * the code stays readable at any error-correction level.
  */
-function mergedLogoSVG(
+function pushLogoCommands(
+  commands: DrawCommand[],
   m: QRMatrix,
   o: QRRenderOptions,
   funcMask: Uint8Array,
   mg: number,
-  fg: string,
-  bg: string,
-): string {
-  if (!o.logoGrid || o.logoN < 3 || o.logoN > m.size) return "";
-  if (o.logoMode === "stitch") return stitchLogoSVG(m, o, funcMask, mg, fg, bg);
-  return inlayLogoSVG(m, o, funcMask, mg, fg);
-}
-
-function inlayLogoSVG(
-  m: QRMatrix,
-  o: QRRenderOptions,
-  funcMask: Uint8Array,
-  mg: number,
-  fg: string,
-): string {
-  const region = o.logoN;
+): void {
   const grid = o.logoGrid;
-  if (!grid || grid.length !== region * region) return "";
+  if (!grid || o.logoN < 3 || o.logoN > m.size) return;
   const size = m.size;
+
+  if (o.logoMode === "stitch") {
+    const n = o.logoN;
+    const res = Math.max(1, Math.round(o.logoRes));
+    const N = n * res;
+    if (grid.length !== N * N) return;
+    const ox = Math.floor((size - n) / 2);
+    const u = 1 / res;
+
+    /* pass 1 — the dithered halftone (dark subpixels only; logo region starts clean),
+       skipping cells under functional patterns and merging horizontal runs */
+    for (let j = 0; j < N; j++) {
+      const my = ox + Math.floor(j / res);
+      const maskRow = my * size;
+      const rowOff = j * N;
+      const ry = mg + ox + j * u;
+      let i = 0;
+      while (i < N) {
+        const mx = ox + Math.floor(i / res);
+        if (funcMask[maskRow + mx] !== 0) {
+          i = (Math.floor(i / res) + 1) * res;
+          continue;
+        }
+        if (grid[rowOff + i] !== 1) {
+          i++;
+          continue;
+        }
+        const start = i;
+        i++;
+        while (
+          i < N &&
+          grid[rowOff + i] === 1 &&
+          funcMask[maskRow + ox + Math.floor(i / res)] === 0
+        ) {
+          i++;
+        }
+        commands.push({
+          kind: "rect",
+          x: mg + ox + start * u,
+          y: ry,
+          w: (i - start) * u,
+          h: u,
+          fill: o.fg,
+          seam: "halftone",
+        });
+      }
+    }
+
+    /* pass 2 — the complete code over the image, grouped by polarity so SVG
+       emits at most one <path> per colour while preserving exact geometry */
+    const pass2Bg: DrawCommand[] = [];
+    const pass2Fg: DrawCommand[] = [];
+    const transparentBg = o.bg === "transparent";
+
+    for (let y = ox; y < ox + n; y++) {
+      const maskRow = y * size;
+      const Y = mg + y;
+      let x = ox;
+      while (x < ox + n) {
+        const flag = funcMask[maskRow + x];
+        if ((flag & FINDER_BIT) !== 0) {
+          x++;
+          continue;
+        }
+        if (flag !== 0) {
+          /* alignment / timing / format / version stay solid for scan safety.
+             Dark functional modules are already drawn in the base pass; repaint
+             light functional modules when bg is opaque to clip halftone bleed. */
+          if (!transparentBg && !m.get(x, y)) {
+            const start = x;
+            x++;
+            while (
+              x < ox + n &&
+              funcMask[maskRow + x] === FUNC_BIT &&
+              !m.get(x, y)
+            ) {
+              x++;
+            }
+            pass2Bg.push({
+              kind: "rect",
+              x: mg + start,
+              y: Y,
+              w: x - start,
+              h: 1,
+              fill: o.bg,
+              seam: "module",
+            });
+          } else {
+            x++;
+          }
+          continue;
+        }
+
+        /* data modules as centred dots in their own polarity — dark ink dots
+           and light field dots — so the code reads as a dense lattice and the
+           picture only shows in the gaps */
+        const dark = m.get(x, y);
+        if (dark || !transparentBg) {
+          const X = mg + x;
+          const fill = dark ? o.fg : o.bg;
+          const target = dark ? pass2Fg : pass2Bg;
+          if (o.dotStyle === "dots") {
+            target.push({
+              kind: "circle",
+              cx: X + 0.5,
+              cy: Y + 0.5,
+              r: STITCH_DOT_RADIUS,
+              fill,
+              seam: "none",
+            });
+          } else if (o.dotStyle === "rounded") {
+            target.push({
+              kind: "roundRect",
+              x: X + STITCH_ROUNDED_OFFSET,
+              y: Y + STITCH_ROUNDED_OFFSET,
+              w: STITCH_ROUNDED_SIZE,
+              h: STITCH_ROUNDED_SIZE,
+              rx: STITCH_ROUNDED_RADIUS,
+              fill,
+              seam: "none",
+            });
+          } else {
+            target.push({
+              kind: "rect",
+              x: X + STITCH_SQUARE_OFFSET,
+              y: Y + STITCH_SQUARE_OFFSET,
+              w: STITCH_SQUARE_SIZE,
+              h: STITCH_SQUARE_SIZE,
+              fill,
+              seam: "none",
+            });
+          }
+        }
+        x++;
+      }
+    }
+
+    for (const cmd of pass2Bg) commands.push(cmd);
+    for (const cmd of pass2Fg) commands.push(cmd);
+    return;
+  }
+
+  /* inlay — replace non-functional data modules in the centred logo region
+     (dark cells only, run-length merged; logo region starts clean) */
+  const region = o.logoN;
+  if (grid.length !== region * region) return;
   const ox = Math.floor((size - region) / 2);
-  const cmds: string[] = [];
   for (let j = 0; j < region; j++) {
     const y = ox + j;
     const py = mg + y;
@@ -494,152 +701,32 @@ function inlayLogoSVG(
       while (i < region && funcMask[maskRow + ox + i] === 0 && grid[rowOff + i] === 1) {
         i++;
       }
-      const len = i - start;
-      cmds.push(`M${mg + ox + start} ${py}h${len}v1h-${len}z`);
+      commands.push({
+        kind: "rect",
+        x: mg + ox + start,
+        y: py,
+        w: i - start,
+        h: 1,
+        fill: o.fg,
+        seam: "module",
+      });
     }
   }
-  return cmds.length > 0 ? `<path d="${cmds.join("")}" fill="${fg}"/>` : "";
-}
-
-function stitchLogoSVG(
-  m: QRMatrix,
-  o: QRRenderOptions,
-  funcMask: Uint8Array,
-  mg: number,
-  fg: string,
-  bg: string,
-): string {
-  const n = o.logoN;
-  const res = Math.max(1, Math.round(o.logoRes));
-  const N = n * res;
-  const grid = o.logoGrid;
-  if (!grid || grid.length !== N * N) return "";
-  const size = m.size;
-  const ox = Math.floor((size - n) / 2);
-  const u = 1 / res;
-  const hStr = f(u + 0.02); /* slight overlap kills anti-aliasing seams */
-
-  /* pass 1 — the dithered halftone (dark subpixels only; logo region starts clean),
-     skipping cells under functional patterns */
-  const xCoords = new Array<string>(N);
-  const wCoords = new Array<string>(N + 1);
-  for (let i = 0; i < N; i++) xCoords[i] = f(mg + ox + i * u);
-  for (let len = 1; len <= N; len++) wCoords[len] = f(len * u + 0.02);
-
-  const halftone: string[] = [];
-  for (let j = 0; j < N; j++) {
-    const my = ox + Math.floor(j / res);
-    const maskRow = my * size;
-    const rowOff = j * N;
-    const ry = xCoords[j];
-    let i = 0;
-    while (i < N) {
-      const mx = ox + Math.floor(i / res);
-      if (funcMask[maskRow + mx] !== 0) {
-        i = (Math.floor(i / res) + 1) * res;
-        continue;
-      }
-      if (grid[rowOff + i] !== 1) {
-        i++;
-        continue;
-      }
-      const start = i;
-      i++;
-      while (
-        i < N &&
-        grid[rowOff + i] === 1 &&
-        funcMask[maskRow + ox + Math.floor(i / res)] === 0
-      ) {
-        i++;
-      }
-      const rw = wCoords[i - start];
-      halftone.push(`M${xCoords[start]} ${ry}h${rw}v${hStr}h-${rw}z`);
-    }
-  }
-
-  /* pass 2 — the complete code over the image */
-  const pass2Fg: string[] = [];
-  const pass2Bg: string[] = [];
-  const transparentBg = o.bg === "transparent";
-  const dotStyle = o.dotStyle;
-  const xOff = dotStyle === "dots" ? 0.23 : dotStyle === "rounded" ? 0.38 : 0.19;
-  const yOff = dotStyle === "dots" ? 0.5 : dotStyle === "rounded" ? 0.21 : 0.19;
-  const dotX = new Array<string>(n);
-  for (let i = 0; i < n; i++) dotX[i] = f(mg + ox + i + xOff);
-
-  for (let y = ox; y < ox + n; y++) {
-    const maskRow = y * size;
-    const Y = mg + y;
-    const dotY = f(Y + yOff);
-    let x = ox;
-    while (x < ox + n) {
-      const flag = funcMask[maskRow + x];
-      if ((flag & FINDER_BIT) !== 0) {
-        x++;
-        continue;
-      }
-      if (flag !== 0) {
-        /* alignment / timing / format / version stay solid for scan safety.
-           Dark functional modules are already drawn in the base pass; repaint
-           light functional modules when bg is opaque to clip any 0.02 halftone bleed. */
-        if (!transparentBg && !m.get(x, y)) {
-          const start = x;
-          x++;
-          while (
-            x < ox + n &&
-            funcMask[maskRow + x] === FUNC_BIT &&
-            !m.get(x, y)
-          ) {
-            x++;
-          }
-          const len = x - start;
-          pass2Bg.push(`M${mg + start} ${Y}h${len}v1h-${len}z`);
-        } else {
-          x++;
-        }
-        continue;
-      }
-
-      /* data modules as centred dots in their own polarity — dark ink dots
-         and light field dots — so the code reads as a dense lattice and the
-         picture only shows in the gaps */
-      const dark = m.get(x, y);
-      if (dark || !transparentBg) {
-        const dx = dotX[x - ox];
-        const target = dark ? pass2Fg : pass2Bg;
-        if (dotStyle === "dots") {
-          target.push(`M${dx} ${dotY}a.27 .27 0 1 0 .54 0a.27 .27 0 1 0 -.54 0z`);
-        } else if (dotStyle === "rounded") {
-          target.push(`M${dx} ${dotY}${STITCH_ROUNDED_SUFFIX}`);
-        } else {
-          target.push(`M${dx} ${dotY}h.62v.62h-.62z`);
-        }
-      }
-      x++;
-    }
-  }
-
-  let out = "";
-  if (halftone.length > 0) out += `<path d="${halftone.join("")}" fill="${fg}"/>`;
-  if (pass2Bg.length > 0) out += `<path d="${pass2Bg.join("")}" fill="${bg}"/>`;
-  if (pass2Fg.length > 0) out += `<path d="${pass2Fg.join("")}" fill="${fg}"/>`;
-  return out;
 }
 
 /**
- * Renders a QR matrix to an SVG string. Dynamic attribute content (fg/bg
- * colours, which originate from user input) is escaped via esc(); the two
- * innerHTML sinks (preview card, print sheet) additionally sanitize with
- * DOMPurify as defense-in-depth.
+ * Computes the complete renderer-agnostic five-stage QR draw plan in
+ * module-grid coordinates: background fill, data modules, three finder
+ * patterns, inlay replacement, and two-pass stitch halftone compositing.
  */
-export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
+function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
   const size = m.size;
   const funcMask = getFunctionalMask(m.version, size);
   const mg = o.margin;
   const total = size + mg * 2;
-  const crisp = o.dotStyle === "square" ? ` shape-rendering="crispEdges"` : "";
-  const fg = esc(o.fg);
-  const bg = esc(o.bg);
+  const commands: DrawCommand[] = [
+    { kind: "rect", x: 0, y: 0, w: total, h: total, fill: o.bg, seam: "background" },
+  ];
 
   const logoN = o.logoN;
   const logoRes = Math.max(1, Math.round(o.logoRes));
@@ -655,7 +742,6 @@ export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
 
   const isSquare = o.dotStyle === "square";
   const isDots = o.dotStyle === "dots";
-  const basePath: string[] = [];
 
   for (let y = 0; y < size; y++) {
     const py = y + mg;
@@ -687,34 +773,134 @@ export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
           if (!nextFunc && (!isSquare || (inLogoY && x >= logoOx && x < logoEnd))) break;
           x++;
         }
-        const len = x - start;
-        basePath.push(`M${start + mg} ${py}h${len}v1h-${len}z`);
+        commands.push({
+          kind: "rect",
+          x: start + mg,
+          y: py,
+          w: x - start,
+          h: 1,
+          fill: o.fg,
+          seam: "module",
+        });
       } else {
         const px_ = x + mg;
         if (isDots) {
-          basePath.push(`M${f(px_ + 0.06)} ${f(py + 0.5)}a.44 .44 0 1 0 .88 0a.44 .44 0 1 0 -.88 0z`);
+          commands.push({
+            kind: "circle",
+            cx: px_ + 0.5,
+            cy: py + 0.5,
+            r: DATA_DOT_RADIUS,
+            fill: o.fg,
+            seam: "none",
+          });
         } else {
-          basePath.push(`M${f(px_ + 0.36)} ${f(py + 0.06)}${BASE_ROUNDED_SUFFIX}`);
+          commands.push({
+            kind: "roundRect",
+            x: px_ + DATA_ROUNDED_OFFSET,
+            y: py + DATA_ROUNDED_OFFSET,
+            w: DATA_ROUNDED_SIZE,
+            h: DATA_ROUNDED_SIZE,
+            rx: DATA_ROUNDED_RADIUS,
+            fill: o.fg,
+            seam: "none",
+          });
         }
         x++;
       }
     }
   }
 
-  let body = `<rect width="${total}" height="${total}" fill="${bg}"/>`;
-  if (basePath.length > 0) body += `<path d="${basePath.join("")}" fill="${fg}"/>`;
+  pushFinderCommands(commands, mg, mg, o);
+  pushFinderCommands(commands, mg + size - 7, mg, o);
+  pushFinderCommands(commands, mg, mg + size - 7, o);
 
-  const roundedCorner = o.cornerStyle === "rounded";
-  body += finderSVG(mg, mg, roundedCorner, fg, bg);
-  body += finderSVG(mg + size - 7, mg, roundedCorner, fg, bg);
-  body += finderSVG(mg, mg + size - 7, roundedCorner, fg, bg);
+  if (hasLogo) pushLogoCommands(commands, m, o, funcMask, mg);
 
-  if (hasLogo) body += mergedLogoSVG(m, o, funcMask, mg, fg, bg);
+  return { total, commands };
+}
+
+/* ------------------------------------------------------------------ */
+/* SVG renderer                                                        */
+/* ------------------------------------------------------------------ */
+
+const f = (n: number) => (Math.round(n * 1000) / 1000).toString();
+const fc = (n: number) => f(n).replace(/^0\./, ".");
+
+/** Escape dynamic string content for SVG attributes (fg/bg colours etc.). */
+const esc = (s: string) =>
+  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function commandToPathData(cmd: DrawCommand): string {
+  if (cmd.kind === "circle") {
+    const r = fc(cmd.r);
+    const d = fc(cmd.r * 2);
+    return `M${f(cmd.cx - cmd.r)} ${f(cmd.cy)}a${r} ${r} 0 1 0 ${d} 0a${r} ${r} 0 1 0 -${d} 0z`;
+  }
+  if (cmd.kind === "roundRect") {
+    const rx = fc(cmd.rx);
+    const sw = fc(cmd.w - cmd.rx * 2);
+    const sh = fc(cmd.h - cmd.rx * 2);
+    return (
+      `M${f(cmd.x + cmd.rx)} ${f(cmd.y)}` +
+      `h${sw}a${rx} ${rx} 0 0 1 ${rx} ${rx}` +
+      `v${sh}a${rx} ${rx} 0 0 1 -${rx} ${rx}` +
+      `h-${sw}a${rx} ${rx} 0 0 1 -${rx} -${rx}` +
+      `v-${sh}a${rx} ${rx} 0 0 1 ${rx} -${rx}z`
+    );
+  }
+  const overlap = cmd.seam === "halftone" ? SVG_HALFTONE_OVERLAP : 0;
+  const w = fc(cmd.w + overlap);
+  const h = fc(cmd.h + overlap);
+  return `M${f(cmd.x)} ${f(cmd.y)}h${w}v${h}h-${w}z`;
+}
+
+/**
+ * Renders a QR matrix to an SVG string. Dynamic attribute content (fg/bg
+ * colours, which originate from user input) is escaped via esc(); the two
+ * innerHTML sinks (preview card, print sheet) additionally sanitize with
+ * DOMPurify as defense-in-depth.
+ */
+export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
+  const plan = buildDrawPlan(m, o);
+  const crisp = o.dotStyle === "square" ? ` shape-rendering="crispEdges"` : "";
+  const parts: string[] = [];
+  let batchFill: string | null = null;
+  let batchCmds: string[] = [];
+
+  const flushBatch = () => {
+    if (batchCmds.length > 0 && batchFill !== null) {
+      parts.push(`<path d="${batchCmds.join("")}" fill="${esc(batchFill)}"/>`);
+      batchCmds = [];
+      batchFill = null;
+    }
+  };
+
+  for (const cmd of plan.commands) {
+    if (cmd.kind === "rect" && cmd.seam === "background") {
+      flushBatch();
+      parts.push(`<rect width="${f(cmd.w)}" height="${f(cmd.h)}" fill="${esc(cmd.fill)}"/>`);
+      continue;
+    }
+    if (cmd.kind === "roundRect" && cmd.standalone) {
+      flushBatch();
+      parts.push(
+        `<rect x="${f(cmd.x)}" y="${f(cmd.y)}" width="${f(cmd.w)}" height="${f(cmd.h)}" rx="${f(cmd.rx)}" fill="${esc(cmd.fill)}"/>`,
+      );
+      continue;
+    }
+
+    if (batchFill !== cmd.fill) {
+      flushBatch();
+      batchFill = cmd.fill;
+    }
+    batchCmds.push(commandToPathData(cmd));
+  }
+  flushBatch();
 
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ` +
-    `viewBox="0 0 ${total} ${total}" width="${px}" height="${px}"${crisp} role="img" aria-label="QR code">` +
-    body +
+    `viewBox="0 0 ${plan.total} ${plan.total}" width="${px}" height="${px}"${crisp} role="img" aria-label="QR code">` +
+    parts.join("") +
     `</svg>`
   );
 }
@@ -750,128 +936,47 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
+function drawCommandCanvas(
+  ctx: CanvasRenderingContext2D,
+  cmd: DrawCommand,
+  s: number,
+  px: number,
+): void {
+  ctx.fillStyle = cmd.fill;
+  if (cmd.kind === "circle") {
+    ctx.beginPath();
+    ctx.arc(cmd.cx * s, cmd.cy * s, cmd.r * s, 0, Math.PI * 2);
+    ctx.fill();
+    return;
+  }
+  if (cmd.kind === "roundRect") {
+    rr(ctx, cmd.x * s, cmd.y * s, cmd.w * s, cmd.h * s, cmd.rx * s);
+    ctx.fill();
+    return;
+  }
+  if (cmd.seam === "background") {
+    ctx.fillRect(0, 0, px, px);
+    return;
+  }
+  const overlap =
+    cmd.seam === "module" || cmd.seam === "halftone" ? CANVAS_SEAM_OVERLAP_PX : 0;
+  ctx.fillRect(cmd.x * s, cmd.y * s, cmd.w * s + overlap, cmd.h * s + overlap);
+}
+
 export async function renderCanvas(
   m: QRMatrix,
   o: QRRenderOptions,
   px: number,
 ): Promise<HTMLCanvasElement> {
-  const total = m.size + o.margin * 2;
-  const s = px / total;
+  const plan = buildDrawPlan(m, o);
+  const s = px / plan.total;
   const canvas = document.createElement("canvas");
   canvas.width = px;
   canvas.height = px;
   const ctx = canvas.getContext("2d")!;
-  const centers = alignmentCenters(m.version);
 
-  ctx.fillStyle = o.bg;
-  ctx.fillRect(0, 0, px, px);
-
-  const module = (x: number, y: number, styled: boolean) => {
-    const X = (x + o.margin) * s;
-    const Y = (y + o.margin) * s;
-    ctx.fillStyle = o.fg;
-    if (o.dotStyle === "dots" && styled) {
-      ctx.beginPath();
-      ctx.arc(X + s / 2, Y + s / 2, s * 0.44, 0, Math.PI * 2);
-      ctx.fill();
-    } else if (o.dotStyle === "rounded" && styled) {
-      rr(ctx, X + s * 0.06, Y + s * 0.06, s * 0.88, s * 0.88, s * 0.3);
-      ctx.fill();
-    } else {
-      ctx.fillRect(X, Y, s + 0.5, s + 0.5);
-    }
-  };
-
-  for (let y = 0; y < m.size; y++) {
-    for (let x = 0; x < m.size; x++) {
-      if (!m.get(x, y) || inFinderRegion(x, y, m.size)) continue;
-      module(x, y, !isFunctional(x, y, m.size, centers));
-    }
-  }
-
-  const finder = (ox: number, oy: number) => {
-    const X = (ox + o.margin) * s;
-    const Y = (oy + o.margin) * s;
-    const rounded = o.cornerStyle === "rounded";
-    ctx.fillStyle = o.fg;
-    rr(ctx, X, Y, 7 * s, 7 * s, rounded ? 2.3 * s : 0);
-    ctx.fill();
-    ctx.fillStyle = o.bg;
-    rr(ctx, X + s, Y + s, 5 * s, 5 * s, rounded ? 1.5 * s : 0);
-    ctx.fill();
-    ctx.fillStyle = o.fg;
-    rr(ctx, X + 2 * s, Y + 2 * s, 3 * s, 3 * s, rounded ? 1.05 * s : 0);
-    ctx.fill();
-  };
-
-  finder(0, 0);
-  finder(m.size - 7, 0);
-  finder(0, m.size - 7);
-
-  /* logo — inlay replaces data modules; stitch lays a halftone down and
-     repaints the complete code over it */
-  if (o.logoGrid && o.logoN >= 3 && o.logoN <= m.size) {
-    if (o.logoMode === "stitch") {
-      const n = o.logoN;
-      const res = Math.max(1, Math.round(o.logoRes));
-      const N = n * res;
-      if (o.logoGrid.length === N * N) {
-        const ox = Math.floor((m.size - n) / 2);
-        const u = s / res;
-        const w = u + 0.5;
-        for (let j = 0; j < N; j++) {
-          for (let i = 0; i < N; i++) {
-            const mx = ox + Math.floor(i / res);
-            const my = ox + Math.floor(j / res);
-            if (isFunctional(mx, my, m.size, centers)) continue;
-            ctx.fillStyle = o.logoGrid[j * N + i] === 1 ? o.fg : o.bg;
-            ctx.fillRect((ox + i / res + o.margin) * s, (ox + j / res + o.margin) * s, w, w);
-          }
-        }
-        for (let y = ox; y < ox + n; y++) {
-          for (let x = ox; x < ox + n; x++) {
-            if (inFinderRegion(x, y, m.size)) continue;
-            const X = (x + o.margin) * s;
-            const Y = (y + o.margin) * s;
-            if (isFunctional(x, y, m.size, centers)) {
-              ctx.fillStyle = m.get(x, y) ? o.fg : o.bg;
-              ctx.fillRect(X, Y, s + 0.5, s + 0.5);
-            } else {
-              /* dark ink dots AND light field dots — the two-colour lattice */
-              const dark = m.get(x, y);
-              if (!dark && o.bg === "transparent") continue;
-              ctx.fillStyle = dark ? o.fg : o.bg;
-              if (o.dotStyle === "dots") {
-                ctx.beginPath();
-                ctx.arc(X + s / 2, Y + s / 2, s * 0.27, 0, Math.PI * 2);
-                ctx.fill();
-              } else if (o.dotStyle === "rounded") {
-                rr(ctx, X + s * 0.21, Y + s * 0.21, s * 0.58, s * 0.58, s * 0.17);
-                ctx.fill();
-              } else {
-                ctx.fillRect(X + s * 0.19, Y + s * 0.19, s * 0.62, s * 0.62);
-              }
-            }
-          }
-        }
-      }
-    } else {
-      const region = o.logoN;
-      if (o.logoGrid.length === region * region) {
-        const ox = Math.floor((m.size - region) / 2);
-        for (let j = 0; j < region; j++) {
-          for (let i = 0; i < region; i++) {
-            const x = ox + i;
-            const y = ox + j;
-            /* only true data modules may be swapped — functional patterns stay intact */
-            if (isFunctional(x, y, m.size, centers)) continue;
-            const dark = o.logoGrid[j * region + i] === 1;
-            ctx.fillStyle = dark ? o.fg : o.bg;
-            ctx.fillRect((x + o.margin) * s, (y + o.margin) * s, s + 0.5, s + 0.5);
-          }
-        }
-      }
-    }
+  for (const cmd of plan.commands) {
+    drawCommandCanvas(ctx, cmd, s, px);
   }
 
   return canvas;
