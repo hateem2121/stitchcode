@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState, type HTMLInputTypeAttribute } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import {
   Link as LinkIcon,
@@ -15,7 +15,7 @@ import {
   BookOpen,
   Globe,
 } from "lucide-react";
-import type { QRType, FormState } from "../lib/payloads";
+import type { QRType, FormState, ValidationField, ValidationResult } from "../lib/payloads";
 import { QR_TYPE_META } from "../lib/payloads";
 import { IndustrialCard, Tele, Tip, useToast } from "./ui";
 
@@ -109,29 +109,48 @@ const SURPRISES = [
   "Knock knock. Who's there? QR. QR who? QR you ready for a laugh yet?",
 ];
 
+const EMPTY_VALIDATION: ValidationResult = { fields: {}, form: [], errors: [] };
+
 export function ContentForms({
   type,
   setType,
   forms,
   patch,
+  validation = EMPTY_VALIDATION,
 }: {
   type: QRType;
   setType: (t: QRType) => void;
   forms: FormState;
   patch: (fn: (f: FormState) => FormState) => void;
+  validation?: ValidationResult;
 }) {
   const toast = useToast();
+  const [touched, setTouched] = useState<Partial<Record<ValidationField, boolean>>>({});
+
+  const touch = (field: ValidationField) =>
+    setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+
+  const fieldError = (field: ValidationField): string | undefined =>
+    touched[field] ? validation.fields[field] : undefined;
+
+  const visibleFieldErrorCount = (Object.keys(validation.fields) as ValidationField[]).filter(
+    (field) => touched[field] && Boolean(validation.fields[field]),
+  ).length;
+  const hasVisibleErrors = visibleFieldErrorCount > 0 || validation.form.length > 0;
+
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     patch((f) => ({ ...f, [key]: value }));
 
   const surprise = () => {
     const msg = SURPRISES[Math.floor(Math.random() * SURPRISES.length)];
+    setTouched({});
     setType("text");
     patch((f) => ({ ...f, text: msg }));
     toast("success", "Surprise loaded — check your code!");
   };
 
   const loadIdea = (idea: (typeof IDEAS)[number]) => {
+    setTouched({});
     setType(idea.type);
     patch((f) => idea.apply(f));
     toast("success", `${idea.label} loaded into the form`);
@@ -152,9 +171,17 @@ export function ContentForms({
             >
               <Dice5 size={13} /> Surprise me!
             </button>
-            <Tele tone="ok" className="hidden sm:inline-flex">
-              <ShieldCheck size={11} /> checked as you type
-            </Tele>
+            {hasVisibleErrors ? (
+              <Tele tone="danger" className="hidden sm:inline-flex">
+                {visibleFieldErrorCount > 0
+                  ? `${visibleFieldErrorCount} ${visibleFieldErrorCount === 1 ? "field needs" : "fields need"} fixing`
+                  : "fix form errors"}
+              </Tele>
+            ) : (
+              <Tele tone="ok" className="hidden sm:inline-flex">
+                <ShieldCheck size={11} /> checked as you type
+              </Tele>
+            )}
           </span>
         </div>
 
@@ -203,12 +230,18 @@ export function ContentForms({
               <>
                 <TextInput
                   label="Your link"
+                  type="url"
                   value={forms.url}
-                  onChange={(v) => set("url", v)}
+                  onChange={(v) => {
+                    touch("url");
+                    set("url", v);
+                  }}
+                  onBlur={() => touch("url")}
+                  error={fieldError("url")}
                   placeholder="your-site.com"
                   tip="Don't worry about the https:// part — we add it for you."
                 />
-                {forms.url && !/^https:\/\//i.test(forms.url.trim()) && (
+                {/^http:\/\//i.test(forms.url.trim()) && (
                   <Note tone="warn">Plain HTTP — most phones will flag this as insecure.</Note>
                 )}
               </>
@@ -218,7 +251,12 @@ export function ContentForms({
               <TextArea
                 label="Your message"
                 value={forms.text}
-                onChange={(v) => set("text", v)}
+                onChange={(v) => {
+                  touch("text");
+                  set("text", v);
+                }}
+                onBlur={() => touch("text")}
+                error={fieldError("text")}
                 placeholder="Type anything you want people to read when they scan…"
                 rows={4}
               />
@@ -229,18 +267,31 @@ export function ContentForms({
                 <TextInput
                   label="Network name (SSID)"
                   value={forms.wifi.ssid}
-                  onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, ssid: v } }))}
+                  onChange={(v) => {
+                    touch("wifi.ssid");
+                    patch((f) => ({ ...f, wifi: { ...f.wifi, ssid: v } }));
+                  }}
+                  onBlur={() => touch("wifi.ssid")}
+                  error={fieldError("wifi.ssid")}
                   placeholder="Studio-Guest"
                 />
                 <div className="grid grid-cols-2 gap-3">
                   <SegEnc
                     value={forms.wifi.encryption}
-                    onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, encryption: v } }))}
+                    onChange={(v) => {
+                      if (v !== "nopass") touch("wifi.password");
+                      patch((f) => ({ ...f, wifi: { ...f.wifi, encryption: v } }));
+                    }}
                   />
                   <TextInput
                     label="Password"
                     value={forms.wifi.password}
-                    onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, password: v } }))}
+                    onChange={(v) => {
+                      touch("wifi.password");
+                      patch((f) => ({ ...f, wifi: { ...f.wifi, password: v } }));
+                    }}
+                    onBlur={() => touch("wifi.password")}
+                    error={fieldError("wifi.password")}
                     placeholder="••••••••"
                     disabled={forms.wifi.encryption === "nopass"}
                   />
@@ -265,13 +316,22 @@ export function ContentForms({
                   <TextInput
                     label="First name"
                     value={forms.vcard.firstName}
-                    onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, firstName: v } }))}
+                    onChange={(v) => {
+                      touch("vcard.firstName");
+                      patch((f) => ({ ...f, vcard: { ...f.vcard, firstName: v } }));
+                    }}
+                    onBlur={() => touch("vcard.firstName")}
+                    error={fieldError("vcard.firstName")}
                     placeholder="Ada"
                   />
                   <TextInput
                     label="Last name"
                     value={forms.vcard.lastName}
-                    onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, lastName: v } }))}
+                    onChange={(v) => {
+                      touch("vcard.firstName");
+                      patch((f) => ({ ...f, vcard: { ...f.vcard, lastName: v } }));
+                    }}
+                    onBlur={() => touch("vcard.firstName")}
                     placeholder="Lovelace"
                   />
                 </div>
@@ -290,19 +350,27 @@ export function ContentForms({
                 <div className="grid grid-cols-2 gap-3">
                   <TextInput
                     label="Phone"
+                    type="tel"
                     value={forms.vcard.phone}
                     onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, phone: v } }))}
                     placeholder="+44 20 7946 0000"
                   />
                   <TextInput
                     label="Email"
+                    type="email"
                     value={forms.vcard.email}
-                    onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, email: v } }))}
+                    onChange={(v) => {
+                      touch("vcard.email");
+                      patch((f) => ({ ...f, vcard: { ...f.vcard, email: v } }));
+                    }}
+                    onBlur={() => touch("vcard.email")}
+                    error={fieldError("vcard.email")}
                     placeholder="ada@engines.co"
                   />
                 </div>
                 <TextInput
                   label="Website"
+                  type="url"
                   value={forms.vcard.website}
                   onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, website: v } }))}
                   placeholder="https://engines.co"
@@ -314,8 +382,14 @@ export function ContentForms({
               <>
                 <TextInput
                   label="To"
+                  type="email"
                   value={forms.email.to}
-                  onChange={(v) => patch((f) => ({ ...f, email: { ...f.email, to: v } }))}
+                  onChange={(v) => {
+                    touch("email.to");
+                    patch((f) => ({ ...f, email: { ...f.email, to: v } }));
+                  }}
+                  onBlur={() => touch("email.to")}
+                  error={fieldError("email.to")}
                   placeholder="hello@studio.co"
                 />
                 <TextInput
@@ -338,8 +412,14 @@ export function ContentForms({
               <>
                 <TextInput
                   label="Phone number"
+                  type="tel"
                   value={forms.sms.number}
-                  onChange={(v) => patch((f) => ({ ...f, sms: { ...f.sms, number: v } }))}
+                  onChange={(v) => {
+                    touch("sms.number");
+                    patch((f) => ({ ...f, sms: { ...f.sms, number: v } }));
+                  }}
+                  onBlur={() => touch("sms.number")}
+                  error={fieldError("sms.number")}
                   placeholder="+44 7700 900123"
                 />
                 <TextArea
@@ -355,12 +435,24 @@ export function ContentForms({
             {type === "phone" && (
               <TextInput
                 label="Phone number"
+                type="tel"
                 value={forms.phone}
-                onChange={(v) => set("phone", v)}
+                onChange={(v) => {
+                  touch("phone");
+                  set("phone", v);
+                }}
+                onBlur={() => touch("phone")}
+                error={fieldError("phone")}
                 placeholder="+44 7700 900123"
                 tip="Use full international format for cross-border scans."
               />
             )}
+
+            {validation.form.map((msg) => (
+              <Note key={msg} tone="danger">
+                {msg}
+              </Note>
+            ))}
           </Tabs.Content>
         </Tabs.Root>
       </div>
@@ -372,20 +464,28 @@ export function ContentForms({
 
 function TextInput({
   label,
+  type = "text",
   value,
   onChange,
+  onBlur,
+  error,
   placeholder,
   tip,
   disabled,
 }: {
   label: string;
+  type?: HTMLInputTypeAttribute;
   value: string;
   onChange: (v: string) => void;
+  onBlur?: () => void;
+  error?: string;
   placeholder?: string;
   tip?: string;
   disabled?: boolean;
 }) {
   const id = useId();
+  const errorId = `${id}-error`;
+  const hasError = Boolean(error) && !disabled;
   return (
     <div className={disabled ? "opacity-45" : ""}>
       <label
@@ -397,12 +497,25 @@ function TextInput({
       </label>
       <input
         id={id}
+        type={type}
         value={value}
         disabled={disabled}
+        aria-invalid={hasError ? "true" : undefined}
+        aria-describedby={hasError ? errorId : undefined}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
         placeholder={placeholder}
-        className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
+        className={`w-full rounded-full border-[1.5px] bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none ${
+          hasError
+            ? "border-danger focus:ring-2 focus:ring-danger/25"
+            : "border-ink"
+        }`}
       />
+      {hasError && (
+        <p id={errorId} role="alert" className="mt-1.5 px-1 text-[11.5px] font-bold text-danger">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -411,16 +524,22 @@ function TextArea({
   label,
   value,
   onChange,
+  onBlur,
+  error,
   placeholder,
   rows = 4,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
+  onBlur?: () => void;
+  error?: string;
   placeholder?: string;
   rows?: number;
 }) {
   const id = useId();
+  const errorId = `${id}-error`;
+  const hasError = Boolean(error);
   return (
     <div>
       <label htmlFor={id} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
@@ -429,11 +548,23 @@ function TextArea({
       <textarea
         id={id}
         value={value}
+        aria-invalid={hasError ? "true" : undefined}
+        aria-describedby={hasError ? errorId : undefined}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
         placeholder={placeholder}
         rows={rows}
-        className="w-full resize-none rounded-[12px] border-[1.5px] border-ink bg-surface px-4 py-2.5 text-[13px] font-semibold leading-relaxed text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
+        className={`w-full resize-none rounded-[12px] border-[1.5px] bg-surface px-4 py-2.5 text-[13px] font-semibold leading-relaxed text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none ${
+          hasError
+            ? "border-danger focus:ring-2 focus:ring-danger/25"
+            : "border-ink"
+        }`}
       />
+      {hasError && (
+        <p id={errorId} role="alert" className="mt-1.5 px-1 text-[11.5px] font-bold text-danger">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -475,6 +606,7 @@ function SegEnc({
 function Note({ children, tone }: { children: React.ReactNode; tone: "warn" | "danger" }) {
   return (
     <p
+      role={tone === "danger" ? "alert" : "note"}
       className={`flex items-center gap-2 rounded-[10px] border px-3 py-2 text-[11.5px] font-bold ${
         tone === "warn" ? "border-warn/50 bg-warn/10 text-warn" : "border-danger/50 bg-danger/10 text-danger"
       }`}

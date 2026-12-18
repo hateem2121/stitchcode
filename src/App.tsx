@@ -11,7 +11,7 @@ import {
   type ThemeId,
 } from "./lib/themes";
 import type { QRType, FormState } from "./lib/payloads";
-import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
+import { DEFAULT_FORMS, buildPayload, summarize, validateFields } from "./lib/payloads";
 import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance } from "./lib/qr";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
 import { ToastProvider, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
@@ -638,21 +638,22 @@ function Workbench() {
   const payload = useMemo(() => buildPayload(type, forms), [type, forms]);
 
   /* blocking validation problems, checked against the SELECTED EC level so
-     over-capacity payloads surface here instead of silently blanking the
-     preview */
-  const validationErrors = useMemo(
-    () => (payload ? validate(type, forms, style.ec) : []),
-    [payload, type, forms, style.ec],
+     over-capacity and incomplete payloads gate matrix creation, exports,
+     and history autosave */
+  const validation = useMemo(
+    () => validateFields(type, forms, style.ec),
+    [type, forms, style.ec],
   );
+  const validationErrors = validation.errors;
 
   const matrix: QRMatrix | null = useMemo(() => {
-    if (!payload) return null;
+    if (!payload || validationErrors.length > 0) return null;
     try {
       return createMatrix(payload, style.ec);
     } catch {
       return null; // payload over capacity for this EC level
     }
-  }, [payload, style.ec]);
+  }, [payload, style.ec, validationErrors.length]);
 
   /* rasterise the uploaded mark into a module grid for the merge */
   const { grid: logoGrid, n: logoN, warning: logoWarning } = useLogoGrid(
@@ -680,7 +681,7 @@ function Workbench() {
   /* autosave history (debounced). The updater is PURE — ids and timestamps
      are created outside it, and persistence happens in the effect below. */
   useEffect(() => {
-    if (!payload || !matrix || !historyLoaded) return;
+    if (!payload || !matrix || validationErrors.length > 0 || !historyLoaded) return;
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       const item: HistoryItem = {
@@ -700,7 +701,7 @@ function Workbench() {
     return () => {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
     };
-  }, [payload, matrix, type, forms, style, historyLoaded]);
+  }, [payload, matrix, validationErrors.length, type, forms, style, historyLoaded]);
 
   /* single persistence point: every history change (autosave, remove, clear)
      flows through here — debounced, with quota rescue */
@@ -805,7 +806,13 @@ function Workbench() {
 
       <div className="space-y-6">
         <Reveal>
-          <ContentForms type={type} setType={setType} forms={forms} patch={setForms} />
+          <ContentForms
+            type={type}
+            setType={setType}
+            forms={forms}
+            patch={setForms}
+            validation={validation}
+          />
         </Reveal>
         {/* on desktop the live proof sits side-by-side with the style settings */}
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
