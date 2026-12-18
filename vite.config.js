@@ -67,7 +67,7 @@ export default defineConfig({
     },
   },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         index: "index.html",
       },
@@ -75,7 +75,7 @@ export default defineConfig({
         // Whole-path-segment matching (the old substring `includes` also
         // captured unrelated packages). jsQR group disappears with the
         // barcode-detector swap.
-        advancedChunks: {
+        codeSplitting: {
           groups: [
             { name: "vendor-react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: "vendor-motion", test: /node_modules[\\/](motion|framer-motion)[\\/]/ },
