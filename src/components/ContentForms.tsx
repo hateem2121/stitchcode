@@ -9,7 +9,7 @@ import {
   MessageSquare,
   Phone,
   ShieldCheck,
-  Wand2,
+  WandSparkles,
   Dice5,
   Map,
   BookOpen,
@@ -33,7 +33,7 @@ const ORDER: QRType[] = ["url", "text", "wifi", "vcard", "email", "sms", "phone"
 
 /* one-tap starters — friendly payloads a beginner can load instantly */
 const IDEAS: Array<{
-  icon: typeof Wand2;
+  icon: typeof WandSparkles;
   label: string;
   type: QRType;
   apply: (f: FormState) => FormState;
@@ -45,7 +45,7 @@ const IDEAS: Array<{
     apply: (f) => ({ ...f, url: "wikipedia.org/wiki/QR_code" }),
   },
   {
-    icon: Wand2,
+    icon: WandSparkles,
     label: "Joke",
     type: "text",
     apply: (f) => ({
@@ -121,6 +121,7 @@ export function ContentForms({
   patch: (fn: (f: FormState) => FormState) => void;
 }) {
   const toast = useToast();
+  const wifiSecurityId = useId();
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     patch((f) => ({ ...f, [key]: value }));
 
@@ -180,7 +181,7 @@ export function ContentForms({
           {/* quick ideas — one tap to fill the form */}
           <div className="mb-5 flex flex-wrap items-center gap-1.5">
             <span className="mr-1 flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-ink-muted">
-              <Wand2 size={11} /> quick ideas
+              <WandSparkles size={11} /> quick ideas
             </span>
             {IDEAS.map((idea) => {
               const Ico = idea.icon;
@@ -234,8 +235,14 @@ export function ContentForms({
                 />
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Security</span>
+                    <span
+                      id={wifiSecurityId}
+                      className="mb-1.5 block text-[12px] font-bold text-ink-dim"
+                    >
+                      Security
+                    </span>
                     <Seg<"WPA" | "WEP" | "nopass">
+                      aria-labelledby={wifiSecurityId}
                       value={forms.wifi.encryption}
                       onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, encryption: v } }))}
                       options={[
