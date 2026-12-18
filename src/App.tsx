@@ -168,12 +168,20 @@ export default function App() {
         />
 
         <div className="relative z-10">
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-[100] focus:rounded-full focus:border-[1.5px] focus:border-ink focus:bg-ink focus:px-4 focus:py-2 focus:text-[13px] focus:font-extrabold focus:uppercase focus:tracking-[0.08em] focus:text-bg focus:shadow-brutal-accent"
+          >
+            Skip to main content
+          </a>
           <Header theme={theme} onTheme={switchTheme} />
-          <Opener />
-          <Workbench />
-          <Checklist />
-          <Anatomy />
-          <FAQ />
+          <main id="main-content" tabIndex={-1} className="scroll-mt-20 focus:outline-none">
+            <Opener />
+            <Workbench />
+            <Checklist />
+            <Anatomy />
+            <FAQ />
+          </main>
           <Footer />
         </div>
       </div>
@@ -221,7 +229,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
           </span>
         </a>
 
-        <nav className="hidden items-center gap-5 md:flex">
+        <nav aria-label="Primary" className="hidden items-center gap-5 md:flex">
           {[
             ["Make a code", "#studio"],
             ["Inside a code", "#anatomy"],

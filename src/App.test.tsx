@@ -22,4 +22,29 @@ describe("App component smoke tests", () => {
     expect(screen.getByText("Message")).toBeInTheDocument();
     expect(screen.getByText("Phone")).toBeInTheDocument();
   });
+
+  it("exposes skip link, semantic landmarks, primary nav, and labeled FAQ regions", async () => {
+    render(<App />);
+    await act(async () => {});
+
+    const skipLink = screen.getByRole("link", { name: "Skip to main content" });
+    expect(skipLink).toHaveAttribute("href", "#main-content");
+
+    const main = screen.getByRole("main");
+    expect(main).toHaveAttribute("id", "main-content");
+    expect(main).toHaveAttribute("tabindex", "-1");
+
+    const nav = screen.getByRole("navigation", { name: "Primary" });
+    expect(nav).toBeInTheDocument();
+
+    const header = screen.getByRole("banner");
+    expect(skipLink.compareDocumentPosition(header) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const faqTrigger = document.getElementById("faq-trigger-0");
+    expect(faqTrigger).not.toBeNull();
+    const faqRegion = screen.getByRole("region", {
+      name: "Are my codes generated on a server?",
+    });
+    expect(faqRegion).toHaveAttribute("aria-labelledby", "faq-trigger-0");
+  });
 });

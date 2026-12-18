@@ -36,6 +36,7 @@ describe("ContentForms component", () => {
       </ToastProvider>,
     );
     expect(screen.getByPlaceholderText("Studio-Guest")).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Security" })).toBeInTheDocument();
   });
 
   it("renders Email form with recipient field", () => {

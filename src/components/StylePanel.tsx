@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useId, useRef, useState } from "react";
 import { ArrowDownUp, Upload, Trash2, AlertTriangle, Palette, Sparkles } from "lucide-react";
 import type { ECLevel, DotStyle, CornerStyle, LogoEdge } from "../lib/qr";
 import { EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
@@ -33,6 +33,11 @@ export function StylePanel({
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const quickColorsId = useId();
+  const dotShapeId = useId();
+  const cornerSquaresId = useId();
+  const mixStyleId = useId();
+  const pictureStyleId = useId();
   const patch = (p: Partial<StyleState>) => setStyle((s) => ({ ...s, ...p }));
 
   const applyLogo = (logo: string, doneMsg: string) => {
@@ -89,8 +94,10 @@ export function StylePanel({
 
         {/* presets */}
         <div className="mt-4">
-          <span className="mb-2 block text-[12px] font-bold text-ink-dim">Quick colours</span>
-          <div className="flex flex-wrap gap-1.5">
+          <span id={quickColorsId} className="mb-2 block text-[12px] font-bold text-ink-dim">
+            Quick colours
+          </span>
+          <div role="group" aria-labelledby={quickColorsId} className="flex flex-wrap gap-1.5">
             {PRESETS.map((p) => {
               const active = style.fg === p.fg && style.bg === p.bg;
               return (
@@ -118,8 +125,11 @@ export function StylePanel({
         {/* module geometry */}
         <div className="mt-5 space-y-3.5">
           <div>
-            <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Dot shape</span>
+            <span id={dotShapeId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+              Dot shape
+            </span>
             <Seg<DotStyle>
+              ariaLabelledBy={dotShapeId}
               value={style.dotStyle}
               onChange={(v) => patch({ dotStyle: v })}
               options={[
@@ -131,10 +141,11 @@ export function StylePanel({
           </div>
           <div>
             <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-              Corner squares
+              <span id={cornerSquaresId}>Corner squares</span>
               <Tip text="The three big squares cameras lock onto first. Square reads fastest — rounding is purely a style choice." />
             </span>
             <Seg<CornerStyle>
+              ariaLabelledBy={cornerSquaresId}
               value={style.cornerStyle}
               onChange={(v) => patch({ cornerStyle: v })}
               options={[
@@ -239,10 +250,11 @@ export function StylePanel({
               <div className="flex-1 space-y-3">
                 <div>
                   <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-                    Mix style
+                    <span id={mixStyleId}>Mix style</span>
                     <Tip text="'Behind the code' keeps every part of the code on top of your picture, so it always scans — safe at any size, even 100%. 'Into the code' lets your picture replace some of the dots — bolder look, but keep it smaller. Either way, the code's special squares (the corners, rings and timing lines) are never touched." />
                   </span>
                   <Seg<"stitch" | "inlay">
+                    ariaLabelledBy={mixStyleId}
                     value={style.logoMode}
                     onChange={(v) => {
                       /* Inlay erases data modules — always raise safety to H */
@@ -331,10 +343,11 @@ export function StylePanel({
                 />
                 <div>
                   <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-                    Picture style
+                    <span id={pictureStyleId}>Picture style</span>
                     <Tip text="Photo gives smooth, soft shading. Dotty gives a fun pattern of dots. Sharp gives hard, crisp edges." />
                   </span>
                   <Seg<LogoEdge>
+                    ariaLabelledBy={pictureStyleId}
                     value={style.logoEdge}
                     onChange={(v) => patch({ logoEdge: v })}
                     options={[

@@ -288,11 +288,13 @@ export function Seg<T extends string>({
   value,
   onChange,
   className = "",
+  ariaLabelledBy,
 }: {
   options: Array<{ value: T; label: ReactNode; title?: string }>;
   value: T;
   onChange: (v: T) => void;
   className?: string;
+  ariaLabelledBy?: string;
 }) {
   const gid = useId();
   const btns = useRef<Array<HTMLButtonElement | null>>([]);
@@ -318,6 +320,7 @@ export function Seg<T extends string>({
     <div
       className={`inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1 ${className}`}
       role="radiogroup"
+      aria-labelledby={ariaLabelledBy}
       onKeyDown={onKey}
     >
       {options.map((o, i) => {
@@ -375,11 +378,12 @@ export function SliderRow({
   format?: (v: number) => string;
   tip?: string;
 }) {
+  const id = useId();
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-          {label}
+          <label htmlFor={id}>{label}</label>
           {tip && <Tip text={tip} />}
         </span>
         <span className="rounded-[5px] border border-line bg-surface2 px-1.5 py-[1px] font-mono text-[11px] font-bold text-ink">
@@ -387,8 +391,8 @@ export function SliderRow({
         </span>
       </div>
       <input
+        id={id}
         type="range"
-        aria-label={label}
         min={min}
         max={max}
         step={step}
@@ -412,6 +416,7 @@ export function ColorField({
   value: string;
   onChange: (v: string) => void;
 }) {
+  const hexId = useId();
   const [text, setText] = useState(value);
   // Mirror external value changes during render (no effect round-trip).
   const [prevValue, setPrevValue] = useState(value);
@@ -421,7 +426,9 @@ export function ColorField({
   }
   return (
     <div>
-      <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">{label}</span>
+      <label htmlFor={hexId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+        {label}
+      </label>
       <div className="flex items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface p-1 pl-1.5 focus-within:shadow-brutal-sm">
         <label
           className="relative h-7 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full border border-ink"
@@ -436,6 +443,7 @@ export function ColorField({
           />
         </label>
         <input
+          id={hexId}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -447,7 +455,6 @@ export function ColorField({
           }}
           onBlur={() => setText(value)}
           spellCheck={false}
-          aria-label={`${label} hex value`}
           placeholder="#1c1c1a"
           className="w-full bg-transparent font-mono text-[12px] font-bold uppercase text-ink outline-none"
         />
@@ -536,14 +543,22 @@ export function SelectField<T extends string>({
   options: Array<{ value: T; label: string }>;
   tip?: string;
 }) {
+  const triggerId = useId();
+  const labelId = useId();
   return (
     <div>
       <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-        {label}
+        <label id={labelId} htmlFor={triggerId}>
+          {label}
+        </label>
         {tip && <Tip text={tip} />}
       </span>
       <RadixSelect.Root value={value} onValueChange={(v) => onChange(v as T)}>
-        <RadixSelect.Trigger aria-label={label} className="flex w-full items-center justify-between gap-2 rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-2 text-[12.5px] font-bold text-ink shadow-brutal-sm transition-shadow hover:shadow-brutal data-[state=open]:shadow-brutal">
+        <RadixSelect.Trigger
+          id={triggerId}
+          aria-labelledby={labelId}
+          className="flex w-full items-center justify-between gap-2 rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-2 text-[12.5px] font-bold text-ink shadow-brutal-sm transition-shadow hover:shadow-brutal data-[state=open]:shadow-brutal"
+        >
           <RadixSelect.Value />
           <RadixSelect.Icon>
             <ChevronDown size={14} className="text-ink-dim" />

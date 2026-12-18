@@ -145,6 +145,7 @@ export function FAQ() {
             >
               <h3 className="m-0">
                 <button
+                  id={`faq-trigger-${i}`}
                   type="button"
                   aria-expanded={isOpen}
                   aria-controls={`faq-panel-${i}`}
@@ -168,6 +169,7 @@ export function FAQ() {
                   <motion.div
                     id={`faq-panel-${i}`}
                     role="region"
+                    aria-labelledby={`faq-trigger-${i}`}
                     initial={{ height: 0, opacity: 0 }}
                     animate={{ height: "auto", opacity: 1 }}
                     exit={{ height: 0, opacity: 0 }}

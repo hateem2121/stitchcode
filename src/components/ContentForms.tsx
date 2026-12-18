@@ -445,6 +445,7 @@ function SegEnc({
   value: "WPA" | "WEP" | "nopass";
   onChange: (v: "WPA" | "WEP" | "nopass") => void;
 }) {
+  const labelId = useId();
   const opts: Array<{ value: "WPA" | "WEP" | "nopass"; label: string }> = [
     { value: "WPA", label: "WPA/WPA2" },
     { value: "WEP", label: "WEP" },
@@ -452,8 +453,14 @@ function SegEnc({
   ];
   return (
     <div>
-      <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Security</span>
-      <div className="inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1">
+      <span id={labelId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+        Security
+      </span>
+      <div
+        role="group"
+        aria-labelledby={labelId}
+        className="inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1"
+      >
         {opts.map((o) => (
           <button
             key={o.value}
