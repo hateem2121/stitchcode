@@ -31,7 +31,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const idRef = useRef(0);
   const push = useCallback((kind: ToastKind, msg: string) => {
     const id = ++idRef.current;
-    setToasts((t) => [...t.slice(-3), { id, kind, msg }]);
+    setToasts((t) => {
+      if (t.some((x) => x.msg === msg)) return t;
+      return [...t.slice(-3), { id, kind, msg }];
+    });
     window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
   }, []);
   return (

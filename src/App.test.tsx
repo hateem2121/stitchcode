@@ -1,6 +1,23 @@
-import { describe, it, expect } from "vitest";
-import { render, screen, act } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, act, fireEvent } from "@testing-library/react";
 import App from "./App";
+import * as cryptoLib from "./lib/crypto";
+
+function createDeferred<T>() {
+  let resolve!: (value: T | PromiseLike<T>) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+  cryptoLib.__resetVaultForTests();
+});
 
 describe("App component smoke tests", () => {
   it("renders main header, navigation, and studio section", async () => {
@@ -23,3 +40,230 @@ describe("App component smoke tests", () => {
     expect(screen.getByText("Phone")).toBeInTheDocument();
   });
 });
+
+describe("Workbench vault fallback and passphrase hardening", () => {
+  it("runs in session-only mode with zero storage-full toasts when vault is unavailable", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(cryptoLib, "openVault").mockResolvedValue("unavailable");
+    vi.spyOn(cryptoLib, "isPassphraseProtected").mockReturnValue(false);
+    const setSpy = vi.spyOn(cryptoLib, "vaultSet").mockResolvedValue(undefined);
+
+    render(<App />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Advance past autosave (600ms) + persistence debounce (300ms)
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(screen.queryByText(/browser storage is full/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Recent builds")).toBeInTheDocument();
+    expect(screen.getByText("Session only · browser storage unavailable")).toBeInTheDocument();
+    expect(screen.queryByText(/Protect your history with a passphrase/i)).not.toBeInTheDocument();
+
+    // Edit URL to create a second in-memory build
+    const urlInput = screen.getByPlaceholderText("your-site.com");
+    fireEvent.change(urlInput, { target: { value: "https://example.org/second" } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(screen.queryByText(/browser storage is full/i)).not.toBeInTheDocument();
+    expect(screen.getAllByLabelText("Delete from history")).toHaveLength(2);
+
+    // Delete one item
+    fireEvent.click(screen.getAllByLabelText("Delete from history")[0]);
+    expect(screen.getAllByLabelText("Delete from history")).toHaveLength(1);
+
+    // Restore remaining item
+    fireEvent.click(screen.getByTitle("Restore this build"));
+    expect(screen.getByText("Build restored from history")).toBeInTheDocument();
+
+    // Clear all
+    fireEvent.click(screen.getByRole("button", { name: /clear all/i }));
+    expect(screen.queryByLabelText("Delete from history")).not.toBeInTheDocument();
+    expect(screen.getByText(/session only \(browser storage unavailable\)/i)).toBeInTheDocument();
+  });
+
+  it("retries half-history once on QuotaExceededError and deduplicates storage-full toasts", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(cryptoLib, "openVault").mockResolvedValue("ready");
+    vi.spyOn(cryptoLib, "isPassphraseProtected").mockReturnValue(false);
+    vi.spyOn(cryptoLib, "vaultGet").mockResolvedValue([]);
+    const quotaErr = new DOMException("Storage full", "QuotaExceededError");
+    const setSpy = vi.spyOn(cryptoLib, "vaultSet").mockRejectedValue(quotaErr);
+
+    render(<App />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Trigger initial autosave + persistence
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+
+    // 1 initial attempt + 1 half-history retry
+    expect(setSpy).toHaveBeenCalledTimes(2);
+    expect(screen.getAllByText("Couldn't save history — browser storage is full")).toHaveLength(1);
+
+    // Edit again while toast is still active (< 3200ms)
+    const urlInput = screen.getByPlaceholderText("your-site.com");
+    fireEvent.change(urlInput, { target: { value: "https://example.org/another" } });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+
+    // Toast must stay deduplicated (still 1 visible toast)
+    expect(screen.getAllByText("Couldn't save history — browser storage is full")).toHaveLength(1);
+  });
+
+  it("falls back to session-only mode on non-quota persistence failures without storage-full toast", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(cryptoLib, "openVault").mockResolvedValue("ready");
+    vi.spyOn(cryptoLib, "isPassphraseProtected").mockReturnValue(false);
+    vi.spyOn(cryptoLib, "vaultGet").mockResolvedValue([]);
+    const setSpy = vi.spyOn(cryptoLib, "vaultSet").mockRejectedValue(new Error("IDB closed"));
+
+    render(<App />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(1100);
+    });
+
+    // Non-quota error must NOT trigger half-history retry or storage-full toast
+    expect(setSpy).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/browser storage is full/i)).not.toBeInTheDocument();
+    expect(screen.getByText("Session only · browser storage unavailable")).toBeInTheDocument();
+    expect(screen.queryByText(/Protect your history with a passphrase/i)).not.toBeInTheDocument();
+  });
+
+  it("hardens unlock form with busy state, preserved input on failure, and error handling", async () => {
+    vi.spyOn(cryptoLib, "openVault").mockResolvedValue("locked");
+    vi.spyOn(cryptoLib, "isPassphraseProtected").mockReturnValue(true);
+    vi.spyOn(cryptoLib, "vaultGet").mockResolvedValue([]);
+    vi.spyOn(cryptoLib, "vaultSet").mockResolvedValue(undefined);
+
+    const firstAttempt = createDeferred<boolean>();
+    const unlockSpy = vi
+      .spyOn(cryptoLib, "unlockVault")
+      .mockReturnValueOnce(firstAttempt.promise);
+
+    render(<App />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const input = screen.getByLabelText("History passphrase") as HTMLInputElement;
+    const btn = screen.getByRole("button", { name: /unlock/i });
+
+    fireEvent.change(input, { target: { value: "wrong-pass" } });
+    fireEvent.submit(input.closest("form")!);
+
+    // Busy state while PBKDF2 runs
+    expect(input).toBeDisabled();
+    expect(btn).toBeDisabled();
+    expect(btn).toHaveTextContent(/unlocking/i);
+
+    // Wrong passphrase keeps user input intact
+    await act(async () => {
+      firstAttempt.resolve(false);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Wrong passphrase — try again")).toBeInTheDocument();
+    expect(input).not.toBeDisabled();
+    expect(input.value).toBe("wrong-pass");
+
+    // Unexpected rejection is caught and surfaced as toast
+    unlockSpy.mockRejectedValueOnce(new Error("IDB failure"));
+    await act(async () => {
+      fireEvent.submit(input.closest("form")!);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Couldn't unlock history — browser storage error")).toBeInTheDocument();
+    expect(input.value).toBe("wrong-pass");
+
+    // Successful unlock clears input and unlocks history
+    unlockSpy.mockResolvedValueOnce(true);
+    await act(async () => {
+      fireEvent.submit(input.closest("form")!);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("History unlocked")).toBeInTheDocument();
+    expect(screen.queryByLabelText("History passphrase")).not.toBeInTheDocument();
+  });
+
+  it("hardens protect and remove passphrase controls with busy states and error handling", async () => {
+    vi.spyOn(cryptoLib, "openVault").mockResolvedValue("ready");
+    vi.spyOn(cryptoLib, "isPassphraseProtected").mockReturnValue(false);
+    vi.spyOn(cryptoLib, "vaultGet").mockResolvedValue([]);
+    vi.spyOn(cryptoLib, "vaultSet").mockResolvedValue(undefined);
+
+    const setDeferred = createDeferred<boolean>();
+    const setPassSpy = vi
+      .spyOn(cryptoLib, "setPassphrase")
+      .mockReturnValueOnce(setDeferred.promise);
+
+    render(<App />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    const passInput = screen.getByLabelText("New history passphrase") as HTMLInputElement;
+    const protectBtn = screen.getByRole("button", { name: /protect/i });
+
+    fireEvent.change(passInput, { target: { value: "strong-passphrase" } });
+    fireEvent.submit(passInput.closest("form")!);
+
+    expect(passInput).toBeDisabled();
+    expect(protectBtn).toBeDisabled();
+    expect(protectBtn).toHaveTextContent(/protecting/i);
+
+    // Rejection is caught cleanly
+    await act(async () => {
+      setDeferred.reject(new Error("Crypto failure"));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Couldn't protect history — try again")).toBeInTheDocument();
+    expect(passInput).not.toBeDisabled();
+
+    // Now succeed setting passphrase
+    setPassSpy.mockResolvedValueOnce(true);
+    await act(async () => {
+      fireEvent.submit(passInput.closest("form")!);
+      await new Promise((r) => setTimeout(r, 0));
+    });
+
+    expect(screen.getByText(/History protected/i)).toBeInTheDocument();
+
+    // Test remove passphrase busy state and error handling
+    const removeDeferred = createDeferred<void>();
+    vi.spyOn(cryptoLib, "removePassphrase").mockReturnValueOnce(removeDeferred.promise);
+
+    const removeBtn = screen.getByRole("button", { name: /remove passphrase/i });
+    fireEvent.click(removeBtn);
+
+    expect(removeBtn).toBeDisabled();
+    expect(removeBtn).toHaveTextContent(/removing/i);
+
+    await act(async () => {
+      removeDeferred.reject(new Error("Remove failure"));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Couldn't remove passphrase — try again")).toBeInTheDocument();
+    expect(removeBtn).not.toBeDisabled();
+  });
+});
+

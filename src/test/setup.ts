@@ -52,6 +52,11 @@ if (typeof window !== "undefined" && !window.ResizeObserver) {
   };
 }
 
+// Polyfill scrollIntoView for jsdom
+if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {};
+}
+
 // Polyfill IntersectionObserver for jsdom
 if (typeof window !== "undefined" && !window.IntersectionObserver) {
   window.IntersectionObserver = class IntersectionObserver {

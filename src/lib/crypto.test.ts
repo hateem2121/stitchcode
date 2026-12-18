@@ -1,12 +1,17 @@
-import { describe, it, expect, beforeEach } from "vitest";
+import { describe, it, expect, beforeEach, vi } from "vitest";
 import {
   openVault,
+  vaultStatus,
   vaultGet,
   vaultSet,
   unlockVault,
   setPassphrase,
   removePassphrase,
   isPassphraseProtected,
+  isQuotaError,
+  isVaultLockedError,
+  isVaultUnavailableError,
+  VaultError,
   PASSPHRASE_MIN,
   __resetVaultForTests,
 } from "./crypto";
@@ -162,5 +167,63 @@ describe("crypto vault v2", () => {
     await openVault();
     expect(await vaultGet("history")).toBeNull();
     expect(localStorage.getItem("__enc:stitchcode:history")).toBeNull();
+  });
+
+  it("returns 'unavailable' when IndexedDB fails to open and throws typed unavailable errors", async () => {
+    const openSpy = vi.spyOn(indexedDB, "open").mockImplementation(() => {
+      throw new DOMException("IndexedDB disabled", "SecurityError");
+    });
+    try {
+      await expect(openVault()).resolves.toBe("unavailable");
+      expect(vaultStatus()).toBe("unavailable");
+      expect(isPassphraseProtected()).toBe(false);
+
+      await expect(vaultGet("history")).rejects.toSatisfy(isVaultUnavailableError);
+      await expect(vaultSet("history", [])).rejects.toSatisfy(isVaultUnavailableError);
+      await expect(setPassphrase("warp-and-weft")).rejects.toSatisfy(isVaultUnavailableError);
+      await expect(removePassphrase()).rejects.toSatisfy(isVaultUnavailableError);
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+
+  it("returns 'unavailable' when IndexedDB open fires onerror", async () => {
+    const openSpy = vi.spyOn(indexedDB, "open").mockImplementation(() => {
+      const req = {} as IDBOpenDBRequest;
+      queueMicrotask(() => {
+        Object.defineProperty(req, "error", {
+          value: new DOMException("Blocked", "InvalidStateError"),
+        });
+        req.onerror?.(new Event("error"));
+      });
+      return req;
+    });
+    try {
+      await expect(openVault()).resolves.toBe("unavailable");
+      expect(vaultStatus()).toBe("unavailable");
+    } finally {
+      openSpy.mockRestore();
+    }
+  });
+
+  it("distinguishes quota errors from locked and unavailable vault errors", () => {
+    const quotaDom = new DOMException("Storage full", "QuotaExceededError");
+    const quotaVault = new VaultError("quota", "Browser storage quota exceeded");
+    const lockedVault = new VaultError("locked", "Vault locked");
+    const unavailableVault = new VaultError("unavailable", "Vault unavailable");
+
+    expect(isQuotaError(quotaDom)).toBe(true);
+    expect(isQuotaError(quotaVault)).toBe(true);
+    expect(isQuotaError({ name: "NS_ERROR_DOM_QUOTA_REACHED" })).toBe(true);
+    expect(isQuotaError({ code: 22 })).toBe(true);
+    expect(isQuotaError({ code: 1014 })).toBe(true);
+    expect(isQuotaError(lockedVault)).toBe(false);
+    expect(isQuotaError(unavailableVault)).toBe(false);
+    expect(isQuotaError(new Error("generic"))).toBe(false);
+
+    expect(isVaultLockedError(lockedVault)).toBe(true);
+    expect(isVaultLockedError(unavailableVault)).toBe(false);
+    expect(isVaultUnavailableError(unavailableVault)).toBe(true);
+    expect(isVaultUnavailableError(lockedVault)).toBe(false);
   });
 });

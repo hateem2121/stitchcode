@@ -166,8 +166,22 @@ async function idbPut(key: string, value: unknown): Promise<void> {
       const tx = db.transaction(STORE, "readwrite");
       tx.objectStore(STORE).put(value, key);
       tx.oncomplete = () => resolve();
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
+      tx.onerror = () => {
+        const err = tx.error ?? new Error("IndexedDB write failed");
+        reject(
+          isQuotaError(err)
+            ? new VaultError("quota", "Browser storage quota exceeded", { cause: err })
+            : err,
+        );
+      };
+      tx.onabort = () => {
+        const err = tx.error ?? new Error("IndexedDB transaction aborted");
+        reject(
+          isQuotaError(err)
+            ? new VaultError("quota", "Browser storage quota exceeded", { cause: err })
+            : err,
+        );
+      };
     });
   } finally {
     db.close();
@@ -198,7 +212,35 @@ interface BlobRecord {
   ct: string;
 }
 
-export type VaultStatus = "ready" | "locked" | "missing";
+export type VaultStatus = "ready" | "locked" | "missing" | "unavailable";
+
+export type VaultErrorCode = "locked" | "unavailable" | "quota" | "corrupt";
+
+export class VaultError extends Error {
+  readonly code: VaultErrorCode;
+  constructor(code: VaultErrorCode, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "VaultError";
+    this.code = code;
+  }
+}
+
+export function isQuotaError(err: unknown): boolean {
+  if (err instanceof VaultError) return err.code === "quota";
+  if (!err || typeof err !== "object") return false;
+  const e = err as { name?: unknown; code?: unknown };
+  if (e.name === "QuotaExceededError" || e.name === "NS_ERROR_DOM_QUOTA_REACHED") return true;
+  if (e.code === 22 || e.code === 1014) return true;
+  return false;
+}
+
+export function isVaultLockedError(err: unknown): boolean {
+  return err instanceof VaultError && err.code === "locked";
+}
+
+export function isVaultUnavailableError(err: unknown): boolean {
+  return err instanceof VaultError && err.code === "unavailable";
+}
 
 /* session cache — the DEK material, derived/imported once per session */
 let sessionDek: CryptoKey | null = null;
@@ -389,29 +431,42 @@ export async function openVault(): Promise<VaultStatus> {
     vaultState = sessionDek ? "ready" : "locked";
     return vaultState;
   } catch {
-    vaultState = "ready"; /* degrade: vault unusable but app functional */
+    vaultState = "unavailable"; /* degrade: vault unusable, session-only history */
     sessionDek = null;
     sessionDekRaw = null;
+    wrapMode = "device";
     return vaultState;
   }
 }
 
+function assertUnlocked(): { dek: CryptoKey; raw: Uint8Array } {
+  if (vaultState === "unavailable") {
+    throw new VaultError("unavailable", "Vault unavailable");
+  }
+  if (!sessionDek || !sessionDekRaw) {
+    throw new VaultError("locked", "Vault locked");
+  }
+  return { dek: sessionDek, raw: sessionDekRaw };
+}
+
 async function sealValue(json: string): Promise<BlobRecord> {
-  if (!sessionDek) throw new Error("Vault locked");
-  const ct = await seal(sessionDek, new TextEncoder().encode(json));
+  const { dek } = assertUnlocked();
+  const ct = await seal(dek, new TextEncoder().encode(json));
   return { v: 2, ct };
 }
 
-/** Read a value from the vault. `null` when absent. Throws when locked. */
+/** Read a value from the vault. `null` when absent. Throws when locked or unavailable. */
 export async function vaultGet<T>(key: string): Promise<T | null> {
-  if (!sessionDek) throw new Error("Vault locked");
+  const { dek } = assertUnlocked();
   const rec = await idbGet<BlobRecord>(key);
   if (!rec || rec.v !== 2) return null;
   try {
-    const plain = await unseal(sessionDek, rec.ct);
+    const plain = await unseal(dek, rec.ct);
     return JSON.parse(new TextDecoder().decode(plain)) as T;
-  } catch {
-    throw new Error(`Vault record '${key}' failed authentication (corrupt)`);
+  } catch (err) {
+    throw new VaultError("corrupt", `Vault record '${key}' failed authentication (corrupt)`, {
+      cause: err,
+    });
   }
 }
 
@@ -444,10 +499,10 @@ export async function unlockVault(pass: string): Promise<boolean> {
  */
 export async function setPassphrase(pass: string): Promise<boolean> {
   if (pass.length < PASSPHRASE_MIN) return false;
-  if (!sessionDek || !sessionDekRaw) throw new Error("Vault locked");
+  const { raw } = assertUnlocked();
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const kek = await passphraseToKek(pass, salt);
-  const wrappedDek = await seal(kek, sessionDekRaw);
+  const wrappedDek = await seal(kek, raw);
   const verifier = await seal(kek, new TextEncoder().encode("stitchcode-verifier"));
   const meta: MetaRecord = {
     v: 2,
@@ -467,10 +522,10 @@ export async function setPassphrase(pass: string): Promise<boolean> {
 
 /** Drop passphrase protection: re-wrap the DEK with a fresh device key. */
 export async function removePassphrase(): Promise<void> {
-  if (!sessionDekRaw) throw new Error("Vault locked");
+  const { raw } = assertUnlocked();
   localStorage.removeItem(DEVICE_WRAP_KEY_LS);
   const wrapKey = await aesKey(getDeviceWrapKey());
-  const wrappedDek = await seal(wrapKey, sessionDekRaw);
+  const wrappedDek = await seal(wrapKey, raw);
   await idbPut(META_KEY, { v: 2, wrap: { mode: "device", wrappedDek } });
   wrapMode = "device";
 }
