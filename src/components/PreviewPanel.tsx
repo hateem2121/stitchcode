@@ -585,10 +585,10 @@ export function PreviewPanel({
         <div className="p-5">
           <div className="flex flex-col gap-2.5 sm:flex-row">
             <Pill onClick={onDownloadPng} disabled={!matrix} className="flex-1">
-              <Download size={15} /> Save image
+              <Download size={15} aria-hidden="true" /> Save image
             </Pill>
             <Pill variant="dark" onClick={onDownloadSvg} disabled={!matrix} className="flex-1">
-              <ImageIcon size={15} /> Save SVG
+              <ImageIcon size={15} aria-hidden="true" /> Save SVG
             </Pill>
             <Pill
               variant="ghost"
