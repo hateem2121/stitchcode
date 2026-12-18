@@ -134,7 +134,8 @@ app.whenReady().then(() => {
 
   protocol.handle('app', (request) => {
     const url = new URL(request.url);
-    const p = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+    const rawPath = url.pathname.endsWith('/') ? `${url.pathname}index.html` : url.pathname;
+    const p = decodeURIComponent(rawPath);
     const filePath = path.join(__dirname, '../dist', p);
     return net.fetch(pathToFileURL(filePath).toString());
   });

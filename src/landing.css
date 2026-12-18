@@ -1,0 +1,8 @@
+@import "@fontsource-variable/inter";
+@import "@fontsource/jetbrains-mono/400.css";
+@import "@fontsource/jetbrains-mono/500.css";
+@import "@fontsource/jetbrains-mono/700.css";
+@import "./index.css";
+
+/* Ensure Tailwind v4 scans the build-time B2B landing page HTML renderer. */
+@source "../scripts/renderLandingPages.mjs";

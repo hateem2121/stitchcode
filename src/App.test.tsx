@@ -22,4 +22,23 @@ describe("App component smoke tests", () => {
     expect(screen.getByText("Message")).toBeInTheDocument();
     expect(screen.getByText("Phone")).toBeInTheDocument();
   });
+
+  it("exposes crawlable relative links to every B2B landing page in header and footer", async () => {
+    render(<App />);
+    await act(async () => {});
+
+    const expectedHrefs = [
+      "./sportswear-hangtag-qr/",
+      "./garment-care-label-qr/",
+      "./digital-product-passport-qr/",
+      "./textile-substrate-qr-proofing/",
+    ];
+
+    const links = screen.getAllByRole("link");
+    for (const href of expectedHrefs) {
+      const matching = links.filter((el) => el.getAttribute("href") === href);
+      // Present in both header primary nav and footer guide nav
+      expect(matching.length).toBeGreaterThanOrEqual(2);
+    }
+  });
 });

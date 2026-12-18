@@ -14,6 +14,7 @@ import {
 } from "../lib/qr";
 import { toRenderOptions, type StyleState } from "../lib/style";
 import { INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
+import type { SubstrateId } from "../lib/studioPresets";
 import { IndustrialCard, PassFail, Pill, SpecCell, Tele, useToast } from "./ui";
 
 const SUBSTRATES = [
@@ -25,7 +26,6 @@ const SUBSTRATES = [
 ] as const;
 
 const LOUPE_ZOOM = 3.2;
-type SubstrateId = (typeof SUBSTRATES)[number]["id"];
 
 interface Check {
   label: string;
@@ -42,6 +42,7 @@ export function PreviewPanel({
   logoN,
   onAutoFix,
   validationErrors,
+  initialSubstrate = "white",
 }: {
   payload: string;
   matrix: QRMatrix | null;
@@ -53,9 +54,11 @@ export function PreviewPanel({
   validationErrors?: string[];
   /** applies safer picture settings when the decode test fails */
   onAutoFix?: () => void;
+  /** optional starting print substrate (e.g. pre-selected from a B2B landing page CTA) */
+  initialSubstrate?: SubstrateId;
 }) {
   const toast = useToast();
-  const [substrate, setSubstrate] = useState<SubstrateId>("white");
+  const [substrate, setSubstrate] = useState<SubstrateId>(initialSubstrate);
   const [sheet, setSheet] = useState(false);
   /* Real decode test state: results are tagged with the epoch (input set)
      they were produced for; "testing" is derived by comparing epochs, so no

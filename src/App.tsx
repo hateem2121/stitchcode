@@ -11,7 +11,7 @@ import {
   type ThemeId,
 } from "./lib/themes";
 import type { QRType, FormState } from "./lib/payloads";
-import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
+import { buildPayload, summarize, validate } from "./lib/payloads";
 import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance } from "./lib/qr";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
 import { ToastProvider, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
@@ -21,6 +21,8 @@ import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { useLogoGrid } from "./lib/useLogoGrid";
 import { Anatomy, Checklist, FAQ } from "./components/Sections";
+import { B2B_PAGES, b2bHrefFromRoot } from "./lib/routes";
+import { parseStudioQuery } from "./lib/studioPresets";
 import {
   openVault,
   unlockVault,
@@ -221,19 +223,28 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
           </span>
         </a>
 
-        <nav className="hidden items-center gap-5 md:flex">
+        <nav aria-label="Primary" className="hidden items-center gap-4 lg:flex">
           {[
-            ["Make a code", "#studio"],
-            ["Inside a code", "#anatomy"],
+            ["Studio", "#studio"],
             ["Tips", "#checklist"],
-            ["Questions", "#faq"],
+            ["FAQ", "#faq"],
           ].map(([label, href]) => (
             <a
               key={href}
               href={href}
-              className="text-[12px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:text-accent2"
+              className="text-[11.5px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:text-accent2"
             >
               {label}
+            </a>
+          ))}
+          <span aria-hidden className="h-3.5 w-[1.5px] bg-line" />
+          {B2B_PAGES.map((page) => (
+            <a
+              key={page.slug}
+              href={b2bHrefFromRoot(page.slug)}
+              className="text-[11.5px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:text-accent2"
+            >
+              {page.shortLabel}
             </a>
           ))}
         </nav>
@@ -560,15 +571,26 @@ function Opener() {
 /* ------------------------------------------------------------------ */
 function Workbench() {
   const toast = useToast();
+  const [initialStudio] = useState(() =>
+    parseStudioQuery(typeof window !== "undefined" ? window.location.search : ""),
+  );
   const [type, setType] = useState<QRType>("url");
-  const [forms, setForms] = useState<FormState>(DEFAULT_FORMS);
-  const [style, setStyle] = useState<StyleState>(DEFAULT_STYLE);
+  const [forms, setForms] = useState<FormState>(initialStudio.forms);
+  const [style, setStyle] = useState<StyleState>(initialStudio.style);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   /* autosave waits for the initial load so a fresh first save can never
      clobber stored builds with a single-entry list */
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [vaultLocked, setVaultLocked] = useState(false);
   const [hasPassphrase, setHasPassphrase] = useState(false);
+
+  // When arriving from a B2B landing page CTA (`../?preset=...#studio`),
+  // scroll to the workbench once React has mounted #studio.
+  useEffect(() => {
+    if (window.location.hash === "#studio") {
+      document.getElementById("studio")?.scrollIntoView({ behavior: "instant" });
+    }
+  }, []);
 
   // Open the encrypted vault, then load history (cancellable — the promise
   // can resolve after StrictMode's unmount/remount cycle). While a
@@ -827,6 +849,7 @@ function Workbench() {
             logoN={logoN}
             validationErrors={validationErrors}
             onAutoFix={autoFix}
+            initialSubstrate={initialStudio.substrate}
           />
         </Reveal>
         </div>
@@ -1015,25 +1038,54 @@ function Footer() {
           <span key={i} className={`w-[6px] shrink-0 ${b ? "bg-bg/60" : ""}`} />
         ))}
       </div>
-      <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-5 py-10 sm:px-8 md:flex-row md:items-center">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-[8px] border-[1.5px] border-bg/40 bg-bg text-ink">
-            <QrCode size={16} />
-          </span>
-          <div>
-            <span className="block font-display text-[15px] font-black tracking-tight">
-              RUN <span className="text-accent">STITCH</span>CODE
+      <div className="mx-auto grid max-w-6xl gap-8 px-5 py-10 sm:px-8 md:grid-cols-[1.2fr_1.5fr_auto] md:items-start">
+        <div className="space-y-3">
+          <a href="./" className="inline-flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-[8px] border-[1.5px] border-bg/40 bg-bg text-ink">
+              <QrCode size={16} />
             </span>
-            <span className="block font-mono text-[9px] font-bold uppercase tracking-[0.24em] text-bg/50">
-              built local-first
-            </span>
-          </div>
+            <div>
+              <span className="block font-display text-[15px] font-black tracking-tight">
+                RUN <span className="text-accent">STITCH</span>CODE
+              </span>
+              <span className="block font-mono text-[9px] font-bold uppercase tracking-[0.24em] text-bg/50">
+                built local-first
+              </span>
+            </div>
+          </a>
+          <p className="max-w-[320px] text-[12.5px] font-semibold leading-relaxed text-bg/70">
+            Everything is generated right in your browser.
+            <span className="text-accent"> Nothing you create ever leaves this device.</span>
+          </p>
         </div>
-        <p className="max-w-[380px] text-[12.5px] font-semibold leading-relaxed text-bg/70">
-          Everything is generated right in your browser.
-          <span className="text-accent"> Nothing you create ever leaves this device.</span>
-        </p>
-        <div className="flex gap-2">
+
+        <nav aria-label="Apparel QR guides">
+          <h2 className="mb-3 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-bg/55">
+            Apparel QR Guides
+          </h2>
+          <ul className="grid gap-2 sm:grid-cols-2">
+            <li>
+              <a
+                href="./"
+                className="text-[12.5px] font-semibold text-bg/80 transition-colors hover:text-accent"
+              >
+                Interactive QR Studio
+              </a>
+            </li>
+            {B2B_PAGES.map((page) => (
+              <li key={page.slug}>
+                <a
+                  href={b2bHrefFromRoot(page.slug)}
+                  className="text-[12.5px] font-semibold text-bg/80 transition-colors hover:text-accent"
+                >
+                  {page.navLabel}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <div className="flex flex-wrap gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-bg/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-bg/85">
             ✓ no trackers
           </span>

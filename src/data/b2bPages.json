@@ -1,0 +1,227 @@
+{
+  "siteBaseUrl": "https://run-apparel.github.io/stitchcode",
+  "root": {
+    "path": "/",
+    "title": "RUN STITCHCODE — QR Code Studio",
+    "description": "RUN STITCHCODE — a 100% offline QR code studio. Stitch a logo into the matrix, proof it on real print materials, and export crisp PNG or vector SVG.",
+    "navLabel": "QR Studio"
+  },
+  "pages": [
+    {
+      "slug": "sportswear-hangtag-qr",
+      "path": "/sportswear-hangtag-qr/",
+      "navLabel": "Hangtag QR",
+      "shortLabel": "Hangtags",
+      "title": "Sportswear Hangtag QR Codes — Print-Ready Proofing | RUN STITCHCODE",
+      "description": "Generate and proof scan-safe QR codes for sportswear hangtags, uncoated kraft board, and coated card stock. Stitch apparel brand marks offline with ISO 18004 contrast and quiet-zone checks.",
+      "eyebrow": "B2B Apparel Print Spec · Hangtags",
+      "h1": "Sportswear Hangtag QR Codes That Scan on Kraft and Coated Board",
+      "lead": "Proof brand-stitched hangtag QR codes against real kraft and paper stocks before sending artwork to offset or digital label presses. Every code is verified offline with a live decoder and exported as crisp vector SVG or 300-DPI PNG.",
+      "ctaLabel": "Open Studio with Kraft Hangtag Preset",
+      "preset": "hangtag",
+      "substrate": "kraft",
+      "specs": [
+        { "metric": "Minimum print size", "target": "20 mm × 20 mm (24–28 mm on uncoated kraft)", "reason": "Prevents ink dot gain on fibrous kraft board from bridging adjacent dark modules." },
+        { "metric": "Quiet zone border", "target": "≥ 4 modules clear on all four sides", "reason": "Keeps hangtag eyelets, string punch holes, and die-cut corners from interfering with finder patterns." },
+        { "metric": "Error correction", "target": "Level Q (25%) or Level H (30%)", "reason": "Absorbs scuffs, bends, and retail-floor handling abrasion without losing scannability." },
+        { "metric": "Substrate contrast", "target": "≥ 4.5:1 luminance ratio (dark ink on light stock)", "reason": "Uncoated brown kraft lowers reflectance; deep charcoal or black ink preserves fast camera lock." },
+        { "metric": "Brand mark integration", "target": "3× dithered Stitch mode (or ≤ 25% Inlay at EC H)", "reason": "Weaves athletic crests underneath the full QR lattice while keeping finder, timing, and alignment patterns untouched." }
+      ],
+      "sections": [
+        {
+          "title": "Kraft & Recycled Board Ink Gain",
+          "body": "Uncoated 350–450 gsm kraft hangtags absorb ink faster than coated SBS board, slightly swelling each dark square. RUN STITCHCODE previews your code directly over simulated kraft fibers and computes live substrate contrast so production teams spot low-contrast palettes before plate making."
+        },
+        {
+          "title": "Punch-Hole & Grommet Clearance",
+          "body": "A common hangtag failure happens when the string eyelet or hang-hole crowds the top quiet zone. Keep at least four empty module widths between the outer QR dots and any punch hole, crease line, foil border, or price-sticker zone."
+        },
+        {
+          "title": "Vector SVG & True-Size Proof Sheets",
+          "body": "Export true vector SVG artwork for Adobe Illustrator dielines or high-resolution 2048 px PNGs for digital short runs. Generate a crop-marked print proof sheet with a 2 cm minimum scale check to sign off with your trim vendor."
+        }
+      ],
+      "checklist": [
+        "Use short, permanent brand URLs to keep the QR version low and physical module pitch generous.",
+        "Avoid metallic foil, spot-UV gloss over the matrix, or white ink reversed out on dark hangtag board.",
+        "Run RUN STITCHCODE's built-in round-trip decoder and test a physical laser/offset proof under dim lighting with two phones."
+      ],
+      "faqs": [
+        {
+          "q": "Can I stitch an apparel brand logo into a hangtag QR code safely?",
+          "a": "Yes. RUN STITCHCODE's Stitch mode dithers your mark at 3× module resolution and repaints every QR data and finder module on top, keeping 100% of the code intact while confirming scannability with a real decoder."
+        },
+        {
+          "q": "Should we send SVG or PNG to our hangtag trim supplier?",
+          "a": "Send vector SVG whenever your trim supplier uses Illustrator or InDesign dielines so modules stay razor-sharp at any press resolution. For digital workflows requiring raster art, export 2048 px PNG and verify the 300-DPI size readout."
+        },
+        {
+          "q": "Does generating seasonal hangtag codes send SKU URLs to an external server?",
+          "a": "No. RUN STITCHCODE runs 100% offline in your browser or packaged desktop app, so unreleased seasonal style numbers and trim artwork never leave your production workstation."
+        }
+      ]
+    },
+    {
+      "slug": "garment-care-label-qr",
+      "path": "/garment-care-label-qr/",
+      "navLabel": "Care Label QR",
+      "shortLabel": "Care Labels",
+      "title": "Garment Care Label QR Codes — Wash-Durable Textile Specs | RUN STITCHCODE",
+      "description": "Build wash-durable QR codes for satin, nylon taffeta, cotton twill, and woven garment care labels. Verify contrast, quiet zone, and Level H error correction 100% offline.",
+      "eyebrow": "B2B Apparel Print Spec · Care Labels",
+      "h1": "Garment Care Label QR Codes Built for Wash Cycles and Seam Allowances",
+      "lead": "Design compact, high-resilience QR codes for sewn-in satin, cotton twill, and nylon taffeta care labels. Lock in Level H error correction, verify dark-on-light contrast, and export clean vector artwork for rotary and thermal-transfer label presses.",
+      "ctaLabel": "Open Studio with Care Label Preset",
+      "preset": "care-label",
+      "substrate": "cotton",
+      "specs": [
+        { "metric": "Error correction", "target": "Level H (30% recovery) mandatory", "reason": "Maintains decode reliability after 40–60°C domestic wash cycles, tumble drying, and crease folding." },
+        { "metric": "Minimum module pitch", "target": "≥ 0.45 mm (thermal satin) · ≥ 0.65 mm (cotton twill)", "reason": "Prevents thermal resin bleed or twill rib texture from distorting individual square edges." },
+        { "metric": "Seam allowance clearance", "target": "≥ 4 modules quiet zone + 3 mm stitch margin", "reason": "Ensures overlock or lockstitch seams never clip the quiet zone or corner finder squares." },
+        { "metric": "Label stock polarity", "target": "Black resin ink on white/ecru satin or cotton", "reason": "Dark-on-light polarity scans reliably even when fabric curls or reflects indoor light." },
+        { "metric": "Payload discipline", "target": "≤ 45 characters (Version 2–3 matrix)", "reason": "Shorter URLs produce fewer, larger squares that fit narrow 25–30 mm care label tapes." }
+      ],
+      "sections": [
+        {
+          "title": "Thermal-Transfer & Rotary Label Tolerances",
+          "body": "Care labels are commonly produced on 300-DPI thermal-transfer resin printers or rotary letterpress/flexo lines on coated nylon taffeta and polyester satin. Keeping the matrix compact (Version 2 or 3) ensures every module spans multiple print-head dots without bridging."
+        },
+        {
+          "title": "Surviving Garment Washing & Creasing",
+          "body": "Unlike rigid paper tags, sewn-in care labels fold in half and flex across dozens of wash cycles. Setting error correction to Level H gives scanners up to 30% codeword recovery against fade, pilling, and fold creases."
+        },
+        {
+          "title": "Zero-Cloud Security for Factory Trim Packs",
+          "body": "Apparel sourcing teams often generate care-label QR codes months before product launch. Because RUN STITCHCODE runs entirely offline with zero trackers or cloud APIs, factory tech packs and batch identifiers stay strictly internal."
+        }
+      ],
+      "checklist": [
+        "Set Error Correction to Level H before exporting vector SVG for care-label press setup.",
+        "Confirm total QR width including quiet zone fits inside the printable width minus left/right selvedge and top seam allowance.",
+        "Wash-test a physical press sample for 5–10 cycles and verify scanning on at least two smartphone cameras."
+      ],
+      "faqs": [
+        {
+          "q": "What is the narrowest care label tape that reliably holds a QR code?",
+          "a": "A 25 mm to 30 mm tape width gives enough room for an 18–20 mm QR code plus a compliant 4-module quiet zone on both edges. Keep the encoded URL short so the matrix stays sparse."
+        },
+        {
+          "q": "Can I use a stitched logo on a sewn-in care label?",
+          "a": "For tiny 18–20 mm care labels, a plain high-contrast matrix at Level H is safest for wash durability. If you include a brand mark on wider 35 mm+ care cards, keep Stitch fade high and confirm the live decode check passes."
+        },
+        {
+          "q": "Which fabric substrates can I preview in RUN STITCHCODE?",
+          "a": "The live proof panel simulates White paper, Kraft board, Knit, Cotton twill, and Nylon ripstop while measuring foreground-to-substrate contrast in real time."
+        }
+      ]
+    },
+    {
+      "slug": "digital-product-passport-qr",
+      "path": "/digital-product-passport-qr/",
+      "navLabel": "EU DPP QR",
+      "shortLabel": "EU DPP",
+      "title": "EU Digital Product Passport (DPP) QR Codes for Apparel | RUN STITCHCODE",
+      "description": "Generate permanent, offline-verified QR codes for EU ESPR Digital Product Passports in sportswear and textiles. Export GS1 Digital Link–ready vector SVGs without SaaS lock-in.",
+      "eyebrow": "B2B Apparel Compliance · EU ESPR / DPP",
+      "h1": "EU Digital Product Passport QR Codes Without SaaS Redirector Lock-In",
+      "lead": "Prepare apparel lines for EU Ecodesign for Sustainable Products Regulation (ESPR) Digital Product Passports with permanent, directly encoded QR carriers. Generate ISO/IEC 18004–compliant SVGs offline for dual hangtag and sewn-in care label deployment.",
+      "ctaLabel": "Open Studio with EU DPP Preset",
+      "preset": "dpp",
+      "substrate": "white",
+      "specs": [
+        { "metric": "Data carrier standard", "target": "ISO/IEC 18004 QR Code (GS1 Digital Link URI compatible)", "reason": "Ensures universal readability across consumer phones, customs inspection tools, and textile sorters." },
+        { "metric": "URL ownership", "target": "First-party brand resolver domain (no third-party shortener)", "reason": "Guarantees the garment passport stays resolvable for the full 10+ year apparel lifecycle." },
+        { "metric": "Error correction", "target": "Level H (30% codeword recovery)", "reason": "Required for permanent sewn-in labels that must remain scannable at repair and end-of-life recycling." },
+        { "metric": "Carrier placement", "target": "Dual carrier: hangtag (point of sale) + care label (lifecycle)", "reason": "Hangtags get discarded after purchase; sewn-in labels keep repair and fiber-sorting data attached." },
+        { "metric": "QC documentation", "target": "True-size print proof sheet with live decode pass", "reason": "Provides verifiable pre-press sign-off records for Tier-1 garment factories and trim vendors." }
+      ],
+      "sections": [
+        {
+          "title": "GS1 Digital Link URI Hygiene",
+          "body": "Keep your DPP resolver URL concise — for example, https://id.brand.example/01/09506000134352/21/BATCH26 — using your own domain and GTIN/batch path. Avoiding bloated query strings keeps the QR version compact so it prints cleanly on small sewn-in care labels."
+        },
+        {
+          "title": "Why Static Offline Generation Protects 10-Year Compliance",
+          "body": "Hosted 'dynamic QR' SaaS platforms introduce recurring fees and link-rot risk if a vendor changes pricing or shuts down. Encoding your own permanent resolver URI offline in RUN STITCHCODE gives sustainability and compliance teams full ownership of the printed data carrier."
+        },
+        {
+          "title": "Factory-Ready Proofing & Offline Deployment",
+          "body": "RUN STITCHCODE ships as a static web app, self-hostable Docker image, and offline Electron desktop app. Production engineers and overseas mills can verify DPP QR codes against textile substrates with zero internet dependency."
+        }
+      ],
+      "checklist": [
+        "Encode your first-party resolver URI directly so no external SaaS redirector sits in the compliance chain.",
+        "Use Level H error correction and a ≥ 4-module quiet zone for sewn-in lifecycle DPP labels.",
+        "Archive the crop-marked print proof sheet alongside the garment's factory BOM and trim approval pack."
+      ],
+      "faqs": [
+        {
+          "q": "Does RUN STITCHCODE lock our DPP QR codes behind a paid redirector?",
+          "a": "Never. RUN STITCHCODE generates 100% standard, permanent QR codes directly encoding the exact URL you enter, with no accounts, no tracking, and no subscription dependency."
+        },
+        {
+          "q": "How do we keep a GS1 Digital Link QR code small enough for a care label?",
+          "a": "Use a short first-party subdomain (such as id.brand.com) and standard GTIN/lot path segments without unnecessary tracking parameters. Fewer characters yield a lower QR version and larger, easier-to-scan modules."
+        },
+        {
+          "q": "Can Tier-1 factories run RUN STITCHCODE on air-gapped workstations?",
+          "a": "Yes. Both the Docker container and the Electron desktop build bundle all fonts, encoders, and the barcode decoder locally with zero external network calls."
+        }
+      ]
+    },
+    {
+      "slug": "textile-substrate-qr-proofing",
+      "path": "/textile-substrate-qr-proofing/",
+      "navLabel": "Substrate Proofing",
+      "shortLabel": "Substrates",
+      "title": "Textile Substrate QR Proofing — Kraft, Knit, Cotton & Nylon | RUN STITCHCODE",
+      "description": "Proof QR code legibility across white paper, kraft hangtags, knit, cotton twill, and nylon ripstop before factory print runs. Live contrast math, 3.2× print loupe, and real decoder checks.",
+      "eyebrow": "B2B Apparel Print Spec · Substrate Proofing",
+      "h1": "Textile Substrate QR Proofing Before Factory Print Runs",
+      "lead": "A QR code that scans on a glossy monitor can fail on textured knit, absorbent cotton, or reflective nylon. Inspect dot geometry with a 3.2× print-shop loupe, check substrate luminance contrast, and run an automated decoder round-trip before approving production.",
+      "ctaLabel": "Open Studio with Textile Proofing Preset",
+      "preset": "substrate-proofing",
+      "substrate": "knit",
+      "specs": [
+        { "metric": "White Paper (Coated)", "target": "≥ 20 mm · EC Q/H · Contrast ≥ 10:1", "reason": "Baseline reference stock for insert cards, polybag stickers, and coated hangtags." },
+        { "metric": "Kraft Board (Uncoated)", "target": "≥ 24 mm · EC Q/H · Dark charcoal/black ink", "reason": "Mid-tone brown fibers reduce contrast; avoid colored inks or light grey modules." },
+        { "metric": "Knit Fabric (Jersey/Mesh)", "target": "≥ 28 mm · EC H · Bold square modules", "reason": "Stretch distortion and loop texture break fine rounded dots; square modules resist warp." },
+        { "metric": "Cotton Twill (Woven Tape)", "target": "≥ 22 mm · EC H · ≥ 0.65 mm module pitch", "reason": "Diagonal twill ribs and ink absorption require crisp high-contrast dark ink on ecru/white tape." },
+        { "metric": "Nylon Ripstop / Taffeta", "target": "≥ 22 mm · EC H · Matte resin ink", "reason": "Specular glare on shiny synthetics lowers camera contrast under overhead warehouse lighting." }
+      ],
+      "sections": [
+        {
+          "title": "Live Substrate Simulation & Contrast Math",
+          "body": "Switch between White, Kraft, Knit, Cotton, and Nylon directly inside RUN STITCHCODE's proof panel. The studio renders your QR matrix transparently onto the chosen material texture and calculates real foreground-to-substrate luminance contrast on every edit."
+        },
+        {
+          "title": "3.2× Print-Shop Loupe for Module Inspection",
+          "body": "Hover over the live proof to inspect individual quiet-zone squares, finder rings, and 3× dithered Stitch dots under magnification — catching cluttered edges or weak contrast before exporting SVG or PNG press files."
+        },
+        {
+          "title": "Automated Real-Decoder Verification",
+          "body": "Every time you change payload, ink color, error correction, or logo settings, RUN STITCHCODE renders the exact export canvas and decodes it back with a real barcode detector. If a configuration fails to scan, one-click auto-fix rescues contrast, quiet zone, and exposure settings."
+        }
+      ],
+      "checklist": [
+        "Always proof the exact substrate color you plan to print on — never rely on a pure white screen preview for kraft or ecru cotton.",
+        "Keep square modules and Level H error correction when printing onto stretchy knits or heat-transfer athletic fabrics.",
+        "Validate the final physical sample under both bright retail spotlights and dim warehouse lighting."
+      ],
+      "faqs": [
+        {
+          "q": "Why do QR codes fail on athletic knit and performance nylon fabrics?",
+          "a": "Knit fabrics stretch and warp the grid geometry, while smooth nylon creates specular glare that washes out dark modules. Larger module pitch, square dots, Level H error correction, and matte dark ink mitigate both failure modes."
+        },
+        {
+          "q": "Does RUN STITCHCODE enforce the 4-module quiet zone on exports?",
+          "a": "Yes. Every PNG, SVG, and print proof sheet export enforces at least the ISO/IEC 18004 4-module quiet zone floor, while the live scan-safety report flags margins below 4 modules during editing."
+        },
+        {
+          "q": "Can I open the studio directly with a specific substrate pre-selected?",
+          "a": "Yes. Passing ?substrate=kraft, ?substrate=cotton, ?substrate=knit, or ?substrate=nylon in the studio URL pre-selects that material in the proof panel."
+        }
+      ]
+    }
+  ]
+}

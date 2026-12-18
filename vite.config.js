@@ -2,6 +2,73 @@ import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import {
+  buildRouteManifest,
+  buildSitemapXml,
+  loadB2BData,
+  render404Page,
+  renderB2BLandingPage,
+} from "./scripts/renderLandingPages.mjs";
+
+const b2bData = loadB2BData();
+const b2bInputs = Object.fromEntries(
+  b2bData.pages.map((page) => [page.slug, `${page.slug}/index.html`]),
+);
+
+/**
+ * Pre-renders complete semantic HTML for every B2B landing page and 404.html
+ * before Vite's HTML asset pipeline runs, so Vite bundles `/src/landing.css`
+ * with relative `../assets/...` links under `--base=./` while emitting zero
+ * inline executable scripts.
+ */
+function b2bLandingPagesPlugin() {
+  return {
+    name: "stitchcode-b2b-landing-pages",
+    transformIndexHtml: {
+      order: "pre",
+      handler(html, ctx) {
+        const normalizedPath = ctx.path.replaceAll("\\", "/");
+        if (normalizedPath === "/404.html" || normalizedPath.endsWith("/404.html")) {
+          return render404Page(loadB2BData());
+        }
+        const data = loadB2BData();
+        const match = data.pages.find(
+          (page) =>
+            normalizedPath === `/${page.slug}/index.html` ||
+            normalizedPath === `/${page.slug}/`,
+        );
+        if (match) {
+          return renderB2BLandingPage(data, match.slug);
+        }
+        return html;
+      },
+    },
+  };
+}
+
+/**
+ * Emits a build-time route-manifest.json and synchronized sitemap.xml from
+ * the single-source-of-truth route registry in src/data/b2bPages.json.
+ */
+function routeManifestPlugin() {
+  return {
+    name: "stitchcode-route-manifest",
+    apply: "build",
+    generateBundle() {
+      const manifest = buildRouteManifest(loadB2BData());
+      this.emitFile({
+        type: "asset",
+        fileName: "route-manifest.json",
+        source: `${JSON.stringify(manifest, null, 2)}\n`,
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: "sitemap.xml",
+        source: buildSitemapXml(manifest),
+      });
+    },
+  };
+}
 
 /**
  * Emits sw.js with its VERSION stamped from package.json at build time —
@@ -54,8 +121,10 @@ export default defineConfig({
       babel: { plugins: [["babel-plugin-react-compiler", {}]] },
     }),
     tailwindcss(),
+    b2bLandingPagesPlugin(),
     devCspPlugin(),
     serviceWorkerVersionPlugin(),
+    routeManifestPlugin(),
   ],
   base: "./",
   server: {
@@ -70,6 +139,8 @@ export default defineConfig({
     rollupOptions: {
       input: {
         index: "index.html",
+        "404": "404.html",
+        ...b2bInputs,
       },
       output: {
         // Whole-path-segment matching (the old substring `includes` also
