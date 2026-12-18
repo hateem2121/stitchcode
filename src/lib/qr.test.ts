@@ -106,7 +106,42 @@ describe("qr.ts", () => {
         512,
       );
       expect(svg).toContain("<svg");
-      expect(svg).toContain("<circle");
+      expect(svg).toContain("<path");
+      expect(svg).toContain("a.44 .44");
+    });
+
+    it("emits fewer than 20 child elements and no transparent subpixels for V10 full-bleed stitched SVG", () => {
+      // Payload sized to produce a Version 10 QR code at EC level Q
+      const payload = "a".repeat(145);
+      const m = createMatrix(payload, "Q");
+      expect(m.version).toBe(10);
+
+      const logoN = logoRegionModules(m.size, 1.0);
+      const logoRes = 3;
+      const N = logoN * logoRes;
+      const logoGrid = new Uint8Array(N * N);
+      for (let i = 0; i < logoGrid.length; i++) logoGrid[i] = i % 2;
+
+      const stitchedOpts: QRRenderOptions = {
+        ...renderOpts,
+        ec: "Q",
+        logoGrid,
+        logoN,
+        logoRes,
+        logoMode: "stitch",
+        logoScale: 1.0,
+      };
+
+      const opaqueSvg = renderSVG(m, stitchedOpts, 560);
+      const opaqueChildren = opaqueSvg.match(/<(?!\/|svg\b)[a-zA-Z]+/g) ?? [];
+      expect(opaqueChildren.length).toBeLessThan(20);
+      expect(opaqueSvg).not.toContain('fill="transparent"');
+
+      const transparentSvg = renderSVG(m, { ...stitchedOpts, bg: "transparent" }, 560);
+      const transparentChildren = transparentSvg.match(/<(?!\/|svg\b)[a-zA-Z]+/g) ?? [];
+      expect(transparentChildren.length).toBeLessThan(20);
+      // No <path> element should ever be emitted with fill="transparent"
+      expect(transparentSvg).not.toMatch(/<path\b[^>]*fill="transparent"/);
     });
 
     it("throws a descriptive Error when canvas 2D context is unavailable", async () => {
