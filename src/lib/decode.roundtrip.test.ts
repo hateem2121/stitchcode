@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { decodeQR } from "./decode";
-import { createMatrix, type ECLevel } from "./qr";
-import { matrixToImageData } from "../test/raster";
+import { createMatrix, logoRegionModules, renderSVG, type ECLevel } from "./qr";
+import { matrixToImageData, svgToImageData } from "../test/raster";
 
 describe("decode round-trip (render → scan)", () => {
   const cases: Array<[string, ECLevel]> = [
@@ -40,4 +40,44 @@ describe("decode round-trip (render → scan)", () => {
     const blank = new ImageData(120, 120);
     expect(await decodeQR(blank)).toBeNull();
   });
+
+  for (const [label, payloadLen, expectedVer] of [
+    ["V10", 120, 10],
+    ["V20", 440, 20],
+  ] as const) {
+    it(`decodes a full-bleed stitched ${label} SVG rendered by renderSVG`, async () => {
+      const payload = `https://stitchcode.run/${label.toLowerCase()}/` + "x".repeat(payloadLen);
+      const matrix = createMatrix(payload, "Q");
+      expect(matrix.version).toBe(expectedVer);
+
+      const logoN = logoRegionModules(matrix.size, 1.0);
+      const logoRes = 3;
+      const N = logoN * logoRes;
+      const logoGrid = new Uint8Array(N * N);
+      for (let j = 0; j < N; j++) {
+        for (let i = 0; i < N; i++) {
+          logoGrid[j * N + i] = (i + j) % 2 === 0 ? 1 : 0;
+        }
+      }
+
+      const svg = renderSVG(
+        matrix,
+        {
+          margin: 4,
+          fg: "#1c1c1a",
+          bg: "#ffffff",
+          dotStyle: "square",
+          cornerStyle: "square",
+          logoGrid,
+          logoN,
+          logoRes,
+          logoMode: "stitch",
+        },
+        560,
+      );
+
+      const decoded = await decodeQR(svgToImageData(svg, 6));
+      expect(decoded).toBe(payload);
+    });
+  }
 });
