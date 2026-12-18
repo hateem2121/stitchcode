@@ -159,12 +159,18 @@ export function assessInlaySafety(matrix: QRMatrix, ec: ECLevel, regionN: number
   return { worstBlockPct, finderOverlap, ok: true, reason: null };
 }
 
+const maxSafeCache = new Map<string, number>();
+
 /**
  * Largest odd, centered region width whose worst-block damage stays inside
  * the budget for this code + EC level. Damage grows monotonically with the
  * region, so a binary search on assessInlaySafety is exact.
  */
 export function maxSafeInlayN(matrix: QRMatrix, ec: ECLevel): number {
+  const key = `${matrix.version}:${ec}`;
+  const hit = maxSafeCache.get(key);
+  if (hit !== undefined) return hit;
+
   const hardMax = Math.max(5, matrix.size - 16); // finder clearance
   let lo = 5;
   let hi = hardMax;
@@ -178,5 +184,7 @@ export function maxSafeInlayN(matrix: QRMatrix, ec: ECLevel): number {
       hi = mid - 1;
     }
   }
-  return best % 2 === 0 ? best - 1 : best;
+  const result = best % 2 === 0 ? best - 1 : best;
+  maxSafeCache.set(key, result);
+  return result;
 }

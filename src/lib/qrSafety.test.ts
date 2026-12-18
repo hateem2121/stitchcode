@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { createMatrix, isFunctional, alignmentCenters, type ECLevel } from "./qr";
 import { assessInlaySafety, maxSafeInlayN, WORST_BLOCK_BUDGET_PCT } from "./qrSafety";
 import { decodeQR } from "./decode";
@@ -90,5 +90,40 @@ describe("qrSafety per-block gate", () => {
     const l = maxSafeInlayN(m, "L");
     const h = maxSafeInlayN(m, "H");
     expect(h).toBeGreaterThan(l);
+  });
+
+  it("memoizes maxSafeInlayN by (version, ec) without re-running assessInlaySafety", () => {
+    // Use a high-version matrix (V12) unlikely to have been cached by earlier tests
+    const payloadA = "https://stitchcode.run/memoize/" + "a".repeat(170);
+    const payloadB = "https://stitchcode.run/memoize/" + "b".repeat(170);
+    const mA = createMatrix(payloadA, "H");
+    const mB = createMatrix(payloadB, "H");
+    expect(mA.version).toBe(mB.version);
+    expect(mA.version).toBeGreaterThanOrEqual(10);
+
+    const setAddSpy = vi.spyOn(Set.prototype, "add");
+    try {
+      // Cold call runs binary search over assessInlaySafety (populates damaged Set)
+      const first = maxSafeInlayN(mA, "H");
+      expect(setAddSpy.mock.calls.length).toBeGreaterThan(0);
+
+      // Warm call with same (version, ec) hits cache without calling assessInlaySafety
+      setAddSpy.mockClear();
+      const second = maxSafeInlayN(mA, "H");
+      expect(second).toBe(first);
+      expect(setAddSpy).toHaveBeenCalledTimes(0);
+
+      // Different matrix instance with the same (version, ec) also hits cache
+      const third = maxSafeInlayN(mB, "H");
+      expect(third).toBe(first);
+      expect(setAddSpy).toHaveBeenCalledTimes(0);
+
+      // Different EC level for the same version misses cache and computes independently
+      const differentEc = maxSafeInlayN(mA, "L");
+      expect(setAddSpy.mock.calls.length).toBeGreaterThan(0);
+      expect(differentEc).toBeLessThanOrEqual(first);
+    } finally {
+      setAddSpy.mockRestore();
+    }
   });
 });
