@@ -789,6 +789,15 @@ function Workbench() {
     toast("info", "We nudged the picture settings — checking again…");
   };
 
+  const resetStyle = () => {
+    setStyle(DEFAULT_STYLE);
+    toast("info", "Style reset to defaults");
+  };
+
+  const onExportPxChange = (exportPx: number) => {
+    setStyle((s) => ({ ...s, exportPx }));
+  };
+
   return (
     <section id="studio" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-16 sm:px-8">
       <Reveal className="mb-8 flex flex-wrap items-end justify-between gap-4">
@@ -815,6 +824,7 @@ function Workbench() {
             setStyle={setStyle}
             mergePct={mergePct}
             logoWarning={logoWarning}
+            onResetStyle={resetStyle}
           />
         </Reveal>
         <Reveal>
@@ -827,6 +837,7 @@ function Workbench() {
             logoN={logoN}
             validationErrors={validationErrors}
             onAutoFix={autoFix}
+            onExportPxChange={onExportPxChange}
           />
         </Reveal>
         </div>

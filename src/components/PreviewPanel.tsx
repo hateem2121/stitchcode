@@ -14,7 +14,7 @@ import {
 } from "../lib/qr";
 import { toRenderOptions, type StyleState } from "../lib/style";
 import { INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
-import { IndustrialCard, PassFail, Pill, SpecCell, Tele, useToast } from "./ui";
+import { IndustrialCard, PassFail, Pill, SelectField, SpecCell, Tele, useToast } from "./ui";
 
 const SUBSTRATES = [
   { id: "white", label: "White", finish: "paper", cls: "sub-white", color: "#ffffff" },
@@ -41,6 +41,7 @@ export function PreviewPanel({
   logoGrid,
   logoN,
   onAutoFix,
+  onExportPxChange,
   validationErrors,
 }: {
   payload: string;
@@ -53,6 +54,8 @@ export function PreviewPanel({
   validationErrors?: string[];
   /** applies safer picture settings when the decode test fails */
   onAutoFix?: () => void;
+  /** updates the export pixel resolution in Workbench */
+  onExportPxChange?: (exportPx: number) => void;
 }) {
   const toast = useToast();
   const [substrate, setSubstrate] = useState<SubstrateId>("white");
@@ -521,22 +524,34 @@ export function PreviewPanel({
         )}
 
         {/* export */}
-        <div className="p-5">
-          <div className="flex flex-col gap-2.5 sm:flex-row">
-            <Pill onClick={onDownloadPng} disabled={!matrix} className="flex-1">
-              <Download size={15} /> Save image
+        <div className="space-y-3 p-5">
+          <SelectField<string>
+            label="Picture size for saving"
+            tip="How big the picture you save will be. 1024 is perfect for printing, 2048 for really big posters."
+            value={String(style.exportPx)}
+            onChange={(v) => onExportPxChange?.(Number(v))}
+            options={[
+              { value: "256", label: "256 px — small screens" },
+              { value: "512", label: "512 px — web & small print" },
+              { value: "1024", label: "1024 px — printing (best)" },
+              { value: "2048", label: "2048 px — big posters" },
+            ]}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Pill onClick={onDownloadPng} disabled={!matrix} className="flex-1 !px-3.5 !py-2 !text-[11.5px]">
+              <Download size={14} /> Save image
             </Pill>
-            <Pill variant="dark" onClick={onDownloadSvg} disabled={!matrix} className="flex-1">
-              <ImageIcon size={15} /> Save SVG
+            <Pill variant="dark" onClick={onDownloadSvg} disabled={!matrix} className="flex-1 !px-3.5 !py-2 !text-[11.5px]">
+              <ImageIcon size={14} /> Save SVG
             </Pill>
             <Pill
               variant="ghost"
               onClick={onCopy}
               disabled={!matrix}
               title="Copy to clipboard"
-              className="!px-4"
+              className="!px-3 !py-2"
             >
-              <Copy size={15} />
+              <Copy size={14} />
             </Pill>
             {canShare && (
               <Pill
@@ -544,9 +559,9 @@ export function PreviewPanel({
                 onClick={onShare}
                 disabled={!matrix}
                 title="Send to a friend"
-                className="!px-4"
+                className="!px-3 !py-2"
               >
-                <Share2 size={15} />
+                <Share2 size={14} />
               </Pill>
             )}
             <Pill
@@ -554,8 +569,9 @@ export function PreviewPanel({
               onClick={() => setSheet(true)}
               disabled={!matrix}
               title="Open a ready-to-print sheet"
+              className="!px-3.5 !py-2 !text-[11.5px]"
             >
-              <Printer size={15} /> <span className="hidden sm:inline">Print it</span>
+              <Printer size={14} /> <span className="hidden sm:inline">Print it</span>
             </Pill>
           </div>
           {matrix && (

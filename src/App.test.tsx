@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { render, screen, act } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import App from "./App";
 
 describe("App component smoke tests", () => {
@@ -21,5 +22,20 @@ describe("App component smoke tests", () => {
     expect(screen.getByText("Email")).toBeInTheDocument();
     expect(screen.getByText("Message")).toBeInTheDocument();
     expect(screen.getByText("Phone")).toBeInTheDocument();
+  });
+
+  it("resets style changes to defaults from StylePanel header and shows a toast", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    // Change colour preset
+    await user.click(screen.getByRole("button", { name: "Hot red" }));
+    expect(screen.getByLabelText("Code colour hex value")).toHaveValue("#c22e12");
+
+    // Click Reset style
+    await user.click(screen.getByRole("button", { name: /Reset style/i }));
+    expect(screen.getByLabelText("Code colour hex value")).toHaveValue("#1c1c1a");
+    expect(screen.getByText("Style reset to defaults")).toBeInTheDocument();
   });
 });
