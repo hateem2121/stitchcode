@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import DOMPurify from "dompurify";
 import {
   createMatrix,
@@ -6,6 +6,9 @@ import {
   luminance,
   contrastRatio,
   renderSVG,
+  renderCanvas,
+  type DotStyle,
+  type CornerStyle,
   type QRRenderOptions,
 } from "./qr";
 import { svgToImageData } from "../test/raster";
@@ -66,7 +69,6 @@ describe("qr.ts", () => {
 
   describe("renderSVG", () => {
     const renderOpts: QRRenderOptions = {
-      ec: "M",
       margin: 4,
       fg: "#1c1c1a",
       bg: "#ffffff",
@@ -76,7 +78,6 @@ describe("qr.ts", () => {
       logoN: 0,
       logoRes: 1,
       logoMode: "inlay",
-      logoScale: 0.3,
     };
 
     it("should render clean valid SVG without errors", () => {
@@ -125,12 +126,10 @@ describe("qr.ts", () => {
 
       const stitchedOpts: QRRenderOptions = {
         ...renderOpts,
-        ec: "Q",
         logoGrid,
         logoN,
         logoRes,
         logoMode: "stitch",
-        logoScale: 1.0,
       };
 
       const opaqueSvg = renderSVG(m, stitchedOpts, 560);
@@ -175,7 +174,6 @@ describe("qr.ts", () => {
         m,
         {
           ...renderOpts,
-          ec: "H",
           bg: "transparent",
           logoMode: "inlay",
           logoGrid: emptyLogo,
@@ -216,7 +214,6 @@ describe("qr.ts", () => {
       const darkLogo = new Uint8Array(logoN * res * logoN * res).fill(1);
       const opts: QRRenderOptions = {
         ...renderOpts,
-        ec: "Q",
         bg: "transparent",
         logoMode: "stitch",
         logoGrid: darkLogo,
@@ -242,6 +239,503 @@ describe("qr.ts", () => {
       expect(sanitized).toContain("<mask");
       expect(sanitized).toContain(`id="${id1}"`);
       expect(sanitized).toContain(`mask="url(#${id1})"`);
+    });
+  });
+
+  describe("shared draw plan & SVG/Canvas parity", () => {
+    type RecordedOp =
+      | {
+          kind: "rect";
+          x: number;
+          y: number;
+          w: number;
+          h: number;
+          fill: string;
+          cutout?: boolean;
+        }
+      | {
+          kind: "roundRect";
+          x: number;
+          y: number;
+          w: number;
+          h: number;
+          rx: number;
+          fill: string;
+          cutout?: boolean;
+        }
+      | {
+          kind: "circle";
+          cx: number;
+          cy: number;
+          r: number;
+          fill: string;
+          cutout?: boolean;
+        }
+      | {
+          kind: "finder";
+          fill: string;
+          rings: Array<{ x: number; y: number; w: number; h: number; rx: number }>;
+        };
+
+    const parseSvgOps = (svg: string): RecordedOp[] => {
+      const ops: RecordedOp[] = [];
+      // Separate mask definitions from visible SVG elements so we can map
+      // <g mask="url(#id)"> back to halftone + cutout ops in draw order.
+      const maskCutouts = new Map<string, string>();
+      const maskRe = /<defs><mask id="([^"]+)"[^>]*><rect[^>]*\/><path d="([^"]+)" fill="#000000"\/><\/mask><\/defs>/g;
+      let mMatch: RegExpExecArray | null;
+      while ((mMatch = maskRe.exec(svg)) !== null) {
+        maskCutouts.set(mMatch[1], mMatch[2]);
+      }
+      const visibleSvg = svg.replace(maskRe, "");
+
+      const num = "(-?\\d*\\.?\\d+)";
+      const subCmdRe = new RegExp(
+        `M${num} ${num}(?:` +
+          `h${num}v${num}h-${num}z|` +
+          `a${num} ${num} 0 1 0 ${num} 0a${num} ${num} 0 1 0 -${num} 0z|` +
+          `h${num}a${num} ${num} 0 0 1 ${num} ${num}v${num}a${num} ${num} 0 0 1 -${num} ${num}h-${num}a${num} ${num} 0 0 1 -${num} -${num}v-${num}a${num} ${num} 0 0 1 ${num} -${num}z|` +
+          `H${num}A${num} ${num} 0 0 1 ${num} ${num}V${num}A${num} ${num} 0 0 1 ${num} ${num}H${num}A${num} ${num} 0 0 1 ${num} ${num}V${num}A${num} ${num} 0 0 1 ${num} ${num}z` +
+          `)`,
+        "g",
+      );
+
+      const parsePathSubs = (d: string, fill: string, cutout = false): RecordedOp[] => {
+        const res: RecordedOp[] = [];
+        subCmdRe.lastIndex = 0;
+        let sub: RegExpExecArray | null;
+        while ((sub = subCmdRe.exec(d)) !== null) {
+          const mx = Number(sub[1]);
+          const my = Number(sub[2]);
+          if (sub[3] !== undefined) {
+            res.push({
+              kind: "rect",
+              x: mx,
+              y: my,
+              w: Number(sub[3]),
+              h: Number(sub[4]),
+              fill,
+              ...(cutout ? { cutout: true } : {}),
+            });
+          } else if (sub[6] !== undefined) {
+            const r = Number(sub[6]);
+            res.push({
+              kind: "circle",
+              cx: mx + r,
+              cy: my,
+              r,
+              fill,
+              ...(cutout ? { cutout: true } : {}),
+            });
+          } else if (sub[12] !== undefined) {
+            const sw = Number(sub[12]);
+            const rx = Number(sub[13]);
+            const sh = Number(sub[17]);
+            res.push({
+              kind: "roundRect",
+              x: mx - rx,
+              y: my,
+              w: sw + rx * 2,
+              h: sh + rx * 2,
+              rx,
+              fill,
+              ...(cutout ? { cutout: true } : {}),
+            });
+          } else if (sub[32] !== undefined) {
+            // Absolute roundedRectPath: M(x+r) y H(x+w-r) A r r 0 0 1 (x+w) (y+r) V(y+h-r) A r r 0 0 1 (x+w-r) (y+h) ...
+            const rx = Number(sub[33]);
+            const xRight = Number(sub[35]);
+            const yBottom = Number(sub[41]);
+            const xLeft = mx - rx;
+            const yTop = my;
+            res.push({
+              kind: "roundRect",
+              x: xLeft,
+              y: yTop,
+              w: xRight - xLeft,
+              h: yBottom - yTop,
+              rx,
+              fill,
+              ...(cutout ? { cutout: true } : {}),
+            });
+          }
+        }
+        return res;
+      };
+
+      const tokenRe = /<g mask="url\(#([^"]+)\)">|<\/g>|<(rect|circle|path)\s+([^>]+?)\/>/g;
+      let activeMaskId: string | null = null;
+      let match: RegExpExecArray | null;
+      while ((match = tokenRe.exec(visibleSvg)) !== null) {
+        if (match[1] !== undefined) {
+          activeMaskId = match[1];
+          continue;
+        }
+        if (match[0] === "</g>") {
+          if (activeMaskId && maskCutouts.has(activeMaskId)) {
+            ops.push(...parsePathSubs(maskCutouts.get(activeMaskId)!, "#000000", true));
+          }
+          activeMaskId = null;
+          continue;
+        }
+        const tag = match[2];
+        const rawAttrs = match[3];
+        const attrs: Record<string, string> = {};
+        const attrRe = /([\w-]+)="([^"]*)"/g;
+        let a: RegExpExecArray | null;
+        while ((a = attrRe.exec(rawAttrs)) !== null) {
+          attrs[a[1]] = a[2];
+        }
+        if (tag === "circle") {
+          ops.push({
+            kind: "circle",
+            cx: Number(attrs.cx),
+            cy: Number(attrs.cy),
+            r: Number(attrs.r),
+            fill: attrs.fill,
+          });
+        } else if (tag === "rect") {
+          if ("rx" in attrs) {
+            ops.push({
+              kind: "roundRect",
+              x: Number(attrs.x ?? 0),
+              y: Number(attrs.y ?? 0),
+              w: Number(attrs.width),
+              h: Number(attrs.height),
+              rx: Number(attrs.rx),
+              fill: attrs.fill,
+            });
+          } else {
+            ops.push({
+              kind: "rect",
+              x: Number(attrs.x ?? 0),
+              y: Number(attrs.y ?? 0),
+              w: Number(attrs.width),
+              h: Number(attrs.height),
+              fill: attrs.fill,
+            });
+          }
+        } else if (tag === "path" && attrs.d) {
+          const parsed = parsePathSubs(attrs.d, attrs.fill);
+          if (attrs["fill-rule"] === "evenodd") {
+            const rings = parsed.map((p) =>
+              p.kind === "roundRect"
+                ? { x: p.x, y: p.y, w: p.w, h: p.h, rx: p.rx }
+                : p.kind === "rect"
+                  ? { x: p.x, y: p.y, w: p.w, h: p.h, rx: 0 }
+                  : { x: 0, y: 0, w: 0, h: 0, rx: 0 },
+            );
+            ops.push({ kind: "finder", fill: attrs.fill, rings });
+          } else {
+            ops.push(...parsed);
+          }
+        }
+      }
+      return ops;
+    };
+
+    const recordCanvasOps = async (
+      m: ReturnType<typeof createMatrix>,
+      o: QRRenderOptions,
+      px: number,
+    ): Promise<RecordedOp[]> => {
+      const ops: RecordedOp[] = [];
+      let fillStyle = "#000000";
+      let compositeOp = "source-over";
+      const compositeStack: string[] = [];
+      let pendingArc: { cx: number; cy: number; r: number } | null = null;
+      let pendingArcTo: Array<[number, number, number, number, number]> = [];
+      let pendingRects: Array<{ x: number; y: number; w: number; h: number }> = [];
+
+      const spyCtx = {
+        get fillStyle() {
+          return fillStyle;
+        },
+        set fillStyle(v: string) {
+          fillStyle = v;
+        },
+        get globalCompositeOperation() {
+          return compositeOp;
+        },
+        set globalCompositeOperation(v: string) {
+          compositeOp = v;
+        },
+        save() {
+          compositeStack.push(compositeOp);
+        },
+        restore() {
+          compositeOp = compositeStack.pop() ?? "source-over";
+        },
+        fillRect(x: number, y: number, w: number, h: number) {
+          const cutout = compositeOp === "destination-out";
+          ops.push({ kind: "rect", x, y, w, h, fill: fillStyle, ...(cutout ? { cutout: true } : {}) });
+        },
+        rect(x: number, y: number, w: number, h: number) {
+          pendingRects.push({ x, y, w, h });
+        },
+        beginPath() {
+          pendingArc = null;
+          pendingArcTo = [];
+          pendingRects = [];
+        },
+        moveTo() {},
+        arc(cx: number, cy: number, r: number) {
+          pendingArc = { cx, cy, r };
+        },
+        arcTo(x1: number, y1: number, x2: number, y2: number, r: number) {
+          pendingArcTo.push([x1, y1, x2, y2, r]);
+        },
+        closePath() {},
+        fill(rule?: string) {
+          const cutout = compositeOp === "destination-out";
+          if (rule === "evenodd") {
+            const rings: Array<{ x: number; y: number; w: number; h: number; rx: number }> = [];
+            if (pendingRects.length > 0) {
+              for (const r of pendingRects) {
+                rings.push({ x: r.x, y: r.y, w: r.w, h: r.h, rx: 0 });
+              }
+            } else {
+              for (let i = 0; i + 3 < pendingArcTo.length; i += 4) {
+                const [right, top, , bottom, rad] = pendingArcTo[i];
+                const [, , left] = pendingArcTo[i + 1];
+                rings.push({ x: left, y: top, w: right - left, h: bottom - top, rx: rad });
+              }
+            }
+            ops.push({ kind: "finder", fill: fillStyle, rings });
+          } else if (pendingArc) {
+            ops.push({
+              kind: "circle",
+              cx: pendingArc.cx,
+              cy: pendingArc.cy,
+              r: pendingArc.r,
+              fill: fillStyle,
+              ...(cutout ? { cutout: true } : {}),
+            });
+          } else if (pendingArcTo.length === 4) {
+            const [right, top, , bottom, rad] = pendingArcTo[0];
+            const [, , left] = pendingArcTo[1];
+            ops.push({
+              kind: "roundRect",
+              x: left,
+              y: top,
+              w: right - left,
+              h: bottom - top,
+              rx: rad,
+              fill: fillStyle,
+              ...(cutout ? { cutout: true } : {}),
+            });
+          }
+          pendingArc = null;
+          pendingArcTo = [];
+          pendingRects = [];
+        },
+      };
+
+      const spy = vi
+        .spyOn(HTMLCanvasElement.prototype, "getContext")
+        .mockReturnValue(spyCtx as unknown as CanvasRenderingContext2D);
+      try {
+        await renderCanvas(m, o, px);
+      } finally {
+        spy.mockRestore();
+      }
+      return ops;
+    };
+
+    const makeCheckerGrid = (side: number): Uint8Array => {
+      const grid = new Uint8Array(side * side);
+      for (let j = 0; j < side; j++) {
+        for (let i = 0; i < side; i++) {
+          grid[j * side + i] = (i + j) % 2;
+        }
+      }
+      return grid;
+    };
+
+    const baseOpts: QRRenderOptions = {
+      margin: 4,
+      fg: "#1c1c1a",
+      bg: "#f7f4e8",
+      dotStyle: "square",
+      cornerStyle: "square",
+      logoGrid: null,
+      logoN: 0,
+      logoRes: 1,
+      logoMode: "inlay",
+    };
+
+    const dotStyles: DotStyle[] = ["square", "rounded", "dots"];
+    const cornerStyles: CornerStyle[] = ["square", "rounded"];
+    const logoConfigs: Array<{
+      name: string;
+      patch: Partial<QRRenderOptions>;
+    }> = [
+      { name: "none", patch: { logoGrid: null, logoN: 0, logoRes: 1, logoMode: "inlay" } },
+      {
+        name: "inlay",
+        patch: {
+          logoMode: "inlay",
+          logoN: 7,
+          logoRes: 1,
+          logoGrid: makeCheckerGrid(7),
+        },
+      },
+      {
+        name: "stitch",
+        patch: {
+          logoMode: "stitch",
+          logoN: 7,
+          logoRes: 3,
+          logoGrid: makeCheckerGrid(7 * 3),
+        },
+      },
+    ];
+
+    const matrix = createMatrix("https://stitchcode.run/parity-check", "H");
+    const px = 640;
+
+    for (const dotStyle of dotStyles) {
+      for (const cornerStyle of cornerStyles) {
+        for (const logo of logoConfigs) {
+          it(`maintains 1-to-1 SVG/Canvas draw-plan parity for dot=${dotStyle}, corner=${cornerStyle}, logo=${logo.name}`, async () => {
+            const opts: QRRenderOptions = {
+              ...baseOpts,
+              dotStyle,
+              cornerStyle,
+              ...logo.patch,
+            };
+            const total = matrix.size + opts.margin * 2;
+            const s = px / total;
+
+            const svg = renderSVG(matrix, opts, px);
+            const svgOps = parseSvgOps(svg);
+            const canvasOps = await recordCanvasOps(matrix, opts, px);
+
+            expect(canvasOps.length).toBe(svgOps.length);
+            expect(svgOps.length).toBeGreaterThan(10);
+
+            for (let idx = 0; idx < svgOps.length; idx++) {
+              const sv = svgOps[idx];
+              const cv = canvasOps[idx];
+              expect(cv.kind).toBe(sv.kind);
+              expect(cv.fill).toBe(sv.fill);
+
+              if (sv.kind === "finder" && cv.kind === "finder") {
+                expect(cv.rings.length).toBe(sv.rings.length);
+                for (let r = 0; r < sv.rings.length; r++) {
+                  expect(cv.rings[r].x / s).toBeCloseTo(sv.rings[r].x, 2);
+                  expect(cv.rings[r].y / s).toBeCloseTo(sv.rings[r].y, 2);
+                  expect(cv.rings[r].w / s).toBeCloseTo(sv.rings[r].w, 2);
+                  expect(cv.rings[r].h / s).toBeCloseTo(sv.rings[r].h, 2);
+                  expect(cv.rings[r].rx / s).toBeCloseTo(sv.rings[r].rx, 2);
+                }
+              } else if (sv.kind === "circle" && cv.kind === "circle") {
+                expect(cv.cx / s).toBeCloseTo(sv.cx, 2);
+                expect(cv.cy / s).toBeCloseTo(sv.cy, 2);
+                expect(cv.r / s).toBeCloseTo(sv.r, 2);
+              } else if (sv.kind === "roundRect" && cv.kind === "roundRect") {
+                expect(cv.x / s).toBeCloseTo(sv.x, 2);
+                expect(cv.y / s).toBeCloseTo(sv.y, 2);
+                expect(cv.w / s).toBeCloseTo(sv.w, 2);
+                expect(cv.h / s).toBeCloseTo(sv.h, 2);
+                expect(cv.rx / s).toBeCloseTo(sv.rx, 2);
+              } else if (sv.kind === "rect" && cv.kind === "rect") {
+                expect(cv.x / s).toBeCloseTo(sv.x, 2);
+                expect(cv.y / s).toBeCloseTo(sv.y, 2);
+
+                if (idx === 0) {
+                  // Stage 1: background fill — exact canvas px, no seam overlap
+                  expect(sv.w).toBe(total);
+                  expect(sv.h).toBe(total);
+                  expect(cv.w).toBeCloseTo(px, 4);
+                  expect(cv.h).toBeCloseTo(px, 4);
+                } else if (sv.h < 0.5) {
+                  // Stitch pass 1 halftone span: SVG adds 0.02 module overlap, Canvas adds 0.5px
+                  const expectedModule = 1 / Math.max(1, Math.round(opts.logoRes));
+                  expect(sv.h).toBeCloseTo(expectedModule + 0.02, 2);
+                  expect(cv.w).toBeCloseTo((sv.w - 0.02) * s + 0.5, 1);
+                  expect(cv.h).toBeCloseTo(expectedModule * s + 0.5, 4);
+                } else if (sv.h < 0.9) {
+                  // Stitch pass 2 square lattice dot (0.62×0.62): no seam overlap in either backend
+                  expect(sv.w).toBeCloseTo(0.62, 2);
+                  expect(sv.h).toBeCloseTo(0.62, 2);
+                  expect(cv.w).toBeCloseTo(0.62 * s, 4);
+                  expect(cv.h).toBeCloseTo(0.62 * s, 4);
+                } else {
+                  // Square module / functional / inlay horizontal run: SVG is len×1, Canvas adds 0.5px overlap
+                  expect(sv.h).toBe(1);
+                  expect(sv.w).toBeGreaterThanOrEqual(1);
+                  expect(cv.w).toBeCloseTo(sv.w * s + 0.5, 4);
+                  expect(cv.h).toBeCloseTo(s + 0.5, 4);
+                }
+              }
+            }
+          });
+        }
+      }
+    }
+
+    it("preserves exact finder pattern radii (2.3, 1.5, 1.05) for rounded corners and 0 for square", async () => {
+      const roundedOpts: QRRenderOptions = { ...baseOpts, cornerStyle: "rounded" };
+      const squareOpts: QRRenderOptions = { ...baseOpts, cornerStyle: "square" };
+
+      const roundedOps = parseSvgOps(renderSVG(matrix, roundedOpts, px));
+      const finderRounded = roundedOps.filter(
+        (op): op is Extract<RecordedOp, { kind: "finder" }> => op.kind === "finder",
+      );
+      expect(finderRounded).toHaveLength(3); // 3 finders × 3 concentric rings
+      expect(finderRounded.flatMap((op) => op.rings.map((r) => r.rx))).toEqual([
+        2.3, 1.5, 1.05, 2.3, 1.5, 1.05, 2.3, 1.5, 1.05,
+      ]);
+
+      const squareOps = parseSvgOps(renderSVG(matrix, squareOpts, px));
+      const finderSquare = squareOps.filter(
+        (op): op is Extract<RecordedOp, { kind: "finder" }> => op.kind === "finder",
+      );
+      expect(finderSquare).toHaveLength(3);
+      expect(finderSquare.flatMap((op) => op.rings.map((r) => r.rx))).toEqual([
+        0, 0, 0, 0, 0, 0, 0, 0, 0,
+      ]);
+    });
+
+    it("cuts out light stitch lattice dots with 1-to-1 SVG/Canvas parity when bg is transparent", async () => {
+      const transparentStitch: QRRenderOptions = {
+        ...baseOpts,
+        dotStyle: "dots",
+        logoMode: "stitch",
+        logoN: 7,
+        logoRes: 3,
+        logoGrid: makeCheckerGrid(7 * 3),
+        bg: "transparent",
+      };
+
+      const transparentSvgOps = parseSvgOps(renderSVG(matrix, transparentStitch, px));
+      const transparentCanvasOps = await recordCanvasOps(matrix, transparentStitch, px);
+
+      expect(transparentCanvasOps.length).toBe(transparentSvgOps.length);
+
+      const svgCutouts = transparentSvgOps.filter(
+        (op) => op.kind === "circle" && op.cutout === true,
+      );
+      const canvasCutouts = transparentCanvasOps.filter(
+        (op) => op.kind === "circle" && op.cutout === true,
+      );
+      expect(svgCutouts.length).toBeGreaterThan(0);
+      expect(canvasCutouts.length).toBe(svgCutouts.length);
+    });
+
+    it("preserves SVG attribute escaping and crispEdges shape-rendering", () => {
+      const escapedSvg = renderSVG(
+        matrix,
+        { ...baseOpts, dotStyle: "square", fg: '#000"<>', bg: "#fff&" },
+        512,
+      );
+      expect(escapedSvg).toContain('shape-rendering="crispEdges"');
+      expect(escapedSvg).toContain('fill="#000&quot;&lt;&gt;"');
+      expect(escapedSvg).toContain('fill="#fff&amp;"');
+
+      const roundedSvg = renderSVG(matrix, { ...baseOpts, dotStyle: "rounded" }, 512);
+      expect(roundedSvg).not.toContain('shape-rendering="crispEdges"');
     });
   });
 });
