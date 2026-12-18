@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, MotionConfig, animate } from "motion/react";
 import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
-import DOMPurify from "dompurify";
-DOMPurify.sanitize(""); // Initialize DOMPurify with window context
+import { sanitizeSvg } from "./lib/sanitizeSvg";
 import {
   THEMES,
   applyTheme,
@@ -30,26 +29,18 @@ import {
   setPassphrase,
   removePassphrase,
   isPassphraseProtected,
-  vaultGet,
-  vaultSet,
   PASSPHRASE_MIN,
 } from "./lib/crypto";
+import {
+  type HistoryItem,
+  HISTORY_MAX,
+  loadHistory,
+  saveHistory,
+} from "./lib/history";
 
 /* ------------------------------------------------------------------ */
-/* History persistence                                                 */
+/* History helpers                                                     */
 /* ------------------------------------------------------------------ */
-interface HistoryItem {
-  id: string;
-  ts: number;
-  type: QRType;
-  forms: FormState;
-  style: StyleState;
-  payload: string;
-}
-const HISTORY_VAULT_KEY = "history";
-/** Kept small on purpose: history stores full style (including the logo data
- *  URL) and encrypted blobs must fit the localStorage quota. */
-const HISTORY_MAX = 8;
 
 /** Identity of a build for autosave dedupe — includes a logo fingerprint
  *  (length + head/tail) so swapping the picture with identical settings still
@@ -96,35 +87,9 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
       live = false;
     };
   }, [item]);
-  // Sanitize SVG output with DOMPurify for defense-in-depth
-  const sanitizedThumb = DOMPurify.sanitize(thumb, { USE_PROFILES: { svg: true, svgFilters: true } });
+  // Sanitize SVG output for defense-in-depth
+  const sanitizedThumb = sanitizeSvg(thumb);
   return <div className="qr-live" dangerouslySetInnerHTML={{ __html: sanitizedThumb }} />;
-}
-
-/**
- * Loads history from the encrypted vault (IndexedDB). Legacy localStorage
- * formats are adopted by openVault()'s migration pass before this runs.
- */
-async function loadHistory(): Promise<HistoryItem[]> {
-  try {
-    const stored = await vaultGet<HistoryItem[]>(HISTORY_VAULT_KEY);
-    if (!Array.isArray(stored)) return [];
-    return stored.filter(
-      (x): x is HistoryItem =>
-        !!x &&
-        typeof x === "object" &&
-        typeof x.id === "string" &&
-        typeof x.ts === "number" &&
-        typeof x.type === "string" &&
-        typeof x.payload === "string" &&
-        !!x.style &&
-        typeof x.style === "object" &&
-        !!x.forms &&
-        typeof x.forms === "object",
-    );
-  } catch {
-    return [];
-  }
 }
 
 export default function App() {
@@ -379,9 +344,9 @@ function Opener() {
     560,
   );
 
-  // Sanitize SVG outputs with DOMPurify for defense-in-depth
-  const sample = DOMPurify.sanitize(sampleSVG, { USE_PROFILES: { svg: true, svgFilters: true } });
-  const watermark = DOMPurify.sanitize(watermarkSVG, { USE_PROFILES: { svg: true, svgFilters: true } });
+  // Sanitize SVG outputs for defense-in-depth
+  const sample = sanitizeSvg(sampleSVG);
+  const watermark = sanitizeSvg(watermarkSVG);
 
   /* tactile pointer-tilt on the specimen card — listener scoped to the card
      itself (a window-wide handler forced layout work on every mouse move,
@@ -699,11 +664,11 @@ function Workbench() {
     if (persistTimer.current) window.clearTimeout(persistTimer.current);
     persistTimer.current = window.setTimeout(async () => {
       try {
-        await vaultSet(HISTORY_VAULT_KEY, history);
+        await saveHistory(history);
       } catch {
         /* quota exceeded — keep the newest half and retry once */
         try {
-          await vaultSet("history", history.slice(0, Math.ceil(HISTORY_MAX / 2)));
+          await saveHistory(history.slice(0, Math.ceil(HISTORY_MAX / 2)));
         } catch {
           toast("error", "Couldn't save history — browser storage is full");
         }
@@ -855,7 +820,7 @@ function Workbench() {
                 placeholder="Your passphrase"
                 aria-label="History passphrase"
                 autoComplete="current-password"
-                className="h-9 min-w-[220px] flex-1 rounded-full border-[1.5px] border-ink bg-surface2 px-4 text-[13px] font-medium text-ink outline-none focus:shadow-brutal-sm"
+                className="h-9 min-w-[220px] flex-1 rounded-full border-[1.5px] border-ink bg-surface2 px-4 text-[13px] font-medium text-ink focus:shadow-brutal-sm"
               />
               <button
                 type="submit"
@@ -983,7 +948,7 @@ function Workbench() {
                   aria-label="New history passphrase"
                   autoComplete="new-password"
                   minLength={PASSPHRASE_MIN}
-                  className="h-9 min-w-[240px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink outline-none focus:shadow-brutal-sm"
+                  className="h-9 min-w-[240px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink focus:shadow-brutal-sm"
                 />
                 <button
                   type="submit"
