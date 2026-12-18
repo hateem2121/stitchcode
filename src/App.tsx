@@ -848,7 +848,7 @@ function Workbench() {
                 placeholder="Your passphrase"
                 aria-label="History passphrase"
                 autoComplete="current-password"
-                className="h-9 min-w-[220px] flex-1 rounded-full border-[1.5px] border-ink bg-surface2 px-4 text-[13px] font-medium text-ink outline-none focus:shadow-brutal-sm"
+                className="h-9 min-w-[220px] flex-1 rounded-full border-[1.5px] border-ink bg-surface2 px-4 text-[13px] font-medium text-ink focus:shadow-brutal-sm"
               />
               <button
                 type="submit"
@@ -976,7 +976,7 @@ function Workbench() {
                   aria-label="New history passphrase"
                   autoComplete="new-password"
                   minLength={PASSPHRASE_MIN}
-                  className="h-9 min-w-[240px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink outline-none focus:shadow-brutal-sm"
+                  className="h-9 min-w-[240px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink focus:shadow-brutal-sm"
                 />
                 <button
                   type="submit"
