@@ -422,9 +422,9 @@ export function ColorField({
   return (
     <div>
       <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">{label}</span>
-      <div className="flex items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface p-1 pl-1.5 focus-within:shadow-brutal-sm">
+      <div className="flex items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface p-1 pl-1.5 focus-within:shadow-brutal-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink has-[:focus-visible]:outline-offset-2">
         <label
-          className="relative h-7 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full border border-ink"
+          className="relative h-7 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full border border-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink has-[:focus-visible]:outline-offset-2"
           style={{ background: value }}
         >
           <input
@@ -449,7 +449,7 @@ export function ColorField({
           spellCheck={false}
           aria-label={`${label} hex value`}
           placeholder="#1c1c1a"
-          className="w-full bg-transparent font-mono text-[12px] font-bold uppercase text-ink outline-none"
+          className="w-full rounded-full bg-transparent px-1 font-mono text-[12px] font-bold uppercase text-ink"
         />
       </div>
     </div>
