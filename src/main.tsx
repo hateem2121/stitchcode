@@ -59,9 +59,11 @@ function showUpdateBanner(worker: ServiceWorker) {
   if (document.getElementById("sw-update-bar")) return;
   const bar = document.createElement("div");
   bar.id = "sw-update-bar";
+  bar.setAttribute("role", "region");
+  bar.setAttribute("aria-label", "App update available");
   bar.style.cssText =
-    "position:fixed;bottom:16px;left:50%;transform:translateX(-50%);z-index:9999;" +
-    "display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:999px;" +
+    "position:fixed;top:76px;right:16px;z-index:85;max-width:calc(100vw - 32px);" +
+    "display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;border-radius:999px;" +
     "background:#1c1c1a;color:#fff6f0;font:600 13px system-ui,sans-serif;" +
     "box-shadow:0 4px 16px rgba(0,0,0,.3)";
   const label = document.createElement("span");

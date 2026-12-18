@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import type { QRType, FormState, LocationFormat } from "../lib/payloads";
 import { QR_TYPE_META, parseLocationInput } from "../lib/payloads";
-import { IndustrialCard, Tele, Tip, useToast } from "./ui";
+import { IndustrialCard, Seg, Tele, Tip, useToast } from "./ui";
 
 const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
   url: LinkIcon,
@@ -323,11 +323,20 @@ export function ContentForms({
                   onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, ssid: v } }))}
                   placeholder="Studio-Guest"
                 />
-                <div className="grid grid-cols-2 gap-3">
-                  <SegEnc
-                    value={forms.wifi.encryption}
-                    onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, encryption: v } }))}
-                  />
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Security</span>
+                    <Seg<"WPA" | "WEP" | "nopass">
+                      aria-label="Security"
+                      value={forms.wifi.encryption}
+                      onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, encryption: v } }))}
+                      options={[
+                        { value: "WPA", label: "WPA/WPA2" },
+                        { value: "WEP", label: "WEP" },
+                        { value: "nopass", label: "Open" },
+                      ]}
+                    />
+                  </div>
                   <TextInput
                     label="Password"
                     value={forms.wifi.password}
@@ -537,7 +546,7 @@ export function ContentForms({
                         }
                       }}
                       placeholder="37.7749, -122.4194 or https://maps.google.com/?q=..."
-                      className="min-w-0 flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
+                      className="min-w-0 flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal"
                     />
                     <button
                       type="button"
@@ -580,10 +589,26 @@ export function ContentForms({
                   placeholder="Civic Center Plaza"
                 />
 
-                <SegLocationFormat
-                  value={forms.location.format}
-                  onChange={(v) => patch((f) => ({ ...f, location: { ...f.location, format: v } }))}
-                />
+                <div>
+                  <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+                    Link format
+                    <Tip
+                      label="Link format"
+                      text="geo: opens the native map app on Android. HTTPS Map URL works across both iOS and Android cameras."
+                    />
+                  </span>
+                  <Seg<LocationFormat>
+                    aria-label="Link format"
+                    value={forms.location.format}
+                    onChange={(v) =>
+                      patch((f) => ({ ...f, location: { ...f.location, format: v } }))
+                    }
+                    options={[
+                      { value: "geo", label: "geo: URI" },
+                      { value: "maps", label: "HTTPS Map URL" },
+                    ]}
+                  />
+                </div>
               </>
             )}
           </Tabs.Content>
@@ -628,7 +653,7 @@ function TextInput({
         inputMode={inputMode}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
-        className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
+        className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal"
       />
     </div>
   );
@@ -659,7 +684,7 @@ function DateInput({
         type={inputType}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-[13px] font-semibold text-ink shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
+        className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-[13px] font-semibold text-ink shadow-brutal-sm transition-shadow focus:shadow-brutal"
       />
     </div>
   );
@@ -690,81 +715,8 @@ function TextArea({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         rows={rows}
-        className="w-full resize-none rounded-[12px] border-[1.5px] border-ink bg-surface px-4 py-2.5 text-[13px] font-semibold leading-relaxed text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
+        className="w-full resize-none rounded-[12px] border-[1.5px] border-ink bg-surface px-4 py-2.5 text-[13px] font-semibold leading-relaxed text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal"
       />
-    </div>
-  );
-}
-
-function SegEnc({
-  value,
-  onChange,
-}: {
-  value: "WPA" | "WEP" | "nopass";
-  onChange: (v: "WPA" | "WEP" | "nopass") => void;
-}) {
-  const opts: Array<{ value: "WPA" | "WEP" | "nopass"; label: string }> = [
-    { value: "WPA", label: "WPA/WPA2" },
-    { value: "WEP", label: "WEP" },
-    { value: "nopass", label: "Open" },
-  ];
-  return (
-    <div>
-      <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Security</span>
-      <div className="inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1">
-        {opts.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            aria-pressed={value === o.value}
-            onClick={() => onChange(o.value)}
-            className={`flex-1 rounded-full px-1 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.03em] transition-colors ${
-              value === o.value ? "bg-ink text-bg" : "text-ink-dim hover:text-ink"
-            }`}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function SegLocationFormat({
-  value,
-  onChange,
-}: {
-  value: LocationFormat;
-  onChange: (v: LocationFormat) => void;
-}) {
-  const opts: Array<{ value: LocationFormat; label: string }> = [
-    { value: "geo", label: "geo: URI" },
-    { value: "maps", label: "HTTPS Map URL" },
-  ];
-  return (
-    <div>
-      <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-        Link format
-        <Tip
-          label="Link format"
-          text="geo: opens the native map app on Android. HTTPS Map URL works across both iOS and Android cameras."
-        />
-      </span>
-      <div className="inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1">
-        {opts.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            aria-pressed={value === o.value}
-            onClick={() => onChange(o.value)}
-            className={`flex-1 rounded-full px-2 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.03em] transition-colors ${
-              value === o.value ? "bg-ink text-bg" : "text-ink-dim hover:text-ink"
-            }`}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
     </div>
   );
 }
