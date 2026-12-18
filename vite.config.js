@@ -2,6 +2,12 @@ import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import {
+  DEFAULT_SITE_URL,
+  buildJsonLdGraph,
+  buildSitemapXml,
+  serializeJsonLd,
+} from "./src/data/siteMetadata.ts";
 
 /**
  * Emits sw.js with its VERSION stamped from package.json at build time —
@@ -23,6 +29,42 @@ function serviceWorkerVersionPlugin() {
         type: "asset",
         fileName: "sw.js",
         source: template.replace("__SW_VERSION__", `v${version}`),
+      });
+    },
+  };
+}
+
+/**
+ * Injects the single-source schema.org JSON-LD @graph into index.html and
+ * emits sitemap.xml using the canonical site URL (while keeping `base: "./"`
+ * intact for Electron and portable builds).
+ */
+function seoMetadataPlugin() {
+  let version = "0.0.0";
+  let siteUrl = DEFAULT_SITE_URL;
+  return {
+    name: "stitchcode-seo-metadata",
+    apply: "build",
+    buildStart() {
+      version = JSON.parse(readFileSync("./package.json", "utf8")).version;
+      siteUrl = process.env.VITE_SITE_URL || process.env.SITE_URL || DEFAULT_SITE_URL;
+    },
+    transformIndexHtml() {
+      const jsonLd = serializeJsonLd(buildJsonLdGraph(version, siteUrl));
+      return [
+        {
+          tag: "script",
+          attrs: { type: "application/ld+json" },
+          children: jsonLd,
+          injectTo: "head",
+        },
+      ];
+    },
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "sitemap.xml",
+        source: buildSitemapXml(siteUrl),
       });
     },
   };
@@ -56,6 +98,7 @@ export default defineConfig({
     tailwindcss(),
     devCspPlugin(),
     serviceWorkerVersionPlugin(),
+    seoMetadataPlugin(),
   ],
   base: "./",
   server: {
@@ -73,14 +116,19 @@ export default defineConfig({
       },
       output: {
         // Whole-path-segment matching (the old substring `includes` also
-        // captured unrelated packages). jsQR group disappears with the
-        // barcode-detector swap.
+        // captured unrelated packages). Keep statically imported `dompurify`
+        // separate from lazily imported `barcode-detector` / `zxing-wasm` so
+        // startup does not preload the decoder fallback.
         codeSplitting: {
           groups: [
             { name: "vendor-react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: "vendor-motion", test: /node_modules[\\/](motion|framer-motion)[\\/]/ },
             { name: "vendor-ui", test: /node_modules[\\/](@radix-ui|lucide-react|@dnd-kit)[\\/]/ },
-            { name: "vendor-qr", test: /node_modules[\\/](qrcode|dompurify|barcode-detector|zxing-wasm)[\\/]/ },
+            { name: "vendor-dompurify", test: /node_modules[\\/]dompurify[\\/]/ },
+            {
+              name: "vendor-barcode-detector",
+              test: /node_modules[\\/](barcode-detector|zxing-wasm)[\\/]/,
+            },
           ],
         },
       },
