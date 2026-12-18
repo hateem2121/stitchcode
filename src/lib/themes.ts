@@ -49,7 +49,7 @@ export const THEMES: ThemeMeta[] = [
     tag: "Ivory & cinnabar",
     bg: "#FAF5F5",
     ink: "#191815",
-    accent: "#E84528",
+    accent: "#F04C2E",
   },
 ];
 
