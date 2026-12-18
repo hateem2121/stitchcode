@@ -407,10 +407,12 @@ export function ColorField({
   label,
   value,
   onChange,
+  disabled = false,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
+  disabled?: boolean;
 }) {
   const [text, setText] = useState(value);
   // Mirror external value changes during render (no effect round-trip).
@@ -422,21 +424,29 @@ export function ColorField({
   return (
     <div>
       <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">{label}</span>
-      <div className="flex items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface p-1 pl-1.5 focus-within:shadow-brutal-sm">
+      <div
+        className={`flex items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface p-1 pl-1.5 ${
+          disabled ? "cursor-not-allowed opacity-50" : "focus-within:shadow-brutal-sm"
+        }`}
+      >
         <label
-          className="relative h-7 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full border border-ink"
+          className={`relative h-7 w-9 shrink-0 overflow-hidden rounded-full border border-ink ${
+            disabled ? "cursor-not-allowed" : "cursor-pointer"
+          }`}
           style={{ background: value }}
         >
           <input
             type="color"
+            disabled={disabled}
             value={isValidHex(value) ? (value.startsWith("#") ? value : `#${value}`) : "#000000"}
             onChange={(e) => onChange(e.target.value)}
-            className="absolute inset-0 cursor-pointer opacity-0"
+            className={`absolute inset-0 opacity-0 ${disabled ? "cursor-not-allowed" : "cursor-pointer"}`}
             aria-label={`${label} colour picker`}
           />
         </label>
         <input
           value={text}
+          disabled={disabled}
           onChange={(e) => {
             setText(e.target.value);
             if (isValidHex(e.target.value)) {
@@ -449,7 +459,9 @@ export function ColorField({
           spellCheck={false}
           aria-label={`${label} hex value`}
           placeholder="#1c1c1a"
-          className="w-full bg-transparent font-mono text-[12px] font-bold uppercase text-ink outline-none"
+          className={`w-full bg-transparent font-mono text-[12px] font-bold uppercase text-ink outline-none ${
+            disabled ? "cursor-not-allowed" : ""
+          }`}
         />
       </div>
     </div>

@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import DOMPurify from "dompurify";
 import {
   createMatrix,
   logoRegionModules,
@@ -106,6 +107,100 @@ describe("qr.ts", () => {
       );
       expect(svg).toContain("<svg");
       expect(svg).toContain("<circle");
+    });
+
+    it("omits background rect and uses evenodd finder cutouts when bg is transparent", () => {
+      const m = createMatrix("https://example.com", "M");
+      for (const cornerStyle of ["square", "rounded"] as const) {
+        const svg = renderSVG(
+          m,
+          { ...renderOpts, bg: "transparent", cornerStyle },
+          512,
+        );
+        expect(svg).not.toContain('fill="transparent"');
+        const total = m.size + renderOpts.margin * 2;
+        expect(svg).not.toContain(`<rect width="${total}" height="${total}"`);
+        const evenoddMatches = svg.match(/fill-rule="evenodd"/g) ?? [];
+        expect(evenoddMatches.length).toBe(3);
+
+        const sanitized = DOMPurify.sanitize(svg, {
+          USE_PROFILES: { svg: true, svgFilters: true },
+        });
+        expect((sanitized.match(/fill-rule="evenodd"/g) ?? []).length).toBe(3);
+      }
+    });
+
+    it("omits base data modules in inlay logo region and leaves light inlay cells transparent", () => {
+      const m = createMatrix("https://example.com/inlay-alpha-test", "H");
+      const logoN = 7;
+      // All-light inlay grid (all zeros)
+      const emptyLogo = new Uint8Array(logoN * logoN);
+      const svg = renderSVG(
+        m,
+        {
+          ...renderOpts,
+          ec: "H",
+          bg: "transparent",
+          logoMode: "inlay",
+          logoGrid: emptyLogo,
+          logoN,
+          logoRes: 1,
+        },
+        512,
+      );
+      expect(svg).not.toContain('fill="transparent"');
+      const ox = Math.floor((m.size - logoN) / 2);
+      // Center of the code (ox + 3, ox + 3) is a non-functional data region;
+      // verify no dark base rect was emitted for a dark module inside the inlay region
+      // except for functional patterns (like timing row/col 6).
+      const mg = renderOpts.margin;
+      let checkedDataModule = false;
+      for (let y = ox; y < ox + logoN; y++) {
+        for (let x = ox; x < ox + logoN; x++) {
+          if (x === 6 || y === 6 || !m.get(x, y)) continue;
+          // Skip alignment pattern region around (m.size - 7, m.size - 7)
+          if (Math.abs(x - (m.size - 7)) <= 2 && Math.abs(y - (m.size - 7)) <= 2) continue;
+          expect(svg).not.toContain(`<rect x="${mg + x}" y="${mg + y}" width="1" height="1"`);
+          checkedDataModule = true;
+        }
+      }
+      expect(checkedDataModule).toBe(true);
+    });
+
+    it("cuts transparent light dots through stitch-mode halftone with unique DOMPurify-safe mask IDs", () => {
+      const m = createMatrix("https://example.com/stitch-alpha-test", "Q");
+      const logoN = 7;
+      const res = 3;
+      // Solid dark logo halftone so every sub-cell is dark and mask cutouts are required
+      const darkLogo = new Uint8Array(logoN * res * logoN * res).fill(1);
+      const opts: QRRenderOptions = {
+        ...renderOpts,
+        ec: "Q",
+        bg: "transparent",
+        logoMode: "stitch",
+        logoGrid: darkLogo,
+        logoN,
+        logoRes: res,
+      };
+      const svg1 = renderSVG(m, opts, 512);
+      const svg2 = renderSVG(m, opts, 512);
+
+      expect(svg1).not.toContain('fill="transparent"');
+      expect(svg1).toContain("<defs><mask id=\"sc-mask-");
+      expect(svg1).toContain('mask="url(#sc-mask-');
+
+      const id1 = svg1.match(/id="(sc-mask-\d+)"/)?.[1];
+      const id2 = svg2.match(/id="(sc-mask-\d+)"/)?.[1];
+      expect(id1).toBeTruthy();
+      expect(id2).toBeTruthy();
+      expect(id1).not.toBe(id2);
+
+      const sanitized = DOMPurify.sanitize(svg1, {
+        USE_PROFILES: { svg: true, svgFilters: true },
+      });
+      expect(sanitized).toContain("<mask");
+      expect(sanitized).toContain(`id="${id1}"`);
+      expect(sanitized).toContain(`mask="url(#${id1})"`);
     });
   });
 });

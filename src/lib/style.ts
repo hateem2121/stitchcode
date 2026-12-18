@@ -10,6 +10,8 @@ export interface StyleState {
   margin: number;
   fg: string;
   bg: string;
+  /** omit opaque background fill on exports and use alpha cutouts */
+  transparentBg: boolean;
   dotStyle: DotStyle;
   cornerStyle: CornerStyle;
   /** uploaded mark, as a data URL */
@@ -44,6 +46,7 @@ export const DEFAULT_STYLE: StyleState = {
   margin: 4,
   fg: "#1c1c1a",
   bg: "#ffffff",
+  transparentBg: false,
   dotStyle: "square",
   cornerStyle: "square",
   logo: null,
@@ -68,7 +71,7 @@ export function toRenderOptions(
     ec: s.ec,
     margin: s.margin,
     fg: s.fg,
-    bg: bgOverride ?? s.bg,
+    bg: bgOverride ?? (s.transparentBg ? "transparent" : s.bg),
     dotStyle: s.dotStyle,
     cornerStyle: s.cornerStyle,
     logoGrid,

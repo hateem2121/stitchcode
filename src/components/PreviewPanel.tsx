@@ -96,9 +96,13 @@ export function PreviewPanel({
      4-module quiet zone from ISO 18004. The live preview shows exactly what
      was built; downloads never violate the spec. */
   const exportOpts = () => {
-    const o = renderOpts(style.bg);
+    const o = renderOpts(style.transparentBg ? "transparent" : style.bg);
     return { ...o, margin: Math.max(4, o.margin) };
   };
+
+  /* background colour used to evaluate contrast and composite transparent
+     exports during the decode self-check */
+  const scanBg = style.transparentBg ? sub.color : style.bg;
 
   /* Real decode test: render the exact export to a canvas and scan it back,
      confirming the payload round-trips. Debounced + request-id guarded. */
@@ -108,13 +112,29 @@ export function PreviewPanel({
     const epoch = decodeEpoch;
     const t = window.setTimeout(async () => {
       try {
-        const canvas = await renderCanvas(matrix, exportOpts(), 768);
-        const ctx = canvas.getContext("2d");
+        const opts = exportOpts();
+        const canvas = await renderCanvas(matrix, opts, 768);
+        let scanCanvas = canvas;
+        if (opts.bg === "transparent") {
+          const comp = document.createElement("canvas");
+          comp.width = canvas.width;
+          comp.height = canvas.height;
+          const compCtx = comp.getContext("2d");
+          if (!compCtx) {
+            if (decodeReq.current === id) setDecodeRes({ epoch, status: "error" });
+            return;
+          }
+          compCtx.fillStyle = sub.color;
+          compCtx.fillRect(0, 0, comp.width, comp.height);
+          compCtx.drawImage(canvas, 0, 0);
+          scanCanvas = comp;
+        }
+        const ctx = scanCanvas.getContext("2d");
         if (!ctx) {
           if (decodeReq.current === id) setDecodeRes({ epoch, status: "error" });
           return;
         }
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+        const imageData = ctx.getImageData(0, 0, scanCanvas.width, scanCanvas.height);
         const t0 = performance.now();
         const decoded = await decodeQR(imageData);
         if (decodeReq.current !== id) return;
@@ -129,19 +149,27 @@ export function PreviewPanel({
     }, 450);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matrix, style, logoGrid, logoN, payload]);
+  }, [matrix, style, logoGrid, logoN, payload, scanBg]);
 
   /* Bump the epoch during render whenever the scanned inputs change, so the
      previous result is derived stale immediately (no effect round-trip). */
-  const [prevScanInputs, setPrevScanInputs] = useState({ matrix, style, logoGrid, logoN, payload });
+  const [prevScanInputs, setPrevScanInputs] = useState({
+    matrix,
+    style,
+    logoGrid,
+    logoN,
+    payload,
+    scanBg,
+  });
   const scanInputsChanged =
     prevScanInputs.matrix !== matrix ||
     prevScanInputs.style !== style ||
     prevScanInputs.logoGrid !== logoGrid ||
     prevScanInputs.logoN !== logoN ||
-    prevScanInputs.payload !== payload;
+    prevScanInputs.payload !== payload ||
+    prevScanInputs.scanBg !== scanBg;
   if (scanInputsChanged) {
-    setPrevScanInputs({ matrix, style, logoGrid, logoN, payload });
+    setPrevScanInputs({ matrix, style, logoGrid, logoN, payload, scanBg });
     setDecodeEpoch((e) => e + 1);
   }
   const liveEpoch = scanInputsChanged ? decodeEpoch + 1 : decodeEpoch;
@@ -162,9 +190,18 @@ export function PreviewPanel({
   );
   
   // Sanitize SVG with DOMPurify for defense-in-depth
-  const printed = useMemo(() => 
-    printedSVG ? DOMPurify.sanitize(printedSVG, { USE_PROFILES: { svg: true, svgFilters: true } }) : "",
-    [printedSVG]
+  const printed = useMemo(
+    () =>
+      printedSVG
+        ? DOMPurify.sanitize(printedSVG, { USE_PROFILES: { svg: true, svgFilters: true } })
+        : "",
+    [printedSVG],
+  );
+
+  // Rewrite SVG mask IDs in the magnifying loupe copy so the DOM never has duplicate IDs
+  const printedLoupe = useMemo(
+    () => printed.replace(/sc-mask-(\d+)/g, "sc-mask-$1-loupe"),
+    [printed],
   );
 
   const subContrast = useMemo(
@@ -174,8 +211,9 @@ export function PreviewPanel({
 
   const checks = useMemo<Check[]>(() => {
     if (!matrix) return [];
-    const ratio = contrastRatio(style.fg, style.bg);
-    const polarity = luminance(style.fg) < luminance(style.bg);
+    const bgColor = style.transparentBg ? sub.color : style.bg;
+    const ratio = contrastRatio(style.fg, bgColor);
+    const polarity = luminance(style.fg) < luminance(bgColor);
     const list: Check[] = [
       {
         label: "Blank border",
@@ -187,8 +225,11 @@ export function PreviewPanel({
       },
       {
         label: "Dark vs light",
-        detail:
-          ratio >= 4.5
+        detail: style.transparentBg
+          ? ratio >= 4.5
+            ? `Clear on ${sub.label.toLowerCase()} — scan contrast depends on the final surface`
+            : `Too faint on ${sub.label.toLowerCase()} — scan contrast depends on the final surface`
+          : ratio >= 4.5
             ? "The code stands out clearly from the background"
             : "Too faint — make the code darker or the background lighter",
         pass: ratio >= 4.5,
@@ -196,7 +237,9 @@ export function PreviewPanel({
       {
         label: "Right way round",
         detail: polarity
-          ? "Dark code on a light background — easy for cameras"
+          ? style.transparentBg
+            ? `Dark code on ${sub.label.toLowerCase()} — easy for cameras`
+            : "Dark code on a light background — easy for cameras"
           : "Light code on dark — most phone cameras struggle with this",
         pass: polarity,
       },
@@ -260,7 +303,7 @@ export function PreviewPanel({
       pass: matrix.version <= 20,
     });
     return list;
-  }, [matrix, style, payload, logoN]);
+  }, [matrix, style, payload, logoN, sub]);
 
   const passed = checks.filter((c) => c.pass).length;
   /* fold the real decode test into the headline pass count */
@@ -379,7 +422,7 @@ export function PreviewPanel({
           {matrix ? (
             <div className="relative w-full max-w-[300px]">
               <div
-                key={`${payload}:${style.fg}:${style.bg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
+                key={`${payload}:${style.fg}:${style.bg}:${style.transparentBg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
                 className="qr-pop qr-live"
                 dangerouslySetInnerHTML={{ __html: printed }}
                 onPointerMove={onScopeMove}
@@ -394,7 +437,7 @@ export function PreviewPanel({
                   <div
                     className="qr-live absolute"
                     style={{ width: lens.w * LOUPE_ZOOM, left: 66 - lens.x * LOUPE_ZOOM, top: 66 - lens.y * LOUPE_ZOOM }}
-                    dangerouslySetInnerHTML={{ __html: printed }}
+                    dangerouslySetInnerHTML={{ __html: printedLoupe }}
                   />
                   <span className="absolute left-1/2 top-1/2 h-[15px] w-[1.5px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
                   <span className="absolute left-1/2 top-1/2 h-[1.5px] w-[15px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
@@ -517,6 +560,11 @@ export function PreviewPanel({
                 </li>
               ))}
             </ul>
+            {style.transparentBg && (
+              <p className="border-t border-line-soft bg-surface2/50 px-4 py-2 text-[11px] font-medium text-ink-muted">
+                Transparent export active — scan contrast depends on the final surface.
+              </p>
+            )}
           </div>
         )}
 
@@ -614,12 +662,15 @@ function PrintSheet({
   logoN: number;
 }) {
   const cm = ((style.exportPx / 300) * 2.54).toFixed(1);
-  /* print exports always carry the 4-module quiet zone; sanitized like
-     every other innerHTML sink (the esc() pass in the renderer is layer 1) */
+  /* print exports always carry the 4-module quiet zone and print cleanly on
+     white paper; sanitized like every other innerHTML sink */
   const svg = DOMPurify.sanitize(
     renderSVG(
       matrix,
-      { ...toRenderOptions(style, logoGrid, logoN), margin: Math.max(4, style.margin) },
+      {
+        ...toRenderOptions(style, logoGrid, logoN, style.transparentBg ? "#ffffff" : style.bg),
+        margin: Math.max(4, style.margin),
+      },
       640,
     ),
     { USE_PROFILES: { svg: true, svgFilters: true } },

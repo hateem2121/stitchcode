@@ -84,12 +84,17 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
     (async () => {
       try {
         const m = createMatrix(item.payload, item.style.ec);
-        const st = item.style;
-        let opts = { ...toRenderOptions(st, null, 0), margin: 2 };
+        const st: StyleState = {
+          ...DEFAULT_STYLE,
+          ...item.style,
+          transparentBg: Boolean(item.style.transparentBg),
+        };
+        const effectiveBg = st.transparentBg ? "transparent" : st.bg;
+        let opts = { ...toRenderOptions(st, null, 0, effectiveBg), margin: 2 };
         if (st.logo) {
           const n = logoRegionModules(m.size, st.logoScale);
           const res = st.logoMode === "stitch" ? 3 : 1;
-          const grid = await logoToGrid(st.logo, n, st.logoThreshold, st.bg, st.logoEdge, {
+          const grid = await logoToGrid(st.logo, n, st.logoThreshold, effectiveBg, st.logoEdge, {
             res,
             brightness: st.logoBrightness,
             contrast: st.logoContrast,
@@ -127,19 +132,28 @@ async function loadHistory(): Promise<HistoryItem[]> {
   try {
     const stored = await vaultGet<HistoryItem[]>(HISTORY_VAULT_KEY);
     if (!Array.isArray(stored)) return [];
-    return stored.filter(
-      (x): x is HistoryItem =>
-        !!x &&
-        typeof x === "object" &&
-        typeof x.id === "string" &&
-        typeof x.ts === "number" &&
-        typeof x.type === "string" &&
-        typeof x.payload === "string" &&
-        !!x.style &&
-        typeof x.style === "object" &&
-        !!x.forms &&
-        typeof x.forms === "object",
-    );
+    return stored
+      .filter(
+        (x): x is HistoryItem =>
+          !!x &&
+          typeof x === "object" &&
+          typeof x.id === "string" &&
+          typeof x.ts === "number" &&
+          typeof x.type === "string" &&
+          typeof x.payload === "string" &&
+          !!x.style &&
+          typeof x.style === "object" &&
+          !!x.forms &&
+          typeof x.forms === "object",
+      )
+      .map((x) => ({
+        ...x,
+        style: {
+          ...DEFAULT_STYLE,
+          ...x.style,
+          transparentBg: Boolean(x.style.transparentBg),
+        },
+      }));
   } catch {
     return [];
   }
@@ -662,7 +676,7 @@ function Workbench() {
       scale: style.logoScale,
       threshold: style.logoThreshold,
       edge: style.logoEdge,
-      bg: style.bg,
+      bg: style.transparentBg ? "transparent" : style.bg,
       mode: style.logoMode,
       ec: style.ec,
       brightness: style.logoBrightness,
@@ -770,18 +784,18 @@ function Workbench() {
       
       // Improve foreground/background contrast if it's poor
       const fgLum = luminance(s.fg);
-      const bgLum = luminance(s.bg);
+      const bgLum = s.transparentBg ? 1 : luminance(s.bg);
       const contrast = (Math.max(fgLum, bgLum) + 0.05) / (Math.min(fgLum, bgLum) + 0.05);
       if (contrast < 4.5) {
         // Default to dark on light if contrast is poor
         fixes.fg = "#1c1c1a";
-        fixes.bg = "#ffffff";
+        if (!s.transparentBg) fixes.bg = "#ffffff";
       }
       
       // Ensure polarity is correct (dark on light)
       if (fgLum >= bgLum) {
         fixes.fg = "#1c1c1a";
-        fixes.bg = "#ffffff";
+        if (!s.transparentBg) fixes.bg = "#ffffff";
       }
       
       return { ...s, ...fixes };
@@ -898,7 +912,7 @@ function Workbench() {
                     onClick={() => restore(item)}
                     title="Restore this build"
                     className="block w-full p-2.5 text-left"
-                    style={{ background: item.style.bg }}
+                    style={{ background: item.style.transparentBg ? "#ffffff" : item.style.bg }}
                   >
                     <HistoryThumb item={item} />
                   </button>

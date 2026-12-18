@@ -78,26 +78,57 @@ export function StylePanel({
         {/* colours */}
         <div className="grid grid-cols-2 gap-3">
           <ColorField label="Code colour" value={style.fg} onChange={(v) => patch({ fg: v })} />
-          <ColorField label="Paper colour" value={style.bg} onChange={(v) => patch({ bg: v })} />
+          <ColorField
+            label="Paper colour"
+            value={style.bg}
+            onChange={(v) => patch({ bg: v })}
+            disabled={style.transparentBg}
+          />
         </div>
-        <button
-          onClick={() => patch({ fg: style.bg, bg: style.fg })}
-          className="mt-2.5 inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
-        >
-          <ArrowDownUp size={12} /> Swap colours
-        </button>
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={style.transparentBg}
+            onClick={() => {
+              if (style.transparentBg || style.bg === "transparent") return;
+              patch({ fg: style.bg, bg: style.fg });
+            }}
+            className={`inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors ${
+              style.transparentBg
+                ? "cursor-not-allowed opacity-45"
+                : "hover:border-ink hover:text-ink"
+            }`}
+          >
+            <ArrowDownUp size={12} /> Swap colours
+          </button>
+          <label
+            className={`inline-flex cursor-pointer select-none items-center gap-2 rounded-full border-[1.5px] px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] transition-all ${
+              style.transparentBg
+                ? "border-ink bg-ink text-bg shadow-brutal-accent"
+                : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
+            }`}
+          >
+            <input
+              type="checkbox"
+              checked={style.transparentBg}
+              onChange={(e) => patch({ transparentBg: e.target.checked })}
+              className="h-3.5 w-3.5 cursor-pointer accent-accent"
+            />
+            Transparent background
+          </label>
+        </div>
 
         {/* presets */}
         <div className="mt-4">
           <span className="mb-2 block text-[12px] font-bold text-ink-dim">Quick colours</span>
           <div className="flex flex-wrap gap-1.5">
             {PRESETS.map((p) => {
-              const active = style.fg === p.fg && style.bg === p.bg;
+              const active = !style.transparentBg && style.fg === p.fg && style.bg === p.bg;
               return (
                 <button
                   key={p.name}
                   title={p.name}
-                  onClick={() => patch({ fg: p.fg, bg: p.bg })}
+                  onClick={() => patch({ fg: p.fg, bg: p.bg, transparentBg: false })}
                   className={`flex items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
                     active
                       ? "border-ink bg-ink text-bg shadow-brutal-accent"
