@@ -176,9 +176,12 @@ export function BulkPanel({
   return (
     <div className="space-y-4">
       {/* QR type selector for batch */}
+      <span id="bulk-type-label" className="sr-only">
+        Batch QR code type
+      </span>
       <div
         role="radiogroup"
-        aria-label="Batch QR code type"
+        aria-labelledby="bulk-type-label"
         className="grid grid-cols-4 gap-1.5 sm:grid-cols-7"
       >
         {ORDER.map((t) => {
@@ -208,9 +211,12 @@ export function BulkPanel({
 
       {/* Input source switcher + sample template download */}
       <div className="flex flex-wrap items-center justify-between gap-2">
+        <span id="bulk-source-label" className="sr-only">
+          Bulk input method
+        </span>
         <div
           role="radiogroup"
-          aria-label="Bulk input method"
+          aria-labelledby="bulk-source-label"
           className="inline-flex rounded-full border-[1.5px] border-ink bg-surface2 p-1"
         >
           <button

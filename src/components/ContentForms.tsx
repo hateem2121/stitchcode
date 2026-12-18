@@ -153,26 +153,31 @@ export function ContentForms({
               01 · What it says
             </h2>
             {setMode && (
-              <div
-                role="radiogroup"
-                aria-label="Studio mode"
-                className="inline-flex rounded-full border-[1.5px] border-ink bg-surface2 p-0.5"
-              >
-                {(["single", "bulk"] as const).map((m) => (
-                  <button
-                    key={m}
-                    type="button"
-                    role="radio"
-                    aria-checked={mode === m}
-                    onClick={() => setMode(m)}
-                    className={`rounded-full px-3 py-1 text-[10.5px] font-extrabold uppercase tracking-[0.06em] transition-colors ${
-                      mode === m ? "bg-ink text-bg" : "text-ink-dim hover:text-ink"
-                    }`}
-                  >
-                    {m === "single" ? "Single" : "Bulk"}
-                  </button>
-                ))}
-              </div>
+              <>
+                <span id="studio-mode-label" className="sr-only">
+                  Studio mode
+                </span>
+                <div
+                  role="radiogroup"
+                  aria-labelledby="studio-mode-label"
+                  className="inline-flex rounded-full border-[1.5px] border-ink bg-surface2 p-0.5"
+                >
+                  {(["single", "bulk"] as const).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      role="radio"
+                      aria-checked={mode === m}
+                      onClick={() => setMode(m)}
+                      className={`rounded-full px-3 py-1 text-[10.5px] font-extrabold uppercase tracking-[0.06em] transition-colors ${
+                        mode === m ? "bg-ink text-bg" : "text-ink-dim hover:text-ink"
+                      }`}
+                    >
+                      {m === "single" ? "Single" : "Bulk"}
+                    </button>
+                  ))}
+                </div>
+              </>
             )}
           </div>
           <span className="flex items-center gap-2">
@@ -185,7 +190,7 @@ export function ContentForms({
                 <Dice5 size={13} /> Surprise me!
               </button>
             )}
-            <Tele tone="ok" className="hidden sm:inline-flex">
+            <Tele tone="ok" className="max-sm:hidden">
               <ShieldCheck size={11} /> {mode === "bulk" ? "100% offline batch" : "checked as you type"}
             </Tele>
           </span>
@@ -225,7 +230,7 @@ export function ContentForms({
                   key={idea.label}
                   type="button"
                   onClick={() => loadIdea(idea)}
-                  className="group inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-2.5 py-1 text-[10.5px] font-extrabold text-ink-dim transition-all hover:-translate-y-0.5 hover:border-ink hover:text-ink hover:shadow-brutal-sm active:translate-y-0 active:scale-95"
+                  className="group inline-flex min-h-[28px] items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-2.5 py-1 text-[10.5px] font-extrabold text-ink-dim transition-all hover:-translate-y-0.5 hover:border-ink hover:text-ink hover:shadow-brutal-sm active:translate-y-0 active:scale-95"
                 >
                   <Ico size={12} className="text-accent2 transition-transform group-hover:scale-125" />
                   {idea.label}
@@ -288,7 +293,7 @@ export function ContentForms({
                     onChange={(e) =>
                       patch((f) => ({ ...f, wifi: { ...f.wifi, hidden: e.target.checked } }))
                     }
-                    className="h-4 w-4 accent-[var(--t-accent)]"
+                    className="h-6 w-6 accent-[var(--t-accent)]"
                   />
                   Hidden network (not broadcast)
                 </label>
@@ -425,13 +430,12 @@ function TextInput({
   const id = useId();
   return (
     <div className={disabled ? "opacity-45" : ""}>
-      <label
-        htmlFor={id}
-        className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim"
-      >
-        {label}
-        {tip && <Tip text={tip} />}
-      </label>
+      <div className="mb-1.5 flex items-center gap-1.5">
+        <label htmlFor={id} className="text-[12px] font-bold text-ink-dim">
+          {label}
+        </label>
+        {tip && <Tip text={tip} label={label} />}
+      </div>
       <input
         id={id}
         value={value}
