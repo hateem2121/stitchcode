@@ -114,11 +114,13 @@ export function ContentForms({
   setType,
   forms,
   patch,
+  validationErrors = [],
 }: {
   type: QRType;
   setType: (t: QRType) => void;
   forms: FormState;
   patch: (fn: (f: FormState) => FormState) => void;
+  validationErrors?: string[];
 }) {
   const toast = useToast();
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
@@ -208,7 +210,7 @@ export function ContentForms({
                   placeholder="your-site.com"
                   tip="Don't worry about the https:// part — we add it for you."
                 />
-                {forms.url && !/^https:\/\//i.test(forms.url.trim()) && (
+                {/^http:\/\//i.test(forms.url.trim()) && (
                   <Note tone="warn">Plain HTTP — most phones will flag this as insecure.</Note>
                 )}
               </>
@@ -361,6 +363,12 @@ export function ContentForms({
                 tip="Use full international format for cross-border scans."
               />
             )}
+
+            {validationErrors.map((err) => (
+              <Note key={err} tone="danger" role="alert">
+                {err}
+              </Note>
+            ))}
           </Tabs.Content>
         </Tabs.Root>
       </div>
@@ -472,9 +480,18 @@ function SegEnc({
   );
 }
 
-function Note({ children, tone }: { children: React.ReactNode; tone: "warn" | "danger" }) {
+function Note({
+  children,
+  tone,
+  role,
+}: {
+  children: React.ReactNode;
+  tone: "warn" | "danger";
+  role?: "alert";
+}) {
   return (
     <p
+      role={role}
       className={`flex items-center gap-2 rounded-[10px] border px-3 py-2 text-[11.5px] font-bold ${
         tone === "warn" ? "border-warn/50 bg-warn/10 text-warn" : "border-danger/50 bg-danger/10 text-danger"
       }`}

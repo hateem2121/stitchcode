@@ -1,12 +1,14 @@
 import { describe, it, expect } from "vitest";
 import {
   buildPayload,
+  hasFormInput,
   normalizeUrl,
   sanitizeText,
   validate,
   summarize,
   DEFAULT_FORMS,
   type FormState,
+  type QRType,
 } from "./payloads";
 
 describe("payloads.ts", () => {
@@ -41,8 +43,76 @@ describe("payloads.ts", () => {
     });
   });
 
+  describe("hasFormInput", () => {
+    const emptyForm: FormState = { ...DEFAULT_FORMS, url: "" };
+
+    it("returns false for blank or whitespace-only forms across all types", () => {
+      const types: QRType[] = ["url", "text", "wifi", "vcard", "email", "sms", "phone"];
+      for (const t of types) {
+        expect(hasFormInput(t, emptyForm)).toBe(false);
+      }
+
+      expect(hasFormInput("url", { ...emptyForm, url: "   " })).toBe(false);
+      expect(hasFormInput("text", { ...emptyForm, text: "\n\t " })).toBe(false);
+      expect(
+        hasFormInput("wifi", {
+          ...emptyForm,
+          wifi: { ssid: "  ", password: " ", encryption: "WPA", hidden: true },
+        }),
+      ).toBe(false);
+      expect(
+        hasFormInput("vcard", {
+          ...emptyForm,
+          vcard: { ...emptyForm.vcard, firstName: "  ", email: " " },
+        }),
+      ).toBe(false);
+      expect(
+        hasFormInput("email", {
+          ...emptyForm,
+          email: { to: " ", subject: " ", body: " " },
+        }),
+      ).toBe(false);
+      expect(
+        hasFormInput("sms", {
+          ...emptyForm,
+          sms: { number: " ", message: " " },
+        }),
+      ).toBe(false);
+      expect(hasFormInput("phone", { ...emptyForm, phone: "  " })).toBe(false);
+    });
+
+    it("returns true when any text field for the type has non-whitespace input", () => {
+      expect(hasFormInput("url", { ...emptyForm, url: "javascript:alert(1)" })).toBe(true);
+      expect(hasFormInput("text", { ...emptyForm, text: "hi" })).toBe(true);
+      expect(
+        hasFormInput("wifi", { ...emptyForm, wifi: { ...emptyForm.wifi, ssid: "Cafe" } }),
+      ).toBe(true);
+      expect(
+        hasFormInput("wifi", { ...emptyForm, wifi: { ...emptyForm.wifi, password: "secret" } }),
+      ).toBe(true);
+      expect(
+        hasFormInput("vcard", { ...emptyForm, vcard: { ...emptyForm.vcard, org: "Acme" } }),
+      ).toBe(true);
+      expect(
+        hasFormInput("email", { ...emptyForm, email: { ...emptyForm.email, subject: "Hi" } }),
+      ).toBe(true);
+      expect(
+        hasFormInput("sms", { ...emptyForm, sms: { ...emptyForm.sms, message: "Hello" } }),
+      ).toBe(true);
+      expect(hasFormInput("phone", { ...emptyForm, phone: "abc" })).toBe(true);
+    });
+  });
+
   describe("buildPayload", () => {
     const baseForm: FormState = { ...DEFAULT_FORMS };
+
+    it("returns an empty string for untouched forms across all types", () => {
+      const emptyForm: FormState = { ...DEFAULT_FORMS, url: "" };
+      const types: QRType[] = ["url", "text", "wifi", "vcard", "email", "sms", "phone"];
+      for (const t of types) {
+        expect(buildPayload(t, emptyForm)).toBe("");
+      }
+    });
 
     it("should build URL payload", () => {
       const f = { ...baseForm, url: "RUN-APPAREL.github.io/stitchcode" };
@@ -168,6 +238,15 @@ describe("payloads.ts", () => {
           wifi: { ssid: "Net", password: "", encryption: "WPA", hidden: false },
         }),
       ).toEqual(["Password required for WPA / WEP"]);
+    });
+
+    it("should allow open WiFi networks without a password", () => {
+      expect(
+        validate("wifi", {
+          ...baseForm,
+          wifi: { ssid: "OpenCafe", password: "", encryption: "nopass", hidden: false },
+        }),
+      ).toEqual([]);
     });
 
     it("should validate email format", () => {

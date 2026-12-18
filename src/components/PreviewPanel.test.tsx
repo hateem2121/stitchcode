@@ -33,4 +33,29 @@ describe("PreviewPanel component", () => {
     expect(screen.getByText("Save image")).toBeInTheDocument();
     expect(screen.getByText("Save SVG")).toBeInTheDocument();
   });
+
+  it("hides QR preview, disables exports, and shows alert when validationErrors is non-empty even with a matrix", () => {
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="WIFI:T:WPA;S:Guest;;"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          validationErrors={["Password required for WPA / WEP"]}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Password required for WPA / WEP");
+    expect(screen.queryByText("Scan checks")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Save image/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Save SVG/i })).toBeDisabled();
+    expect(screen.getByTitle("Copy to clipboard")).toBeDisabled();
+    expect(screen.getByTitle("Open a ready-to-print sheet")).toBeDisabled();
+  });
 });

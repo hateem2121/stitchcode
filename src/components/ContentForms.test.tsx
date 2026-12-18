@@ -46,4 +46,60 @@ describe("ContentForms component", () => {
     );
     expect(screen.getByPlaceholderText("hello@studio.co")).toBeInTheDocument();
   });
+
+  it("does not show Plain HTTP warning for bare domains or rejected schemes", () => {
+    const { rerender } = render(
+      <ToastProvider>
+        <ContentForms
+          type="url"
+          setType={setType}
+          forms={{ ...forms, url: "wikipedia.org/wiki/QR_code" }}
+          patch={patch}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.queryByText(/Plain HTTP/i)).not.toBeInTheDocument();
+
+    rerender(
+      <ToastProvider>
+        <ContentForms
+          type="url"
+          setType={setType}
+          forms={{ ...forms, url: "javascript:alert(1)" }}
+          patch={patch}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.queryByText(/Plain HTTP/i)).not.toBeInTheDocument();
+  });
+
+  it("shows Plain HTTP warning for explicit http:// URLs", () => {
+    render(
+      <ToastProvider>
+        <ContentForms
+          type="url"
+          setType={setType}
+          forms={{ ...forms, url: "http://example.com" }}
+          patch={patch}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByText(/Plain HTTP/i)).toBeInTheDocument();
+  });
+
+  it("renders inline validation errors with role=alert", () => {
+    render(
+      <ToastProvider>
+        <ContentForms
+          type="url"
+          setType={setType}
+          forms={{ ...forms, url: "javascript:alert(1)" }}
+          patch={patch}
+          validationErrors={["URLs start with http:// or https://"]}
+        />
+      </ToastProvider>,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("URLs start with http:// or https://");
+  });
 });

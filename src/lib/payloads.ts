@@ -105,7 +105,35 @@ export function sanitizeText(text: string): string {
 
 /* ------------------------- builders ------------------------------- */
 
+export function hasFormInput(type: QRType, f: FormState): boolean {
+  switch (type) {
+    case "url":
+      return f.url.trim().length > 0;
+    case "text":
+      return f.text.trim().length > 0;
+    case "wifi":
+      return f.wifi.ssid.trim().length > 0 || f.wifi.password.trim().length > 0;
+    case "vcard":
+      return [
+        f.vcard.firstName,
+        f.vcard.lastName,
+        f.vcard.org,
+        f.vcard.title,
+        f.vcard.phone,
+        f.vcard.email,
+        f.vcard.website,
+      ].some((v) => v.trim().length > 0);
+    case "email":
+      return [f.email.to, f.email.subject, f.email.body].some((v) => v.trim().length > 0);
+    case "sms":
+      return f.sms.number.trim().length > 0 || f.sms.message.trim().length > 0;
+    case "phone":
+      return f.phone.trim().length > 0;
+  }
+}
+
 export function buildPayload(type: QRType, f: FormState): string {
+  if (!hasFormInput(type, f)) return "";
   switch (type) {
     case "url":
       return normalizeUrl(f.url);
