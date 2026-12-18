@@ -1,20 +1,40 @@
-# AGENTS.md
+# AGENTS.md — RUN STITCHCODE
 
-Instructions for coding agents and contributors working in this repository.
+Guidance for contributors and coding agents working in this repository.
 
-## Local CI Parity Checks
+## Environment
 
-Before committing or pushing changes, run the same checks enforced by `.github/workflows/ci.yml`:
+- **Node.js**: Pinned to Node 24 in `.nvmrc` (`engines.node >= 22`).
+- **Install dependencies**: Use `npm ci` to install exact versions from `package-lock.json`.
+
+## Local Verification Commands
+
+Run these checks locally before committing or pushing changes (matching `.github/workflows/ci.yml`):
 
 ```bash
+# Format check (Prettier)
 npm run format:check
+
+# Lint (ESLint)
 npm run lint
+
+# Typecheck (web app + Electron main process)
 npm run typecheck
+
+# Unit & integration tests
 npm run test:run
+
+# Unit & integration tests with coverage (matches CI)
+npm run test:coverage
+
+# Production web build (Vite + tsc)
 npm run build
+
+# Unpacked Electron packaging + @electron/fuses verification (current host OS)
+npm run electron:pack:dir
 ```
 
-Or run the full sequence with a single command (using the portable build `--base=./`):
+Or run the full web check sequence with a single command (using the portable build `--base=./`):
 
 ```bash
 make check
@@ -26,11 +46,11 @@ To auto-format files with Prettier:
 npm run format
 ```
 
-To run tests with coverage (matching the CI `build` job):
-
-```bash
-npm run test:coverage
-```
+> **macOS note**: For unsigned local macOS builds, disable automatic code-signing identity discovery (matching CI and release workflows):
+>
+> ```bash
+> CSC_IDENTITY_AUTO_DISCOVERY=false npm run electron:pack:dir
+> ```
 
 ## Pre-commit Guardrails
 
@@ -42,3 +62,17 @@ npm run test:coverage
 - **Vendored code**: Do not modify or format `src/lib/qrcodegen`. It is kept verbatim and excluded from both ESLint and Prettier.
 - **Makefile indentation**: `Makefile` requires real tab characters and is excluded from Prettier.
 - **Docker builds**: `Dockerfile` runs `npm ci` inside `node:24-alpine` without `.git` or `git`. Keep the `prepare` script safe when `.git` is absent.
+
+## CI Workflow Notes
+
+- `.github/workflows/ci.yml` runs `lint` (`format:check`, `lint`, `typecheck`), `build` (tests with coverage + Vite build), and `osv` on every pull request and push to `main`.
+- The multi-OS unpacked Electron packaging matrix (`ubuntu-latest`, `macos-latest`, `windows-latest`) runs unconditionally on pushes to `main` and `workflow_dispatch`, and on pull requests that modify:
+  - `electron/**`
+  - `package.json`
+  - `package-lock.json`
+  - `vite.config.js`
+  - `tsconfig.electron.json`
+  - `public/icons/**`
+  - `.github/workflows/**`
+- The `Electron package` gate job (`electron-pack-gate`) always reports a terminal status (passing when the matrix is skipped on non-packaging PRs) so branch protection rules never hang.
+- `npm run electron:pack:dir` executes `electron/afterPack.cjs` to flip `@electron/fuses` on the unpacked binary without building full installers (`.dmg`, `.zip`, `.exe`, `.AppImage`, `.deb`).

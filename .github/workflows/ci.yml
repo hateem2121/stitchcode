@@ -84,16 +84,199 @@ jobs:
     name: Dependency vulnerability scan
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Non-blocking until the dependency cleanup lands (jsqr/qrcode swaps);
-    # findings are visible in the job log and will gate CI after Phase 2.
-    continue-on-error: true
     steps:
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Scan lockfile for known vulnerabilities
-        uses: google/osv-scanner-action@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
+        # Non-blocking until the dependency cleanup lands (jsqr/qrcode swaps);
+        # findings are visible in the job log and will gate CI after Phase 2.
+        continue-on-error: true
+        uses: google/osv-scanner-action/osv-scanner-action@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
         with:
           scan-args: |-
             -r
             ./
+
+  changes:
+    name: Detect packaging changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      packaging: ${{ steps.filter.outputs.packaging }}
+    steps:
+      - name: Check out the code
+        if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - name: Check packaging-relevant paths
+        id: filter
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "Event is '$EVENT_NAME' — running full Electron packaging matrix."
+            echo "packaging=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if git rev-parse --verify "${BASE_SHA}^{commit}" >/dev/null 2>&1 \
+            && git rev-parse --verify "${HEAD_SHA}^{commit}" >/dev/null 2>&1; then
+            CHANGED=$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")
+          else
+            CHANGED=$(git diff --name-only HEAD^1 HEAD)
+          fi
+
+          MATCHES=$(printf '%s\n' "$CHANGED" | grep -E '^(electron/|package\.json$|package-lock\.json$|vite\.config\.js$|tsconfig\.electron\.json$|public/icons/|\.github/workflows/)' || true)
+          if [ -n "$MATCHES" ]; then
+            echo "Packaging-relevant files changed:"
+            printf '%s\n' "$MATCHES"
+            echo "packaging=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No packaging-relevant files changed — skipping Electron packaging matrix."
+            echo "packaging=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  electron-pack:
+    name: Electron package (${{ matrix.os }})
+    needs: changes
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch' || needs.changes.outputs.packaging == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Cache Electron & electron-builder (Linux)
+        if: matrix.os == 'ubuntu-latest'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/.cache/electron
+            ~/.cache/electron-builder
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            electron-${{ runner.os }}-
+
+      - name: Cache Electron & electron-builder (macOS)
+        if: matrix.os == 'macos-latest'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/Library/Caches/electron
+            ~/Library/Caches/electron-builder
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            electron-${{ runner.os }}-
+
+      - name: Cache Electron & electron-builder (Windows)
+        if: matrix.os == 'windows-latest'
+        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            ~/AppData/Local/electron/Cache
+            ~/AppData/Local/electron-builder/Cache
+          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: |
+            electron-${{ runner.os }}-
+
+      - name: Install the parts (exact versions from the lockfile)
+        run: npm ci
+
+      - name: Package unpacked Electron app (macOS)
+        if: matrix.os == 'macos-latest'
+        run: npm run electron:pack:dir
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Package unpacked Electron app
+        if: matrix.os != 'macos-latest'
+        run: npm run electron:pack:dir
+
+      - name: Verify unpacked executable and app.asar
+        shell: bash
+        run: |
+          node <<'EOF'
+          const fs = require("node:fs");
+          const path = require("node:path");
+          const outRoot = path.resolve("dist-electron");
+          const entries = fs.readdirSync(outRoot);
+
+          const assertFile = (filePath, label) => {
+            if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
+              throw new Error(`Missing expected ${label}: ${filePath}`);
+            }
+            console.log(`Verified ${label}: ${filePath}`);
+          };
+
+          if (process.platform === "darwin") {
+            const macDir = entries.find((e) => /^mac(-.*)?$/.test(e) && fs.statSync(path.join(outRoot, e)).isDirectory());
+            if (!macDir) throw new Error(`No mac unpacked directory in ${outRoot} — have: ${entries.join(", ")}`);
+            const appBundle = path.join(outRoot, macDir, "StitchCode.app");
+            const macOsDir = path.join(appBundle, "Contents", "MacOS");
+            const bins = fs.existsSync(macOsDir) ? fs.readdirSync(macOsDir) : [];
+            const execHit = bins.find((b) => b.toLowerCase() === "stitchcode");
+            if (!execHit) throw new Error(`Missing expected macOS executable in ${macOsDir} — have: ${bins.join(", ")}`);
+            assertFile(path.join(macOsDir, execHit), "macOS executable");
+            assertFile(path.join(appBundle, "Contents", "Resources", "app.asar"), "macOS app.asar");
+          } else if (process.platform === "win32") {
+            const winDir = entries.find((e) => /^win.*unpacked$/.test(e) && fs.statSync(path.join(outRoot, e)).isDirectory());
+            if (!winDir) throw new Error(`No Windows unpacked directory in ${outRoot} — have: ${entries.join(", ")}`);
+            const unpacked = path.join(outRoot, winDir);
+            const files = fs.readdirSync(unpacked);
+            const execHit = files.find((f) => f.toLowerCase() === "stitchcode.exe");
+            if (!execHit) throw new Error(`Missing expected Windows executable in ${unpacked} — have: ${files.join(", ")}`);
+            assertFile(path.join(unpacked, execHit), "Windows executable");
+            assertFile(path.join(unpacked, "resources", "app.asar"), "Windows app.asar");
+          } else {
+            const linuxDir = entries.find((e) => /^linux.*unpacked$/.test(e) && fs.statSync(path.join(outRoot, e)).isDirectory());
+            if (!linuxDir) throw new Error(`No Linux unpacked directory in ${outRoot} — have: ${entries.join(", ")}`);
+            const unpacked = path.join(outRoot, linuxDir);
+            const files = fs.readdirSync(unpacked);
+            const execHit = files.find((f) => f.toLowerCase() === "stitchcode");
+            if (!execHit) throw new Error(`Missing expected Linux executable in ${unpacked} — have: ${files.join(", ")}`);
+            assertFile(path.join(unpacked, execHit), "Linux executable");
+            assertFile(path.join(unpacked, "resources", "app.asar"), "Linux app.asar");
+          }
+          EOF
+
+  electron-pack-gate:
+    name: Electron package
+    needs: [changes, electron-pack]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check packaging matrix status
+        shell: bash
+        env:
+          CHANGES_RESULT: ${{ needs.changes.result }}
+          PACK_RESULT: ${{ needs.electron-pack.result }}
+        run: |
+          if [ "$CHANGES_RESULT" != "success" ]; then
+            echo "Path detection job did not succeed (result: $CHANGES_RESULT)."
+            exit 1
+          fi
+
+          if [ "$PACK_RESULT" = "success" ] || [ "$PACK_RESULT" = "skipped" ]; then
+            echo "Electron packaging gate passed (matrix result: $PACK_RESULT)."
+            exit 0
+          fi
+
+          echo "Electron packaging matrix failed (result: $PACK_RESULT)."
+          exit 1

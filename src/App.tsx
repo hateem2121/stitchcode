@@ -608,7 +608,7 @@ function Opener() {
               className="relative overflow-hidden rounded-[16px] border-[1.5px] border-ink bg-white p-7 shadow-brutal will-change-transform"
             >
               <div className="mb-4 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-neutral-400">
+                <span className="flex items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-neutral-600">
                   <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-[#2e7d32]" />
                   encoding ·{" "}
                   {SPECIMEN_PRESETS.find(
