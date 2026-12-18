@@ -87,31 +87,44 @@ export interface LogoRasterOptions {
   fade?: number;
 }
 
-/**
- * Rasterise an image into an n×n module grid.
- *
- * The whole mark is fitted inside the region (never cropped), composited over
- * the code's background so transparency behaves, reduced to luminance, then
- * binarised. The `edge` mode controls the reduction:
- * - "dither" — Floyd–Steinberg error diffusion (photographic, gradient-aware);
- * - "ordered" — Bayer 4×4 threshold map (stable, graphic halftone-screen);
- * - "crisp" — a hard 1-bit cut at the threshold.
- */
-export async function logoToGrid(
+const IMAGE_CACHE_MAX = 8;
+const RGBA_CACHE_MAX = 8;
+
+const imageCache = new Map<string, Promise<HTMLImageElement>>();
+const rgbaCache = new Map<string, Uint8ClampedArray>();
+
+function lruGet<V>(map: Map<string, V>, key: string): V | undefined {
+  const val = map.get(key);
+  if (val === undefined) return undefined;
+  map.delete(key);
+  map.set(key, val);
+  return val;
+}
+
+function lruSet<V>(map: Map<string, V>, key: string, val: V, max: number): void {
+  if (map.has(key)) map.delete(key);
+  map.set(key, val);
+  if (map.size > max) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+}
+
+/** Clears the decoded-image and downscaled-RGBA LRU caches (primarily for tests). */
+export function clearLogoRasterCaches(): void {
+  imageCache.clear();
+  rgbaCache.clear();
+}
+
+async function loadLogoRgba(
   src: string,
-  n: number,
-  threshold: number,
+  N: number,
   bg: string,
-  edge: LogoEdge,
-  opts: LogoRasterOptions = {},
-): Promise<Uint8Array> {
-  const res = Math.max(1, Math.round(opts.res ?? 1));
-  const N = n * res;
-  const brightness = opts.brightness ?? 1;
-  const contrast = opts.contrast ?? 1;
-  const fade = Math.min(0.95, Math.max(0, opts.fade ?? 0));
-  /* luminance of the stock the image is composited onto — the wash target */
-  const washTarget = bg === "transparent" ? 1 : luminance(bg);
+): Promise<Uint8ClampedArray> {
+  const key = `${src}\0${N}\0${bg}`;
+  const cached = lruGet(rgbaCache, key);
+  if (cached) return cached;
+
   const img = await loadImage(src);
   const canvas = document.createElement("canvas");
   canvas.width = N;
@@ -140,6 +153,27 @@ export async function logoToGrid(
   }
 
   const { data } = ctx.getImageData(0, 0, N, N);
+  lruSet(rgbaCache, key, data, RGBA_CACHE_MAX);
+  return data;
+}
+
+/**
+ * Pure binarisation pass over an N×N RGBA pixel buffer. Does not mutate `data`.
+ */
+export function binarizeLogoRgba(
+  data: Uint8ClampedArray,
+  N: number,
+  threshold: number,
+  bg: string,
+  edge: LogoEdge,
+  opts: Pick<LogoRasterOptions, "brightness" | "contrast" | "fade"> = {},
+): Uint8Array {
+  const brightness = opts.brightness ?? 1;
+  const contrast = opts.contrast ?? 1;
+  const fade = Math.min(0.95, Math.max(0, opts.fade ?? 0));
+  /* luminance of the stock the image is composited onto — the wash target */
+  const washTarget = bg === "transparent" ? 1 : luminance(bg);
+
   const lum = new Float32Array(N * N);
   for (let i = 0; i < N * N; i++) {
     let l =
@@ -185,6 +219,30 @@ export async function logoToGrid(
     }
   }
   return grid;
+}
+
+/**
+ * Rasterise an image into an n×n module grid.
+ *
+ * The whole mark is fitted inside the region (never cropped), composited over
+ * the code's background so transparency behaves, reduced to luminance, then
+ * binarised. The `edge` mode controls the reduction:
+ * - "dither" — Floyd–Steinberg error diffusion (photographic, gradient-aware);
+ * - "ordered" — Bayer 4×4 threshold map (stable, graphic halftone-screen);
+ * - "crisp" — a hard 1-bit cut at the threshold.
+ */
+export async function logoToGrid(
+  src: string,
+  n: number,
+  threshold: number,
+  bg: string,
+  edge: LogoEdge,
+  opts: LogoRasterOptions = {},
+): Promise<Uint8Array> {
+  const res = Math.max(1, Math.round(opts.res ?? 1));
+  const N = n * res;
+  const data = await loadLogoRgba(src, N, bg);
+  return binarizeLogoRgba(data, N, threshold, bg, edge, opts);
 }
 
 /** Fraction of the grid that became dark modules (0–1). Used for diagnostics. */
@@ -582,12 +640,22 @@ function rr(
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
+  const cached = lruGet(imageCache, src);
+  if (cached) return cached;
+
+  let failed = false;
+  const promise = new Promise<HTMLImageElement>((resolve, reject) => {
     const img = new Image();
     img.onload = () => resolve(img);
-    img.onerror = reject;
+    img.onerror = (err) => {
+      failed = true;
+      if (imageCache.get(src) === promise) imageCache.delete(src);
+      reject(err);
+    };
     img.src = src;
   });
+  if (!failed) lruSet(imageCache, src, promise, IMAGE_CACHE_MAX);
+  return promise;
 }
 
 export async function renderCanvas(
