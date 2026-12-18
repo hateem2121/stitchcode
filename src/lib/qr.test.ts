@@ -1,9 +1,10 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   createMatrix,
   logoRegionModules,
   luminance,
   contrastRatio,
+  renderCanvas,
   renderSVG,
   type QRRenderOptions,
 } from "./qr";
@@ -106,6 +107,18 @@ describe("qr.ts", () => {
       );
       expect(svg).toContain("<svg");
       expect(svg).toContain("<circle");
+    });
+
+    it("throws a descriptive Error when canvas 2D context is unavailable", async () => {
+      const m = createMatrix("https://example.com", "M");
+      const spy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+      try {
+        await expect(renderCanvas(m, renderOpts, 256)).rejects.toThrow(
+          "Could not acquire 2D canvas context for QR rendering",
+        );
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 });

@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
 import { useLogoGrid, type LogoGridParams, type LogoGridState } from "./useLogoGrid";
-import { createMatrix } from "./qr";
+import { createMatrix, logoToGrid } from "./qr";
 
 /* jsdom cannot decode images, so the rasteriser is mocked with a synthetic
    grid — these tests verify WHICH inputs trigger re-rasterisation (the old
@@ -36,9 +36,10 @@ describe("useLogoGrid.ts", () => {
     expect(result.current.grid).toBeNull();
     expect(result.current.n).toBe(0);
     expect(result.current.warning).toBeNull();
+    expect(result.current.decodeFailed).toBe(false);
   });
 
-  it("should return warning on invalid logo format", async () => {
+  it("should return warning and decodeFailed on invalid logo format", async () => {
     const matrix = createMatrix("https://example.com", "M");
     const { result } = renderHook(() =>
       useLogoGrid("invalid-protocol://logo.png", matrix, defaultParams),
@@ -46,6 +47,23 @@ describe("useLogoGrid.ts", () => {
 
     await waitFor(() => {
       expect(result.current.warning).toContain("Invalid logo format");
+      expect(result.current.decodeFailed).toBe(true);
+    });
+  });
+
+  it("sets decodeFailed when logoToGrid rejects an unreadable image", async () => {
+    const matrix = createMatrix("https://example.com", "H");
+    vi.mocked(logoToGrid).mockRejectedValueOnce(new Error("Image decode failed"));
+
+    const { result } = renderHook(() =>
+      useLogoGrid("data:image/png;base64,corrupt", matrix, defaultParams),
+    );
+
+    await waitFor(() => {
+      expect(result.current.decodeFailed).toBe(true);
+      expect(result.current.grid).toBeNull();
+      expect(result.current.n).toBe(0);
+      expect(result.current.warning).toContain("Couldn't read that image file");
     });
   });
 

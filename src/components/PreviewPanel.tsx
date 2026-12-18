@@ -40,6 +40,8 @@ export function PreviewPanel({
   filenameBase,
   logoGrid,
   logoN,
+  logoDecodeFailed = false,
+  logoWarning = null,
   onAutoFix,
   validationErrors,
 }: {
@@ -49,6 +51,10 @@ export function PreviewPanel({
   filenameBase: string;
   logoGrid: Uint8Array | null;
   logoN: number;
+  /** true when the uploaded image failed to decode */
+  logoDecodeFailed?: boolean;
+  /** diagnostic message from logo rasterisation */
+  logoWarning?: string | null;
   /** blocking problems with the current payload (already EC-aware) */
   validationErrors?: string[];
   /** applies safer picture settings when the decode test fails */
@@ -57,6 +63,17 @@ export function PreviewPanel({
   const toast = useToast();
   const [substrate, setSubstrate] = useState<SubstrateId>("white");
   const [sheet, setSheet] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const printBtnRef = useRef<HTMLButtonElement>(null);
+  const wasSheetOpen = useRef(false);
+
+  /* Restore focus to the "Print it" trigger after PrintSheet unmounts */
+  useEffect(() => {
+    if (wasSheetOpen.current && !sheet) {
+      printBtnRef.current?.focus();
+    }
+    wasSheetOpen.current = sheet;
+  }, [sheet]);
   /* Real decode test state: results are tagged with the epoch (input set)
      they were produced for; "testing" is derived by comparing epochs, so no
      state needs to be written when a new scan starts. */
@@ -218,7 +235,13 @@ export function PreviewPanel({
     if (style.logo) {
       const area = logoN > 0 ? (logoN * logoN) / (matrix.size * matrix.size) : 0;
       const areaPct = Math.round(area * 100);
-      if (style.logoMode === "stitch") {
+      if (logoDecodeFailed) {
+        list.push({
+          label: "Your picture",
+          detail: logoWarning ?? "Couldn't read that image file — try a different PNG or SVG.",
+          pass: false,
+        });
+      } else if (style.logoMode === "stitch") {
         list.push({
           label: "Your picture",
           detail:
@@ -260,7 +283,7 @@ export function PreviewPanel({
       pass: matrix.version <= 20,
     });
     return list;
-  }, [matrix, style, payload, logoN]);
+  }, [matrix, style, payload, logoN, logoDecodeFailed, logoWarning]);
 
   const passed = checks.filter((c) => c.pass).length;
   /* fold the real decode test into the headline pass count */
@@ -278,7 +301,31 @@ export function PreviewPanel({
     return canvasToBlob(canvas);
   };
 
+  const copyPngToClipboard = async () => {
+    const pngPromise = doPng().then((blob) => {
+      if (!blob) throw new Error("PNG export unavailable");
+      return blob;
+    });
+    /* Prevent unhandled rejections if ClipboardItem throws synchronously before awaiting */
+    pngPromise.catch(() => {});
+    try {
+      const item = new ClipboardItem({ "image/png": pngPromise });
+      await navigator.clipboard.write([item]);
+    } catch (err) {
+      /* Older browsers reject Promise values in ClipboardItem with TypeError;
+         fall back to awaiting the Blob first. */
+      if (err instanceof TypeError) {
+        const blob = await pngPromise;
+        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        return;
+      }
+      throw err;
+    }
+  };
+
   const onDownloadPng = async () => {
+    if (!matrix || exporting) return;
+    setExporting(true);
     try {
       const blob = await doPng();
       if (!blob) return;
@@ -286,6 +333,8 @@ export function PreviewPanel({
       toast("success", `PNG saved at ${style.exportPx} × ${style.exportPx}px`);
     } catch {
       toast("error", "PNG export failed — try again");
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -299,13 +348,15 @@ export function PreviewPanel({
   };
 
   const onCopy = async () => {
+    if (!matrix || exporting) return;
+    setExporting(true);
     try {
-      const blob = await doPng();
-      if (!blob) return;
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+      await copyPngToClipboard();
       toast("success", "Image copied to clipboard");
     } catch {
       toast("error", "Clipboard blocked — use Download instead");
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -313,21 +364,30 @@ export function PreviewPanel({
     typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   const onShare = async () => {
+    if (!matrix || exporting) return;
+    setExporting(true);
     try {
-      const blob = await doPng();
-      if (!blob) return;
-      const file = new File([blob], `${filenameBase}.png`, { type: "image/png" });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      const supportsFileShare =
+        typeof navigator.canShare === "function" &&
+        navigator.canShare({
+          files: [new File([""], `${filenameBase}.png`, { type: "image/png" })],
+        });
+      if (supportsFileShare) {
+        const blob = await doPng();
+        if (!blob) return;
+        const file = new File([blob], `${filenameBase}.png`, { type: "image/png" });
         await navigator.share({ files: [file], title: "My QR code" });
         toast("success", "Shared!");
       } else {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
+        await copyPngToClipboard();
         toast("success", "Sharing isn't here — copied to clipboard instead");
       }
     } catch (err) {
       /* dismissals are quiet; real failures get a toast */
       if (err instanceof DOMException && err.name === "AbortError") return;
       toast("error", "Sharing failed — use Download instead");
+    } finally {
+      setExporting(false);
     }
   };
 
@@ -377,10 +437,9 @@ export function PreviewPanel({
             on {sub.label.toLowerCase()} · {sub.finish}
           </span>
           {matrix ? (
-            <div className="relative w-full max-w-[300px]">
+            <div className="relative aspect-square w-full max-w-[300px]">
               <div
-                key={`${payload}:${style.fg}:${style.bg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
-                className="qr-pop qr-live"
+                className="qr-live aspect-square"
                 dangerouslySetInnerHTML={{ __html: printed }}
                 onPointerMove={onScopeMove}
                 onPointerLeave={onScopeLeave}
@@ -486,7 +545,7 @@ export function PreviewPanel({
                     <p className="flex items-center gap-1.5 text-[12px] font-bold text-ink">
                       <ScanLine size={12} className="text-accent2" /> We scanned it for you
                     </p>
-                    <p className="truncate text-[11px] font-medium text-ink-muted">
+                    <p className="break-words text-[11px] font-medium text-ink-muted">
                       {decode.status === "testing"
                         ? "Scanning your code…"
                         : decode.status === "pass"
@@ -512,7 +571,7 @@ export function PreviewPanel({
                   <PassFail pass={c.pass}>{c.pass ? "pass" : "risk"}</PassFail>
                   <div className="min-w-0">
                     <p className="text-[12px] font-bold text-ink">{c.label}</p>
-                    <p className="truncate text-[11px] font-medium text-ink-muted">{c.detail}</p>
+                    <p className="break-words text-[11px] font-medium text-ink-muted">{c.detail}</p>
                   </div>
                 </li>
               ))}
@@ -523,7 +582,12 @@ export function PreviewPanel({
         {/* export */}
         <div className="p-5">
           <div className="flex flex-col gap-2.5 sm:flex-row">
-            <Pill onClick={onDownloadPng} disabled={!matrix} className="flex-1">
+            <Pill
+              onClick={onDownloadPng}
+              disabled={!matrix || exporting}
+              aria-busy={exporting || undefined}
+              className="flex-1"
+            >
               <Download size={15} /> Save image
             </Pill>
             <Pill variant="dark" onClick={onDownloadSvg} disabled={!matrix} className="flex-1">
@@ -532,7 +596,8 @@ export function PreviewPanel({
             <Pill
               variant="ghost"
               onClick={onCopy}
-              disabled={!matrix}
+              disabled={!matrix || exporting}
+              aria-busy={exporting || undefined}
               title="Copy to clipboard"
               className="!px-4"
             >
@@ -542,7 +607,8 @@ export function PreviewPanel({
               <Pill
                 variant="ghost"
                 onClick={onShare}
-                disabled={!matrix}
+                disabled={!matrix || exporting}
+                aria-busy={exporting || undefined}
                 title="Send to a friend"
                 className="!px-4"
               >
@@ -550,6 +616,7 @@ export function PreviewPanel({
               </Pill>
             )}
             <Pill
+              ref={printBtnRef}
               variant="ghost"
               onClick={() => setSheet(true)}
               disabled={!matrix}
@@ -571,7 +638,7 @@ export function PreviewPanel({
         </div>
       </IndustrialCard>
 
-      {matrix && (
+      {matrix && sheet && (
         <PrintSheet
           open={sheet}
           onOpenChange={setSheet}
@@ -616,13 +683,17 @@ function PrintSheet({
   const cm = ((style.exportPx / 300) * 2.54).toFixed(1);
   /* print exports always carry the 4-module quiet zone; sanitized like
      every other innerHTML sink (the esc() pass in the renderer is layer 1) */
-  const svg = DOMPurify.sanitize(
-    renderSVG(
-      matrix,
-      { ...toRenderOptions(style, logoGrid, logoN), margin: Math.max(4, style.margin) },
-      640,
-    ),
-    { USE_PROFILES: { svg: true, svgFilters: true } },
+  const svg = useMemo(
+    () =>
+      DOMPurify.sanitize(
+        renderSVG(
+          matrix,
+          { ...toRenderOptions(style, logoGrid, logoN), margin: Math.max(4, style.margin) },
+          640,
+        ),
+        { USE_PROFILES: { svg: true, svgFilters: true } },
+      ),
+    [matrix, style, logoGrid, logoN],
   );
   const date = new Date().toLocaleDateString(undefined, {
     day: "2-digit",
@@ -653,7 +724,7 @@ function PrintSheet({
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
         <RadixDialog.Overlay className="print-overlay fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]" />
-        <RadixDialog.Content className="fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-none">
+        <RadixDialog.Content className="print-content fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-none">
           <RadixDialog.Title className="sr-only">Print proof sheet</RadixDialog.Title>
           <RadixDialog.Description className="sr-only">
             Paper-size proof of your QR code with a minimum-size scan check.

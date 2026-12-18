@@ -116,7 +116,10 @@ export async function logoToGrid(
   const canvas = document.createElement("canvas");
   canvas.width = N;
   canvas.height = N;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) {
+    throw new Error("Could not acquire 2D canvas context for logo rasterization");
+  }
   ctx.fillStyle = bg === "transparent" ? "#ffffff" : bg;
   ctx.fillRect(0, 0, N, N);
   ctx.imageSmoothingEnabled = true;
@@ -600,7 +603,10 @@ export async function renderCanvas(
   const canvas = document.createElement("canvas");
   canvas.width = px;
   canvas.height = px;
-  const ctx = canvas.getContext("2d")!;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) {
+    throw new Error("Could not acquire 2D canvas context for QR rendering");
+  }
   const centers = alignmentCenters(m.version);
 
   ctx.fillStyle = o.bg;

@@ -17,6 +17,8 @@ export interface LogoGridState {
   res: number;
   /** diagnostic message when the mark can't produce a usable merge */
   warning: string | null;
+  /** true when the uploaded image failed to decode or has an invalid format */
+  decodeFailed: boolean;
 }
 
 export interface LogoGridParams {
@@ -33,12 +35,13 @@ export interface LogoGridParams {
   fade: number;
 }
 
-const IDLE: LogoGridState = { grid: null, n: 0, res: 1, warning: null };
+const IDLE: LogoGridState = { grid: null, n: 0, res: 1, warning: null, decodeFailed: false };
 const INVALID_FORMAT: LogoGridState = {
   grid: null,
   n: 0,
   res: 1,
   warning: "Invalid logo format — please use a valid image URL or data URI.",
+  decodeFailed: true,
 };
 
 /**
@@ -57,6 +60,7 @@ export function useLogoGrid(
   p: LogoGridParams,
 ): LogoGridState {
   const [state, setState] = useState<LogoGridState>(IDLE);
+  const [prevLogo, setPrevLogo] = useState(logo);
   const reqId = useRef(0);
   const { scale, threshold, edge, bg, mode, ec, brightness, contrast, fade } = p;
 
@@ -64,6 +68,10 @@ export function useLogoGrid(
   const invalid = !!logo && !logo.startsWith("data:") && !logo.startsWith("http");
 
   // Render-phase resets: guarded by stable references, so they settle immediately.
+  if (prevLogo !== logo) {
+    setPrevLogo(logo);
+    if (state.decodeFailed) setState(IDLE);
+  }
   if (missing && state !== IDLE) setState(IDLE);
   if (!missing && invalid && state !== INVALID_FORMAT) setState(INVALID_FORMAT);
 
@@ -95,6 +103,7 @@ export function useLogoGrid(
           grid,
           n,
           res,
+          decodeFailed: false,
           warning:
             dark < 0.02
               ? "We can barely see your picture — it's almost white! Try a darker picture, or slide 'How dark' up."
@@ -110,6 +119,7 @@ export function useLogoGrid(
           setState({
             ...IDLE,
             warning: "Couldn't read that image file — try a different PNG or SVG.",
+            decodeFailed: true,
           });
       });
   }, [logo, matrix, missing, invalid, scale, threshold, edge, bg, mode, ec, brightness, contrast, fade]);

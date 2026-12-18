@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import * as RadixSelect from "@radix-ui/react-select";
@@ -117,6 +118,8 @@ export function Pill({
   disabled,
   type = "button",
   title,
+  ref,
+  "aria-busy": ariaBusy,
 }: {
   children: ReactNode;
   onClick?: () => void;
@@ -125,6 +128,8 @@ export function Pill({
   disabled?: boolean;
   type?: "button" | "submit";
   title?: string;
+  ref?: Ref<HTMLButtonElement>;
+  "aria-busy"?: boolean;
 }) {
   const base =
     "inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[13px] font-extrabold uppercase tracking-[0.08em] border-[1.5px] border-ink transition-colors select-none";
@@ -135,9 +140,11 @@ export function Pill({
   }[variant];
   return (
     <motion.button
+      ref={ref}
       type={type}
       title={title}
       disabled={disabled}
+      aria-busy={ariaBusy}
       onClick={onClick}
       whileHover={disabled ? undefined : { scale: 1.03, y: -1 }}
       whileTap={disabled ? undefined : { scale: 0.96 }}

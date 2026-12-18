@@ -189,6 +189,9 @@ body {
     display: none !important;
   }
   .print-overlay {
+    display: none !important;
+  }
+  .print-content {
     position: static !important;
     inset: auto !important;
     overflow: visible !important;

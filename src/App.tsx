@@ -19,6 +19,7 @@ import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
 import { Anatomy, Checklist, FAQ } from "./components/Sections";
 import {
@@ -147,6 +148,7 @@ async function loadHistory(): Promise<HistoryItem[]> {
 
 export default function App() {
   const [theme, setTheme] = useState<ThemeId>(getInitialTheme);
+  const [workbenchKey, setWorkbenchKey] = useState(0);
 
   const switchTheme = (id: ThemeId) => {
     setTheme(id);
@@ -170,7 +172,14 @@ export default function App() {
         <div className="relative z-10">
           <Header theme={theme} onTheme={switchTheme} />
           <Opener />
-          <Workbench />
+          <ErrorBoundary
+            title="The studio ran into a problem"
+            description="An unexpected error interrupted the studio. You can reset your workspace or reload the page."
+            resetLabel="Reset studio"
+            onReset={() => setWorkbenchKey((k) => k + 1)}
+          >
+            <Workbench key={workbenchKey} />
+          </ErrorBoundary>
           <Checklist />
           <Anatomy />
           <FAQ />
@@ -339,14 +348,6 @@ const SPECIMEN_PRESETS = [
  */
 function useStitchedSVG(payload: string, scale: number, stitched: boolean, px = 420): string {
   const [svg, setSvg] = useState("");
-  // Reset during render (not in the effect) when any input changes, so the
-  // stale specimen never flashes while the new one rasterises.
-  const key = `${payload}|${scale}|${stitched}|${px}`;
-  const [prevKey, setPrevKey] = useState(key);
-  if (prevKey !== key) {
-    setPrevKey(key);
-    setSvg("");
-  }
   useEffect(() => {
     let live = true;
     (async () => {
@@ -516,7 +517,7 @@ function Opener() {
               </div>
               <div
                 key={spec}
-                className="qr-live qr-pop"
+                className="qr-live qr-pop aspect-square"
                 dangerouslySetInnerHTML={{ __html: sample }}
               />
               <div className="mt-4 flex items-center justify-center gap-1.5">
@@ -655,7 +656,12 @@ function Workbench() {
   }, [payload, style.ec]);
 
   /* rasterise the uploaded mark into a module grid for the merge */
-  const { grid: logoGrid, n: logoN, warning: logoWarning } = useLogoGrid(
+  const {
+    grid: logoGrid,
+    n: logoN,
+    warning: logoWarning,
+    decodeFailed: logoDecodeFailed,
+  } = useLogoGrid(
     style.logo,
     matrix,
     {
@@ -825,6 +831,8 @@ function Workbench() {
             filenameBase={filenameBase}
             logoGrid={logoGrid}
             logoN={logoN}
+            logoDecodeFailed={logoDecodeFailed}
+            logoWarning={logoWarning}
             validationErrors={validationErrors}
             onAutoFix={autoFix}
           />
