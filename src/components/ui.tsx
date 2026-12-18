@@ -13,6 +13,7 @@ import * as RadixSelect from "@radix-ui/react-select";
 import * as RadixTooltip from "@radix-ui/react-tooltip";
 import { Check, ChevronDown, Info, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { isValidHex } from "../lib/qr";
+import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
 
 /* ------------------------------------------------------------------ */
 /* Toasts                                                              */
@@ -228,12 +229,8 @@ export function Decode({
   delay?: number;
   className?: string;
 }) {
-  const [reduced] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
-  const [out, setOut] = useState(() => (reduced ? "" : scramble(text)));
+  const reduced = usePrefersReducedMotion();
+  const [out, setOut] = useState(() => (reduced ? text : scramble(text)));
   const ref = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {

@@ -19,7 +19,9 @@ import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
+import { usePrefersReducedMotion } from "./lib/usePrefersReducedMotion";
 import { Anatomy, Checklist, FAQ } from "./components/Sections";
 import {
   openVault,
@@ -170,7 +172,9 @@ export default function App() {
         <div className="relative z-10">
           <Header theme={theme} onTheme={switchTheme} />
           <Opener />
-          <Workbench />
+          <ErrorBoundary>
+            <Workbench />
+          </ErrorBoundary>
           <Checklist />
           <Anatomy />
           <FAQ />
@@ -297,9 +301,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
 /* Opener — characteristic of the subject                              */
 /* ------------------------------------------------------------------ */
 function Stat({ n, label, delay }: { n: number; label: string; delay: number }) {
-  const [reduced] = useState(
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
+  const reduced = usePrefersReducedMotion();
   const [v, setV] = useState(0);
   useEffect(() => {
     if (reduced) return;
@@ -386,6 +388,7 @@ function useStitchedSVG(payload: string, scale: number, stitched: boolean, px = 
 function Opener() {
   const [spec, setSpec] = useState<string>("woven");
   const cardRef = useRef<HTMLDivElement>(null);
+  const reduced = usePrefersReducedMotion();
   const preset = SPECIMEN_PRESETS.find((p) => p.id === spec) ?? SPECIMEN_PRESETS[1];
 
   const sampleSVG = useStitchedSVG(preset.payload, preset.scale, preset.on);
@@ -406,7 +409,11 @@ function Opener() {
      pointerenter instead of re-measured per event */
   useEffect(() => {
     const card = cardRef.current;
-    if (!card || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!card) return;
+    if (reduced) {
+      card.style.transform = "";
+      return;
+    }
     let raf = 0;
     let r: DOMRect | null = null;
     const onEnter = () => {
@@ -435,8 +442,9 @@ function Opener() {
       card.removeEventListener("pointermove", onMove);
       card.removeEventListener("pointerleave", onLeave);
       cancelAnimationFrame(raf);
+      card.style.transform = "";
     };
-  }, []);
+  }, [reduced]);
 
   return (
     <section id="top" className="relative overflow-hidden">
