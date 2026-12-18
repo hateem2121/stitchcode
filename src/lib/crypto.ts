@@ -188,6 +188,67 @@ async function idbPut(key: string, value: unknown): Promise<void> {
   }
 }
 
+async function idbGetAllEntries(): Promise<Array<[IDBValidKey, unknown]>> {
+  const db = await openDb();
+  try {
+    return await new Promise<Array<[IDBValidKey, unknown]>>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readonly");
+      const store = tx.objectStore(STORE);
+      const entries: Array<[IDBValidKey, unknown]> = [];
+      const req = store.openCursor();
+      req.onsuccess = () => {
+        const cursor = req.result;
+        if (cursor) {
+          entries.push([cursor.key, cursor.value]);
+          cursor.continue();
+        }
+      };
+      tx.oncomplete = () => resolve(entries);
+      tx.onerror = () => reject(tx.error ?? new Error("IndexedDB read failed"));
+      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB read aborted"));
+    });
+  } finally {
+    db.close();
+  }
+}
+
+async function idbPutBatch(entries: Array<[IDBValidKey, unknown]>): Promise<void> {
+  const db = await openDb();
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      const store = tx.objectStore(STORE);
+      let settled = false;
+      const fail = (err: unknown) => {
+        if (settled) return;
+        settled = true;
+        reject(err);
+      };
+      tx.oncomplete = () => {
+        if (settled) return;
+        settled = true;
+        resolve();
+      };
+      tx.onerror = () => fail(tx.error ?? new Error("IndexedDB write failed"));
+      tx.onabort = () => fail(tx.error ?? new Error("IndexedDB transaction aborted"));
+      try {
+        for (const [key, value] of entries) {
+          store.put(value, key);
+        }
+      } catch (err) {
+        try {
+          tx.abort();
+        } catch {
+          /* transaction may already be inactive */
+        }
+        fail(err);
+      }
+    });
+  } finally {
+    db.close();
+  }
+}
+
 /* --------------------------- vault model --------------------------- */
 
 interface WrapMeta {
@@ -210,6 +271,15 @@ interface BlobRecord {
   v: 2;
   /** b64(iv | ciphertext) — encrypted with the DEK */
   ct: string;
+}
+
+function isBlobRecord(value: unknown): value is BlobRecord {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    (value as { v?: unknown }).v === 2 &&
+    typeof (value as { ct?: unknown }).ct === "string"
+  );
 }
 
 export type VaultStatus = "ready" | "locked" | "missing" | "unavailable";
@@ -495,29 +565,54 @@ export async function unlockVault(pass: string): Promise<boolean> {
 
 /**
  * Protect the vault with a passphrase (must currently be unlocked).
- * Re-wraps the SAME DEK, so existing data stays readable.
+ * Generates a fresh 256-bit DEK, re-encrypts all v2 vault records under the
+ * new DEK atomically, and zeroes the previous DEK bytes in memory.
  */
 export async function setPassphrase(pass: string): Promise<boolean> {
   if (pass.length < PASSPHRASE_MIN) return false;
-  const { raw } = assertUnlocked();
-  const salt = crypto.getRandomValues(new Uint8Array(16));
-  const kek = await passphraseToKek(pass, salt);
-  const wrappedDek = await seal(kek, raw);
-  const verifier = await seal(kek, new TextEncoder().encode("stitchcode-verifier"));
-  const meta: MetaRecord = {
-    v: 2,
-    wrap: {
-      mode: "passphrase",
-      salt: bytesToB64(salt),
-      iterations: PBKDF2_ITERATIONS,
-      wrappedDek,
-      verifier,
-    },
-  };
-  await idbPut(META_KEY, meta);
-  localStorage.removeItem(DEVICE_WRAP_KEY_LS);
-  wrapMode = "passphrase";
-  return true;
+  const { dek: oldDek, raw: oldDekRaw } = assertUnlocked();
+  const newDekRaw = crypto.getRandomValues(new Uint8Array(DEK_LEN));
+
+  try {
+    const newDek = await aesKey(newDekRaw);
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const kek = await passphraseToKek(pass, salt);
+    const wrappedDek = await seal(kek, newDekRaw);
+    const verifier = await seal(kek, new TextEncoder().encode("stitchcode-verifier"));
+    const meta: MetaRecord = {
+      v: 2,
+      wrap: {
+        mode: "passphrase",
+        salt: bytesToB64(salt),
+        iterations: PBKDF2_ITERATIONS,
+        wrappedDek,
+        verifier,
+      },
+    };
+
+    const existingEntries = await idbGetAllEntries();
+    const updates: Array<[IDBValidKey, unknown]> = [];
+    for (const [key, value] of existingEntries) {
+      if (key === META_KEY) continue;
+      if (!isBlobRecord(value)) continue;
+      const plain = await unseal(oldDek, value.ct);
+      const ct = await seal(newDek, plain);
+      updates.push([key, { v: 2, ct } satisfies BlobRecord]);
+    }
+    updates.push([META_KEY, meta]);
+
+    await idbPutBatch(updates);
+
+    oldDekRaw.fill(0);
+    sessionDek = newDek;
+    sessionDekRaw = newDekRaw;
+    localStorage.removeItem(DEVICE_WRAP_KEY_LS);
+    wrapMode = "passphrase";
+    return true;
+  } catch (err) {
+    newDekRaw.fill(0);
+    throw err;
+  }
 }
 
 /** Drop passphrase protection: re-wrap the DEK with a fresh device key. */
