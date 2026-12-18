@@ -29,6 +29,7 @@ import {
 } from "./lib/payloads";
 import { createMatrix, type QRMatrix, luminance } from "./lib/qr";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
+import { SITE_URL, siteUrl } from "./lib/site";
 import {
   ToastProvider,
   Reveal,
@@ -42,7 +43,9 @@ import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, renderStyledSVG, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
+import { usePrefersReducedMotion } from "./lib/usePrefersReducedMotion";
 import { Anatomy, Checklist, FAQ } from "./components/Sections";
 import {
   openVault,
@@ -204,7 +207,9 @@ export default function App() {
               className="focus:outline-none"
             >
               <Opener />
-              <Workbench />
+              <ErrorBoundary>
+                <Workbench />
+              </ErrorBoundary>
               <Checklist />
               <Anatomy />
               <FAQ />
@@ -291,8 +296,8 @@ function Header({
               <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
                 <motion.button
                   type="button"
-                  aria-pressed={theme === t.id}
                   aria-label={`Switch to ${t.name} theme`}
+                  aria-pressed={theme === t.id}
                   onClick={() => onTheme(t.id)}
                   whileHover={{ scale: 1.12 }}
                   whileTap={{ scale: 0.9 }}
@@ -330,7 +335,7 @@ function Header({
                 transition={{ type: "spring", stiffness: 500, damping: 24 }}
                 className="ml-0.5 flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink"
               >
-                <Shuffle size={11} />
+                <Shuffle size={11} aria-hidden="true" />
               </motion.button>
             </Tip>
           </div>
@@ -357,9 +362,7 @@ function Stat({
   label: string;
   delay: number;
 }) {
-  const [reduced] = useState(
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
+  const reduced = usePrefersReducedMotion();
   const [v, setV] = useState(0);
   useEffect(() => {
     if (reduced) return;
@@ -388,27 +391,9 @@ function Stat({
  * hero shows the actual signature effect: a stitched two-colour weave.
  */
 const SPECIMEN_PRESETS = [
-  {
-    id: "plain",
-    label: "Plain",
-    payload: "https://stitchcode.run",
-    scale: 0,
-    on: false,
-  },
-  {
-    id: "woven",
-    label: "Woven",
-    payload: "https://stitchcode.run",
-    scale: 0.5,
-    on: true,
-  },
-  {
-    id: "full",
-    label: "Full",
-    payload: "https://stitchcode.run",
-    scale: 1,
-    on: true,
-  },
+  { id: "plain", label: "Plain", payload: SITE_URL, scale: 0, on: false },
+  { id: "woven", label: "Woven", payload: SITE_URL, scale: 0.5, on: true },
+  { id: "full", label: "Full", payload: SITE_URL, scale: 1, on: true },
 ];
 
 /**
@@ -463,12 +448,13 @@ function useStitchedSVG(
 function Opener() {
   const [spec, setSpec] = useState<string>("woven");
   const cardRef = useRef<HTMLDivElement>(null);
+  const reduced = usePrefersReducedMotion();
   const preset =
     SPECIMEN_PRESETS.find((p) => p.id === spec) ?? SPECIMEN_PRESETS[1];
 
   const sampleSVG = useStitchedSVG(preset.payload, preset.scale, preset.on);
   const watermarkSVG = useStitchedSVG(
-    "https://stitchcode.run/field-manual?batch=2026&press=offset&substrate=kraft",
+    siteUrl("field-manual?batch=2026&press=offset&substrate=kraft"),
     0.8,
     true,
     560,
@@ -488,8 +474,11 @@ function Opener() {
      pointerenter instead of re-measured per event */
   useEffect(() => {
     const card = cardRef.current;
-    if (!card || window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+    if (!card) return;
+    if (reduced) {
+      card.style.transform = "";
       return;
+    }
     let raf = 0;
     let r: DOMRect | null = null;
     const onEnter = () => {
@@ -518,8 +507,9 @@ function Opener() {
       card.removeEventListener("pointermove", onMove);
       card.removeEventListener("pointerleave", onLeave);
       cancelAnimationFrame(raf);
+      card.style.transform = "";
     };
-  }, []);
+  }, [reduced]);
 
   return (
     <section id="top" className="relative overflow-hidden">
@@ -991,7 +981,7 @@ function Workbench() {
                 placeholder="Your passphrase"
                 aria-label="History passphrase"
                 autoComplete="current-password"
-                className="h-9 min-w-[220px] flex-1 rounded-full border-[1.5px] border-ink bg-surface2 px-4 text-[13px] font-medium text-ink outline-none focus:shadow-brutal-sm"
+                className="h-9 min-w-[220px] flex-1 rounded-full border-[1.5px] border-ink bg-surface2 px-4 text-[13px] font-medium text-ink focus:shadow-brutal-sm"
               />
               <button
                 type="submit"
@@ -1030,8 +1020,10 @@ function Workbench() {
                   className="group relative w-[124px] shrink-0 overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform hover:-translate-y-1"
                 >
                   <button
+                    type="button"
                     onClick={() => restore(item)}
                     title="Restore this build"
+                    aria-label="Restore this build"
                     className="block w-full p-2.5 text-left"
                     style={{ background: item.style.bg }}
                   >
@@ -1123,7 +1115,7 @@ function Workbench() {
                   aria-label="New history passphrase"
                   autoComplete="new-password"
                   minLength={PASSPHRASE_MIN}
-                  className="h-9 min-w-[240px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink outline-none focus:shadow-brutal-sm"
+                  className="h-9 min-w-[240px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink focus:shadow-brutal-sm"
                 />
                 <button
                   type="submit"

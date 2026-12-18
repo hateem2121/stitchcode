@@ -521,7 +521,6 @@ export function PreviewPanel({
             <div className="relative w-full max-w-[300px]">
               <div
                 ref={scopeRef}
-                key={`${payload}:${style.fg}:${style.bg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
                 role="img"
                 aria-label={`Live QR code preview on ${sub.label.toLowerCase()} ${sub.finish} for ${payload.length > 80 ? `${payload.slice(0, 77)}…` : payload}`}
                 className={`qr-pop qr-live ${loupeOn ? "touch-none cursor-crosshair" : ""}`}
@@ -710,7 +709,7 @@ export function PreviewPanel({
         <div className="p-5">
           <div className="flex flex-col gap-2.5 sm:flex-row">
             <Pill onClick={onDownloadPng} disabled={!matrix} className="flex-1">
-              <Download size={15} /> Save image
+              <Download size={15} aria-hidden="true" /> Save image
             </Pill>
             <Pill
               variant="dark"
@@ -718,7 +717,7 @@ export function PreviewPanel({
               disabled={!matrix}
               className="flex-1"
             >
-              <ImageIcon size={15} /> Save SVG
+              <ImageIcon size={15} aria-hidden="true" /> Save SVG
             </Pill>
             <Pill
               variant="ghost"
@@ -848,7 +847,7 @@ function PrintSheet({
   }, [onOpenChange]);
 
   const framed = (width: string, key: string) => (
-    <div className="relative" key={key}>
+    <div className="print-qr-frame relative min-w-0 max-w-full" key={key}>
       {TICKS.map((t) => (
         <span
           key={t}
@@ -856,7 +855,7 @@ function PrintSheet({
         />
       ))}
       <div
-        className="qr-live"
+        className="print-qr qr-live max-w-full"
         style={{ width }}
         dangerouslySetInnerHTML={{ __html: svg }}
       />
@@ -867,8 +866,13 @@ function PrintSheet({
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="print-overlay fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]" />
-        <RadixDialog.Content className="fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-none">
+        <RadixDialog.Overlay className="print-backdrop fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]" />
+        <RadixDialog.Content
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onOpenChange(false);
+          }}
+          className="print-overlay fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-none"
+        >
           <RadixDialog.Title className="sr-only">
             Print proof sheet
           </RadixDialog.Title>

@@ -182,12 +182,18 @@ body {
   }
 }
 
+.print-qr.qr-live {
+  max-width: 100%;
+}
+
 /* Print proof sheet — only the paper prints, the studio stays home */
 @media print {
   body {
     background: #fff !important;
   }
-  .app-shell {
+  .app-shell,
+  .print-backdrop,
+  #sw-update-bar {
     display: none !important;
   }
   .print-overlay {
@@ -206,6 +212,10 @@ body {
     margin: 0 !important;
     border: none !important;
     box-shadow: none !important;
+  }
+  .print-qr-frame,
+  .print-qr.qr-live {
+    max-width: none !important;
   }
   .print-paper,
   .print-paper * {
@@ -510,6 +520,14 @@ body {
   html {
     scroll-behavior: auto;
   }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
   .animate-floaty,
   .animate-spin-slow,
   .animate-drift,
@@ -522,5 +540,23 @@ body {
   .stagger.is-in > * {
     animation: none;
     opacity: 1;
+  }
+  .qr-slider::-webkit-slider-thumb,
+  .qr-slider::-webkit-slider-thumb:hover,
+  .qr-slider::-webkit-slider-thumb:active {
+    transition: none;
+    transform: none;
+  }
+  [class*="hover:scale"]:hover,
+  [class*="active:scale"]:active,
+  .group:hover [class*="group-hover:scale"] {
+    scale: none !important;
+  }
+  [class*="hover:-translate-y"]:hover,
+  [class*="hover:translate-y"]:hover {
+    translate: none !important;
+  }
+  [class*="hover:rotate"]:hover {
+    rotate: none !important;
   }
 }

@@ -3,6 +3,7 @@
 /* ------------------------------------------------------------------ */
 
 import type { ECLevel } from "./qr";
+import { SITE_URL } from "./site";
 
 export type QRType =
   "url" | "text" | "wifi" | "vcard" | "email" | "sms" | "phone";
@@ -56,7 +57,7 @@ export interface FormState {
 }
 
 export const DEFAULT_FORMS: FormState = {
-  url: "https://qrsmith.studio",
+  url: SITE_URL,
   text: "",
   wifi: { ssid: "", password: "", encryption: "WPA", hidden: false },
   vcard: {
@@ -80,9 +81,9 @@ function wifiEscape(v: string): string {
 }
 
 function vcardEscape(v: string): string {
-  return v
+  return sanitizeText(v)
     .replace(/\\/g, "\\\\")
-    .replace(/\n/g, "\\n")
+    .replace(/\r\n|\r|\n/g, "\\n")
     .replace(/([;,])/g, "\\$1");
 }
 
@@ -242,6 +243,14 @@ export function validate(
         return ["Add at least a first or last name"];
       if (f.vcard.email && !EMAIL_RE.test(f.vcard.email.trim()))
         return ["The contact email looks invalid"];
+      if (f.vcard.website.trim()) {
+        const u = normalizeUrl(f.vcard.website);
+        if (!u) return ["Website URLs start with http:// or https://"];
+        // eslint-disable-next-line no-control-regex -- rejecting control characters in URLs
+        if (/\s|[\u0000-\u001F\u007F]/.test(u) || !isValidHref(u)) {
+          return ["The contact website doesn't parse as a valid URL"];
+        }
+      }
 
       const testPayload = buildPayload("vcard", f);
       const bytes = new TextEncoder().encode(testPayload).length;
