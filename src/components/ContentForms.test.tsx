@@ -47,4 +47,22 @@ describe("ContentForms component", () => {
     );
     expect(screen.getByPlaceholderText("hello@studio.co")).toBeInTheDocument();
   });
+
+  it("does not suppress focus-visible outlines on TextInput or TextArea", () => {
+    const { rerender } = render(
+      <ToastProvider>
+        <ContentForms type="url" setType={setType} forms={forms} patch={patch} />
+      </ToastProvider>,
+    );
+    const input = screen.getByPlaceholderText("your-site.com");
+    expect(input.className).not.toContain("outline-none");
+
+    rerender(
+      <ToastProvider>
+        <ContentForms type="text" setType={setType} forms={forms} patch={patch} />
+      </ToastProvider>,
+    );
+    const textarea = screen.getByPlaceholderText("Type anything you want people to read when they scan…");
+    expect(textarea.className).not.toContain("outline-none");
+  });
 });
