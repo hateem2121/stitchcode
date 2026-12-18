@@ -101,7 +101,7 @@ export function StylePanel({
           onClick={() => patch({ fg: style.bg, bg: style.fg })}
           className="mt-2.5 inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
         >
-          <ArrowDownUp size={12} /> Swap colours
+          <ArrowDownUp size={12} aria-hidden="true" /> Swap colours
         </button>
 
         {/* presets */}
@@ -114,8 +114,8 @@ export function StylePanel({
                 <button
                   key={p.name}
                   type="button"
-                  aria-pressed={active}
                   title={p.name}
+                  aria-pressed={active}
                   onClick={() => patch({ fg: p.fg, bg: p.bg })}
                   className={`flex min-h-[28px] items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
                     active

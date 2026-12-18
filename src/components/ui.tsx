@@ -15,6 +15,7 @@ import * as RadixSelect from "@radix-ui/react-select";
 import * as RadixTooltip from "@radix-ui/react-tooltip";
 import { Check, ChevronDown, Info, AlertTriangle, CheckCircle2, X } from "lucide-react";
 import { isValidHex } from "../lib/qr";
+import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
 
 /* ------------------------------------------------------------------ */
 /* Toasts                                                              */
@@ -239,6 +240,7 @@ export function Pill({
   type = "button",
   title,
   "aria-label": ariaLabel,
+  "aria-pressed": ariaPressed,
 }: {
   children: ReactNode;
   onClick?: () => void;
@@ -248,6 +250,7 @@ export function Pill({
   type?: "button" | "submit";
   title?: string;
   "aria-label"?: string;
+  "aria-pressed"?: boolean;
 }) {
   const base =
     "inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[13px] font-extrabold uppercase tracking-[0.08em] border-[1.5px] border-ink transition-colors select-none";
@@ -261,6 +264,7 @@ export function Pill({
       type={type}
       title={title}
       aria-label={ariaLabel}
+      aria-pressed={ariaPressed}
       disabled={disabled}
       onClick={onClick}
       whileHover={disabled ? undefined : { scale: 1.03, y: -1 }}
@@ -352,12 +356,8 @@ export function Decode({
   delay?: number;
   className?: string;
 }) {
-  const [reduced] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
-  const [out, setOut] = useState(() => (reduced ? "" : scramble(text)));
+  const reduced = usePrefersReducedMotion();
+  const [out, setOut] = useState(() => (reduced ? text : scramble(text)));
   const ref = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -398,7 +398,8 @@ export function Decode({
   }, [text, delay, reduced]);
 
   return (
-    <span ref={ref} className={className} aria-label={text}>
+    <span ref={ref} className={className}>
+      <span className="sr-only">{text}</span>
       <span aria-hidden="true">{reduced ? text : out}</span>
     </span>
   );
@@ -407,6 +408,10 @@ export function Decode({
 /* ------------------------------------------------------------------ */
 /* Segmented control                                                   */
 /* ------------------------------------------------------------------ */
+type SegLabelProps =
+  | { "aria-label": string; "aria-labelledby"?: string }
+  | { "aria-label"?: string; "aria-labelledby": string };
+
 export function Seg<T extends string>({
   options,
   value,
@@ -419,9 +424,7 @@ export function Seg<T extends string>({
   value: T;
   onChange: (v: T) => void;
   className?: string;
-  "aria-label"?: string;
-  "aria-labelledby"?: string;
-}) {
+} & SegLabelProps) {
   const gid = useId();
   const btns = useRef<Array<HTMLButtonElement | null>>([]);
 
