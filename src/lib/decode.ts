@@ -21,14 +21,37 @@ interface BarcodeDetectorLike {
 type BarcodeDetectorCtor = new (options: { formats: string[] }) => BarcodeDetectorLike;
 
 let detectorPromise: Promise<BarcodeDetectorLike> | null = null;
+let purgePonyfill: (() => void) | null = null;
+
+function resetDetector(): void {
+  detectorPromise = null;
+  purgePonyfill?.();
+}
 
 function getDetector(): Promise<BarcodeDetectorLike> {
-  detectorPromise ??= (async () => {
-    const native = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
-    if (native) return new native({ formats: ["qr_code"] });
-    const { BarcodeDetector } = await import("barcode-detector");
-    return new BarcodeDetector({ formats: ["qr_code"] });
-  })();
+  if (!detectorPromise) {
+    detectorPromise = (async () => {
+      const native = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+      if (native) return new native({ formats: ["qr_code"] });
+      const [{ BarcodeDetector, prepareZXingModule, purgeZXingModule }, { default: wasmUrl }] =
+        await Promise.all([
+          import("barcode-detector/ponyfill"),
+          import("zxing-wasm/reader/zxing_reader.wasm?url"),
+        ]);
+      purgePonyfill = purgeZXingModule;
+      await prepareZXingModule({
+        overrides: {
+          locateFile: (path: string, prefix: string) =>
+            path.endsWith(".wasm") ? wasmUrl : prefix + path,
+        },
+        fireImmediately: true,
+      });
+      return new BarcodeDetector({ formats: ["qr_code"] });
+    })().catch((err) => {
+      resetDetector();
+      throw err;
+    });
+  }
   return detectorPromise;
 }
 
@@ -43,16 +66,22 @@ function invert(image: ImageData): ImageData {
   return new ImageData(out, image.width, image.height);
 }
 
-export async function decodeQR(image: ImageData): Promise<string | null> {
+export async function decodeQR(
+  image: Pick<ImageData, "data" | "width" | "height">,
+): Promise<string | null> {
+  const normalized =
+    image instanceof ImageData
+      ? image
+      : new ImageData(new Uint8ClampedArray(image.data), image.width, image.height);
+  const detector = await getDetector();
   try {
-    const detector = await getDetector();
-    const found = await detector.detect(image);
+    const found = await detector.detect(normalized);
     if (found.length > 0) return found[0].rawValue;
-    const inverted = await detector.detect(invert(image));
+    const inverted = await detector.detect(invert(normalized));
     if (inverted.length > 0) return inverted[0].rawValue;
     return null;
-  } catch {
-    // Decoder unavailable (e.g. WASM blocked) — report "cannot decode".
-    return null;
+  } catch (err) {
+    resetDetector();
+    throw err;
   }
 }

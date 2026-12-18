@@ -1,6 +1,27 @@
 import "@testing-library/jest-dom/vitest";
 import { webcrypto } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+
+// Serve local Vite `?url` fetches for zxing_reader.wasm directly from disk in
+// jsdom/Vitest so decoder round-trip tests run 100% offline with zero CDN calls.
+if (typeof globalThis.fetch === "function") {
+  const originalFetch = globalThis.fetch.bind(globalThis);
+  const localWasmPath = resolve(process.cwd(), "node_modules/zxing-wasm/dist/reader/zxing_reader.wasm");
+  let cachedWasmBytes: Uint8Array | null = null;
+  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.includes("zxing_reader.wasm") && !/^https?:\/\//i.test(url)) {
+      cachedWasmBytes ??= readFileSync(localWasmPath);
+      const body = cachedWasmBytes.slice().buffer;
+      return Promise.resolve(
+        new Response(body, { status: 200, headers: { "Content-Type": "application/wasm" } }),
+      );
+    }
+    return originalFetch(input, init);
+  }) as typeof fetch;
+}
 
 // jsdom has no IndexedDB implementation — tests use fake-indexeddb.
 if (typeof window !== "undefined" && !("indexedDB" in window)) {
@@ -116,6 +137,7 @@ if (typeof HTMLCanvasElement !== "undefined") {
     moveTo: () => {},
     lineTo: () => {},
     arc: () => {},
+    arcTo: () => {},
     fill: () => {},
     stroke: () => {},
     drawImage: () => {},

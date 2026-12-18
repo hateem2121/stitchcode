@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as RadixDialog from "@radix-ui/react-dialog";
 import DOMPurify from "dompurify";
 import { decodeQR } from "../lib/decode";
-import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2 } from "lucide-react";
+import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2, RotateCw } from "lucide-react";
 import type { QRMatrix } from "../lib/qr";
 import {
   canvasToBlob,
@@ -61,12 +61,14 @@ export function PreviewPanel({
      they were produced for; "testing" is derived by comparing epochs, so no
      state needs to be written when a new scan starts. */
   const [decodeEpoch, setDecodeEpoch] = useState(0);
+  const [decodeRetry, setDecodeRetry] = useState(0);
   const [decodeRes, setDecodeRes] = useState<{
     epoch: number;
     status: "pass" | "fail" | "error";
     ms?: number;
   } | null>(null);
   const decodeReq = useRef(0);
+  const lastRetryRef = useRef(0);
 
   /* print-shop loupe: magnify the squares under the cursor */
   const [lens, setLens] = useState<{ x: number; y: number; w: number } | null>(null);
@@ -106,6 +108,8 @@ export function PreviewPanel({
     if (!matrix) return;
     const id = ++decodeReq.current;
     const epoch = decodeEpoch;
+    const isRetry = decodeRetry !== lastRetryRef.current;
+    lastRetryRef.current = decodeRetry;
     const t = window.setTimeout(async () => {
       try {
         const canvas = await renderCanvas(matrix, exportOpts(), 768);
@@ -126,22 +130,23 @@ export function PreviewPanel({
       } catch {
         if (decodeReq.current === id) setDecodeRes({ epoch, status: "error" });
       }
-    }, 450);
+    }, isRetry ? 0 : 450);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matrix, style, logoGrid, logoN, payload]);
+  }, [matrix, style, logoGrid, logoN, payload, decodeRetry]);
 
   /* Bump the epoch during render whenever the scanned inputs change, so the
      previous result is derived stale immediately (no effect round-trip). */
-  const [prevScanInputs, setPrevScanInputs] = useState({ matrix, style, logoGrid, logoN, payload });
+  const [prevScanInputs, setPrevScanInputs] = useState({ matrix, style, logoGrid, logoN, payload, decodeRetry });
   const scanInputsChanged =
     prevScanInputs.matrix !== matrix ||
     prevScanInputs.style !== style ||
     prevScanInputs.logoGrid !== logoGrid ||
     prevScanInputs.logoN !== logoN ||
-    prevScanInputs.payload !== payload;
+    prevScanInputs.payload !== payload ||
+    prevScanInputs.decodeRetry !== decodeRetry;
   if (scanInputsChanged) {
-    setPrevScanInputs({ matrix, style, logoGrid, logoN, payload });
+    setPrevScanInputs({ matrix, style, logoGrid, logoN, payload, decodeRetry });
     setDecodeEpoch((e) => e + 1);
   }
   const liveEpoch = scanInputsChanged ? decodeEpoch + 1 : decodeEpoch;
@@ -263,8 +268,11 @@ export function PreviewPanel({
   }, [matrix, style, payload, logoN]);
 
   const passed = checks.filter((c) => c.pass).length;
-  /* fold the real decode test into the headline pass count */
-  const totalChecks = checks.length + (decode ? 1 : 0);
+  /* fold the real decode test into the headline pass count, excluding it when
+     the decoder is unavailable so clean geometric checks aren't downgraded */
+  const decodeUnavailable = decode?.status === "error";
+  const countDecode = decode !== null && !decodeUnavailable;
+  const totalChecks = checks.length + (countDecode ? 1 : 0);
   const totalPassed = passed + (decode?.status === "pass" ? 1 : 0);
   const verified =
     matrix !== null && totalChecks > 0 && totalPassed === totalChecks;
@@ -459,16 +467,21 @@ export function PreviewPanel({
               <span className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-ink-muted">
                 <Gauge size={12} /> Scan checks
               </span>
-              <span
-                className={`font-mono text-[11.5px] font-bold ${
-                  totalPassed === totalChecks
-                    ? "text-ok"
-                    : totalPassed >= totalChecks / 2
-                      ? "text-warn"
-                      : "text-danger"
-                }`}
-              >
-                {totalPassed}/{totalChecks}
+              <span className="flex items-center gap-1.5 font-mono text-[11.5px] font-bold">
+                <span
+                  className={
+                    totalPassed === totalChecks
+                      ? "text-ok"
+                      : totalPassed >= totalChecks / 2
+                        ? "text-warn"
+                        : "text-danger"
+                  }
+                >
+                  {totalPassed}/{totalChecks}
+                </span>
+                {decodeUnavailable && (
+                  <span className="text-[10px] font-semibold text-ink-muted">· live n/a</span>
+                )}
               </span>
             </div>
             <ul className="divide-y divide-line-soft bg-surface">
@@ -478,7 +491,15 @@ export function PreviewPanel({
                   {decode.status === "testing" ? (
                     <span className="pulse-dot h-2 w-2 shrink-0 rounded-full bg-warn" />
                   ) : (
-                    <PassFail pass={decode.status === "pass"}>
+                    <PassFail
+                      tone={
+                        decode.status === "pass"
+                          ? "ok"
+                          : decode.status === "error"
+                            ? "neutral"
+                            : "danger"
+                      }
+                    >
                       {decode.status === "pass" ? "pass" : decode.status === "error" ? "n/a" : "risk"}
                     </PassFail>
                   )}
@@ -492,10 +513,19 @@ export function PreviewPanel({
                         : decode.status === "pass"
                           ? `It works! A phone camera can read it ✓${decode.ms ? ` (${decode.ms}ms)` : ""}`
                           : decode.status === "error"
-                            ? "Couldn't run the scan test in this browser"
+                            ? "Live verification is unavailable in this browser"
                             : "It won't scan — try more Fade, or make the picture smaller"}
                     </p>
                   </div>
+                  {decode.status === "error" && (
+                    <button
+                      type="button"
+                      onClick={() => setDecodeRetry((r) => r + 1)}
+                      className="ml-auto flex shrink-0 items-center gap-1 rounded-full border-[1.5px] border-line bg-surface px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink active:scale-95"
+                    >
+                      <RotateCw size={11} /> Retry
+                    </button>
+                  )}
                   {decode.status === "fail" && onAutoFix && (
                     <button
                       type="button"

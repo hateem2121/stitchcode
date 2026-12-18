@@ -579,12 +579,24 @@ export function SelectField<T extends string>({
 /* ------------------------------------------------------------------ */
 /* Pass / fail chip for scan report                                    */
 /* ------------------------------------------------------------------ */
-export function PassFail({ pass, children }: { pass: boolean; children: ReactNode }) {
+export function PassFail({
+  pass,
+  tone,
+  children,
+}: {
+  pass?: boolean;
+  tone?: "ok" | "danger" | "neutral";
+  children: ReactNode;
+}) {
+  const resolvedTone = tone ?? (pass ? "ok" : "danger");
+  const styles = {
+    ok: "border-ok/50 bg-ok/10 text-ok",
+    danger: "border-danger/50 bg-danger/10 text-danger",
+    neutral: "border-line bg-surface2 text-ink-muted",
+  }[resolvedTone];
   return (
     <span
-      className={`inline-flex w-[52px] shrink-0 items-center justify-center rounded-full border px-1.5 py-[2px] font-mono text-[9px] font-bold uppercase tracking-[0.1em] ${
-        pass ? "border-ok/50 bg-ok/10 text-ok" : "border-danger/50 bg-danger/10 text-danger"
-      }`}
+      className={`inline-flex w-[52px] shrink-0 items-center justify-center rounded-full border px-1.5 py-[2px] font-mono text-[9px] font-bold uppercase tracking-[0.1em] ${styles}`}
     >
       {children}
     </span>

@@ -94,8 +94,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  /* Everything else (scripts, styles, fonts): serve from cache, refill in
-     the background */
+  /* Everything else (scripts, styles, fonts, wasm): serve from cache, refill
+     in the background */
   event.respondWith(
     (async () => {
       const hit = await caches.match(request);
