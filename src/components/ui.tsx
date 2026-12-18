@@ -348,7 +348,7 @@ export function Seg<T extends string>({
             title={o.title}
             onClick={() => onChange(o.value)}
             className={`relative flex-1 rounded-full px-2 py-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.05em] transition-colors ${
-              active ? "text-accent-ink" : "text-ink-dim hover:text-ink"
+              active ? "text-bg" : "text-ink-dim hover:text-ink"
             }`}
           >
             {active && (
