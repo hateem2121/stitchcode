@@ -147,8 +147,10 @@ export function buildPayload(type: QRType, f: FormState): string {
     }
     case "email": {
       const e = f.email;
-      // Sanitize recipient to prevent header injection
-      const safeTo = e.to.trim().replace(/[\r\n]/g, "");
+      // Sanitize and percent-encode recipient per RFC 6068 to prevent mailto: header/fragment injection
+      const safeTo = encodeURIComponent(e.to.trim().replace(/[\r\n]/g, ""))
+        .replace(/%40/g, "@")
+        .replace(/%2B/g, "+");
       const qs: string[] = [];
       if (e.subject)
         qs.push(
@@ -169,7 +171,11 @@ export function buildPayload(type: QRType, f: FormState): string {
 
 /* ------------------------- validation ----------------------------- */
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+// Reject whitespace, URI delimiters (?, &, #, =, %, /, \, ,), and ASCII control characters;
+// require valid hostname labels (letters, digits, hyphens, dots) in the domain part.
+const EMAIL_RE =
+  // eslint-disable-next-line no-control-regex -- rejecting control characters is intentional
+  /^[^\s@?&#=%/\\,\u0000-\u001F\u007F]+@(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?\.)+[a-zA-Z0-9][a-zA-Z0-9-]*[a-zA-Z0-9]$/;
 /**
  * QR Code capacity limits (bytes) for Version 40 at each error correction level.
  * Based on ISO/IEC 18004 specifications — maximum byte-mode capacity.

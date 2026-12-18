@@ -111,6 +111,10 @@
       "dist/**/*",
       "!dist/sw.js",
       "!dist/manifest.webmanifest",
+      "!dist/robots.txt",
+      "!dist/sitemap.xml",
+      "!dist/llms.txt",
+      "!dist/llms-full.txt",
       "electron/**/*"
     ],
     "afterPack": "electron/afterPack.cjs",

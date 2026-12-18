@@ -8,6 +8,7 @@ import {
   type QRMatrix,
 } from "./qr";
 import { maxSafeInlayN } from "./qrSafety";
+import { logoResolution } from "./style";
 
 export interface LogoGridState {
   grid: Uint8Array | null;
@@ -81,7 +82,7 @@ export function useLogoGrid(
       mode === "inlay"
         ? logoRegionModules(m.size, scale, maxSafeInlayN(m, ec))
         : logoRegionModules(m.size, scale);
-    const res = mode === "stitch" ? 3 : 1;
+    const res = logoResolution(mode);
 
     logoToGrid(logoUrl, n, threshold, bg, edge, {
       res,
