@@ -12,12 +12,12 @@ import {
 } from "./lib/themes";
 import type { QRType, FormState } from "./lib/payloads";
 import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
-import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance } from "./lib/qr";
+import { createMatrix, type QRMatrix, luminance } from "./lib/qr";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
 import { ToastProvider, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
-import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
+import { DEFAULT_STYLE, renderStyledSVG, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { useLogoGrid } from "./lib/useLogoGrid";
 import { Anatomy, Checklist, FAQ } from "./components/Sections";
@@ -83,31 +83,10 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
     let live = true;
     (async () => {
       try {
-        const m = createMatrix(item.payload, item.style.ec);
-        const st = item.style;
-        let opts = { ...toRenderOptions(st, null, 0), margin: 2 };
-        if (st.logo) {
-          const n = logoRegionModules(m.size, st.logoScale);
-          const res = st.logoMode === "stitch" ? 3 : 1;
-          const grid = await logoToGrid(st.logo, n, st.logoThreshold, st.bg, st.logoEdge, {
-            res,
-            brightness: st.logoBrightness,
-            contrast: st.logoContrast,
-            fade: st.logoFade,
-          });
-          if (!live) return;
-          opts = {
-            ...opts,
-            logoGrid: grid,
-            logoN: n,
-            logoRes: res,
-            logoMode: st.logoMode,
-            logoScale: st.logoScale,
-          };
-        }
-        setThumb(renderSVG(m, opts, 96));
+        const svg = await renderStyledSVG(item.payload, { ...item.style, margin: 2 }, 96);
+        if (live) setThumb(svg);
       } catch {
-        setThumb("");
+        if (live) setThumb("");
       }
     })();
     return () => {
@@ -351,27 +330,16 @@ function useStitchedSVG(payload: string, scale: number, stitched: boolean, px = 
     let live = true;
     (async () => {
       try {
-        const m = createMatrix(payload, "H");
-        const base = toRenderOptions(DEFAULT_STYLE, null, 0, "transparent");
-        if (!stitched) {
-          setSvg(renderSVG(m, base, px));
-          return;
-        }
-        const n = logoRegionModules(m.size, scale);
-        const grid = await logoToGrid(SAMPLE_LOGO_URL, n, 0.5, "#ffffff", "dither", {
-          res: 3,
-          brightness: 1.6,
-          contrast: 1.2,
-          fade: 0.15,
-        });
-        if (!live) return;
-        setSvg(
-          renderSVG(
-            m,
-            { ...base, logoGrid: grid, logoN: n, logoRes: 3, logoMode: "stitch", logoScale: scale },
-            px,
-          ),
-        );
+        const style: StyleState = {
+          ...DEFAULT_STYLE,
+          ec: "H",
+          logo: stitched ? SAMPLE_LOGO_URL : null,
+          logoScale: scale,
+          logoBrightness: 1.6,
+          logoFade: 0.15,
+        };
+        const rendered = await renderStyledSVG(payload, style, px, "transparent");
+        if (live) setSvg(rendered);
       } catch {
         /* specimen stays empty on failure */
       }
