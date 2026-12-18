@@ -1,28 +1,55 @@
-# AGENTS.md
+# AGENTS.md — RUN STITCHCODE
 
-Guidelines for coding agents and contributors working in this repository.
+Guidance for contributors and coding agents working in this repository.
 
-## Local CI & Docker Verification
+## Environment
 
-Run these checks locally before opening or updating a pull request to match `.github/workflows/ci.yml`:
+- **Node.js**: Pinned to Node 24 in `.nvmrc` (`engines.node >= 22`).
+- **Install dependencies**: Use `npm ci` to install exact versions from `package-lock.json`.
 
-### Node.js checks
+## Local Verification Commands
 
-The repository targets Node.js 24 (`.nvmrc`) and CI runs tests on Node.js 22 and 24.
+Run these checks locally before pushing changes:
 
 ```bash
-npm ci
+# Lint (ESLint)
 npm run lint
+
+# Typecheck (web app + Electron main process)
 npm run typecheck
+
+# Unit & integration tests
+npm run test:run
+
+# Unit & integration tests with coverage (matches CI)
 npm run test:coverage
+
+# Production web build (Vite + tsc)
 npm run build
-```
 
-### Docker image & nginx checks
+# Unpacked Electron packaging + @electron/fuses verification (current host OS)
+npm run electron:pack:dir
 
-Validate the two-stage `Dockerfile` build (`npm run build -- --base=./` + unprivileged nginx) and verify `nginx.conf` syntax inside the built container:
-
-```bash
+# Docker image build + nginx.conf validation (matches CI)
 docker build -t stitchcode:local .
 docker run --rm stitchcode:local nginx -t
 ```
+
+> **macOS note**: For unsigned local macOS builds, disable automatic code-signing identity discovery (matching CI and release workflows):
+> ```bash
+> CSC_IDENTITY_AUTO_DISCOVERY=false npm run electron:pack:dir
+> ```
+
+## CI Workflow Notes
+
+- `.github/workflows/ci.yml` runs `lint`, `build` (tests with coverage + Vite build), `osv`, and `docker-build` (two-stage `Dockerfile` build + `nginx -t` check) on every pull request and push to `main`.
+- The multi-OS unpacked Electron packaging matrix (`ubuntu-latest`, `macos-latest`, `windows-latest`) runs unconditionally on pushes to `main` and `workflow_dispatch`, and on pull requests that modify:
+  - `electron/**`
+  - `package.json`
+  - `package-lock.json`
+  - `vite.config.js`
+  - `tsconfig.electron.json`
+  - `public/icons/**`
+  - `.github/workflows/**`
+- The `Electron package` gate job (`electron-pack-gate`) always reports a terminal status (passing when the matrix is skipped on non-packaging PRs) so branch protection rules never hang.
+- `npm run electron:pack:dir` executes `electron/afterPack.cjs` to flip `@electron/fuses` on the unpacked binary without building full installers (`.dmg`, `.zip`, `.exe`, `.AppImage`, `.deb`).
