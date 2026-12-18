@@ -1,4 +1,4 @@
-import { Component, type ErrorInfo, type ReactNode } from "react";
+import { Component, Fragment, type ErrorInfo, type ReactNode } from "react";
 import { AlertTriangle, RefreshCw, RotateCcw } from "lucide-react";
 
 export interface ErrorBoundaryProps {
@@ -11,12 +11,16 @@ export interface ErrorBoundaryProps {
 
 interface ErrorBoundaryState {
   error: Error | null;
+  resetCount: number;
 }
 
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { error: null };
+  state: ErrorBoundaryState = {
+    error: null,
+    resetCount: 0,
+  };
 
-  static getDerivedStateFromError(error: Error): ErrorBoundaryState {
+  static getDerivedStateFromError(error: Error): Partial<ErrorBoundaryState> {
     return { error };
   }
 
@@ -26,7 +30,10 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   private handleReset = () => {
     this.props.onReset?.();
-    this.setState({ error: null });
+    this.setState((prev) => ({
+      error: null,
+      resetCount: prev.resetCount + 1,
+    }));
   };
 
   private handleReload = () => {
@@ -35,20 +42,23 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
 
   render() {
     const { error } = this.state;
-    if (!error) return this.props.children;
+    if (!error) {
+      return <Fragment key={this.state.resetCount}>{this.props.children}</Fragment>;
+    }
 
-    const title = this.props.title ?? "Something went wrong";
+    const title = this.props.title ?? "Something went wrong in the studio";
     const description =
       this.props.description ??
-      "An unexpected error interrupted this view. You can try again or reload the page.";
+      "An unexpected error stopped the QR studio from loading. Your saved builds are safe on this device.";
     const resetLabel = this.props.resetLabel ?? "Try again";
 
     return (
-      <div className="mx-auto my-10 max-w-xl px-5">
-        <div
-          role="alert"
-          className="overflow-hidden rounded-[14px] border-[1.5px] border-ink bg-surface shadow-brutal-sm"
-        >
+      <section
+        role="alert"
+        aria-live="assertive"
+        className="mx-auto my-10 max-w-xl px-5"
+      >
+        <div className="overflow-hidden rounded-[14px] border-[1.5px] border-ink bg-surface shadow-brutal-sm">
           <div className="flex h-[7px] w-full items-stretch bg-danger">
             <div className="h-full w-10 bg-ink/85" />
             <div className="ml-1 h-full w-2.5 bg-ink/40" />
@@ -57,7 +67,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
           <div className="p-6">
             <div className="flex items-start gap-3">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-danger/50 bg-danger/10 text-danger">
-                <AlertTriangle size={18} />
+                <AlertTriangle size={18} aria-hidden="true" />
               </span>
               <div className="min-w-0">
                 <h2 className="font-display text-[18px] font-black tracking-tight text-ink">
@@ -81,19 +91,19 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                 onClick={this.handleReset}
                 className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-full border-[1.5px] border-ink bg-accent px-5 py-2.5 text-[12.5px] font-extrabold uppercase tracking-[0.08em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
               >
-                <RotateCcw size={14} /> {resetLabel}
+                <RotateCcw size={14} aria-hidden="true" /> {resetLabel}
               </button>
               <button
                 type="button"
                 onClick={this.handleReload}
                 className="inline-flex cursor-pointer items-center justify-center gap-2 rounded-full border-[1.5px] border-ink bg-surface px-5 py-2.5 text-[12.5px] font-extrabold uppercase tracking-[0.08em] text-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
               >
-                <RefreshCw size={14} /> Reload page
+                <RefreshCw size={14} aria-hidden="true" /> Reload page
               </button>
             </div>
           </div>
         </div>
-      </div>
+      </section>
     );
   }
 }

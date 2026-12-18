@@ -106,6 +106,7 @@ describe("PreviewPanel component", () => {
     expect(liveWrapper).not.toHaveClass("qr-pop");
     expect(liveWrapper).toHaveClass("aspect-square");
     expect(liveWrapper?.parentElement).toHaveClass("aspect-square");
+    const initialHtml = liveWrapper?.innerHTML;
 
     const updatedMatrix = createMatrix("https://RUN-APPAREL.github.io/stitchcode/updated", "H");
     rerender(
@@ -123,7 +124,9 @@ describe("PreviewPanel component", () => {
     );
 
     // Same DOM node is preserved across edits (no unmount/remount flicker)
-    expect(container.querySelector(".qr-live")).toBe(liveWrapper);
+    const updatedWrapper = container.querySelector(".qr-live");
+    expect(updatedWrapper).toBe(liveWrapper);
+    expect(updatedWrapper?.innerHTML).not.toBe(initialHtml);
   });
 
   it("does not mount PrintSheet while closed and restores focus to Print it on close", async () => {
@@ -151,7 +154,7 @@ describe("PreviewPanel component", () => {
 
     expect(screen.getByText("Print proof")).toBeInTheDocument();
     expect(renderSvgSpy).toHaveBeenCalledTimes(2);
-    expect(document.querySelector(".print-content")).not.toBeNull();
+    expect(screen.getByRole("dialog")).toHaveClass("print-overlay");
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
 
@@ -159,6 +162,40 @@ describe("PreviewPanel component", () => {
       expect(screen.queryByText("Print proof")).not.toBeInTheDocument();
     });
     expect(document.activeElement).toBe(printBtn);
+  });
+
+  it("opens PrintSheet with print-overlay on dialog content, caps 2048px screen width, and dismisses on backdrop click", () => {
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://RUN-APPAREL.github.io/stitchcode"
+          matrix={matrix}
+          style={{ ...DEFAULT_STYLE, exportPx: 2048 }}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByTitle("Open a ready-to-print sheet"));
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveClass("print-overlay");
+
+    const mainQr = dialog.querySelector(".print-qr") as HTMLElement | null;
+    expect(mainQr).toBeTruthy();
+    expect(mainQr?.style.width).toBe("17.3cm");
+    expect(mainQr).toHaveClass("max-w-full");
+
+    // Clicking inside the paper sheet should keep the modal open
+    fireEvent.click(screen.getByText("RUN STITCHCODE"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    // Clicking the backdrop outside the toolbar and paper sheet closes the modal
+    fireEvent.click(dialog);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
   it("passes a Promise<Blob> directly to ClipboardItem on copy to preserve Safari user activation", async () => {

@@ -650,10 +650,10 @@ export function PreviewPanel({
               aria-busy={exporting || undefined}
               className="flex-1"
             >
-              <Download size={15} /> Save image
+              <Download size={15} aria-hidden="true" /> Save image
             </Pill>
             <Pill variant="dark" onClick={onDownloadSvg} disabled={!matrix} className="flex-1">
-              <ImageIcon size={15} /> Save SVG
+              <ImageIcon size={15} aria-hidden="true" /> Save SVG
             </Pill>
             <Pill
               variant="ghost"
@@ -776,11 +776,11 @@ function PrintSheet({
   }, [onOpenChange]);
 
   const framed = (width: string, key: string) => (
-    <div className="relative" key={key}>
+    <div className="print-qr-frame relative min-w-0 max-w-full" key={key}>
       {TICKS.map((t) => (
         <span key={t} className={`pointer-events-none absolute h-3.5 w-3.5 border-neutral-400 ${t}`} />
       ))}
-      <div className="qr-live" style={{ width }} dangerouslySetInnerHTML={{ __html: svg }} />
+      <div className="print-qr qr-live max-w-full" style={{ width }} dangerouslySetInnerHTML={{ __html: svg }} />
     </div>
   );
 
@@ -788,8 +788,13 @@ function PrintSheet({
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="print-overlay fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]" />
-        <RadixDialog.Content className="print-content fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-none">
+        <RadixDialog.Overlay className="print-backdrop fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]" />
+        <RadixDialog.Content
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onOpenChange(false);
+          }}
+          className="print-overlay fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-none"
+        >
           <RadixDialog.Title className="sr-only">Print proof sheet</RadixDialog.Title>
           <RadixDialog.Description className="sr-only">
             Paper-size proof of your QR code with a minimum-size scan check.
