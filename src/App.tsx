@@ -12,12 +12,13 @@ import {
 } from "./lib/themes";
 import type { QRType, FormState } from "./lib/payloads";
 import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
-import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance } from "./lib/qr";
+import { createMatrix, type QRMatrix, luminance } from "./lib/qr";
 import { ToastProvider, Reveal, Pill, Tele, Tip, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
-import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
+import { DEFAULT_STYLE, renderStyledSVG, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
 import { Anatomy, Checklist, FAQ } from "./components/Sections";
 import {
@@ -82,31 +83,10 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
     let live = true;
     (async () => {
       try {
-        const m = createMatrix(item.payload, item.style.ec);
-        const st = item.style;
-        let opts = { ...toRenderOptions(st, null, 0), margin: 2 };
-        if (st.logo) {
-          const n = logoRegionModules(m.size, st.logoScale);
-          const res = st.logoMode === "stitch" ? 3 : 1;
-          const grid = await logoToGrid(st.logo, n, st.logoThreshold, st.bg, st.logoEdge, {
-            res,
-            brightness: st.logoBrightness,
-            contrast: st.logoContrast,
-            fade: st.logoFade,
-          });
-          if (!live) return;
-          opts = {
-            ...opts,
-            logoGrid: grid,
-            logoN: n,
-            logoRes: res,
-            logoMode: st.logoMode,
-            logoScale: st.logoScale,
-          };
-        }
-        setThumb(renderSVG(m, opts, 96));
+        const svg = await renderStyledSVG(item.payload, { ...item.style, margin: 2 }, 96);
+        if (live) setThumb(svg);
       } catch {
-        setThumb("");
+        if (live) setThumb("");
       }
     })();
     return () => {
@@ -176,7 +156,9 @@ export default function App() {
           <Header theme={theme} onTheme={switchTheme} />
           <main id="main-content" tabIndex={-1} className="focus:outline-none">
             <Opener />
-            <Workbench />
+            <ErrorBoundary>
+              <Workbench />
+            </ErrorBoundary>
             <Checklist />
             <Anatomy />
             <FAQ />
@@ -254,8 +236,8 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
               <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
                 <motion.button
                   type="button"
-                  aria-pressed={theme === t.id}
                   aria-label={`Switch to ${t.name} theme`}
+                  aria-pressed={theme === t.id}
                   onClick={() => onTheme(t.id)}
                   whileHover={{ scale: 1.12 }}
                   whileTap={{ scale: 0.9 }}
@@ -288,7 +270,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                 transition={{ type: "spring", stiffness: 500, damping: 24 }}
                 className="ml-0.5 flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink"
               >
-                <Shuffle size={11} />
+                <Shuffle size={11} aria-hidden="true" />
               </motion.button>
             </Tip>
           </div>
@@ -679,8 +661,10 @@ function Workbench() {
                   className="group relative w-[124px] shrink-0 overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform hover:-translate-y-1"
                 >
                   <button
+                    type="button"
                     onClick={() => restore(item)}
                     title="Restore this build"
+                    aria-label="Restore this build"
                     className="block w-full p-2.5 text-left"
                     style={{ background: item.style.bg }}
                   >
