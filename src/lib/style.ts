@@ -57,9 +57,14 @@ export const DEFAULT_STYLE: StyleState = {
   exportPx: 1024,
 };
 
+export type RenderStyleFields = Pick<
+  StyleState,
+  "ec" | "margin" | "fg" | "bg" | "dotStyle" | "cornerStyle" | "logoMode" | "logoScale"
+>;
+
 /** Map the user-facing style state onto the renderer's options. */
 export function toRenderOptions(
-  s: StyleState,
+  s: RenderStyleFields,
   logoGrid: Uint8Array | null,
   logoN: number,
   bgOverride?: string,

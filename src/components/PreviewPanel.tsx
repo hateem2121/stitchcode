@@ -89,26 +89,99 @@ export function PreviewPanel({
   };
   const sub = SUBSTRATES.find((s) => s.id === substrate)!;
 
-  /* style state → renderer options (merged-logo grid included) */
-  const renderOpts = (bg: string) => toRenderOptions(style, logoGrid, logoN, bg);
+  /* style state → renderer options (merged-logo grid included).
+     Only the 8 fields read by toRenderOptions are tracked so exportPx and
+     logo tone sliders do not trigger redundant SVG renders or decodes. */
+  const previewRenderOptions = useMemo(
+    () =>
+      toRenderOptions(
+        {
+          ec: style.ec,
+          margin: style.margin,
+          fg: style.fg,
+          bg: "transparent",
+          dotStyle: style.dotStyle,
+          cornerStyle: style.cornerStyle,
+          logoMode: style.logoMode,
+          logoScale: style.logoScale,
+        },
+        logoGrid,
+        logoN,
+        "transparent",
+      ),
+    [
+      style.ec,
+      style.margin,
+      style.fg,
+      style.dotStyle,
+      style.cornerStyle,
+      style.logoMode,
+      style.logoScale,
+      logoGrid,
+      logoN,
+    ],
+  );
 
   /* spec floor: every EXPORT (PNG/SVG/print sheet) carries at least the
      4-module quiet zone from ISO 18004. The live preview shows exactly what
      was built; downloads never violate the spec. */
-  const exportOpts = () => {
-    const o = renderOpts(style.bg);
-    return { ...o, margin: Math.max(4, o.margin) };
-  };
+  const exportMargin = Math.max(4, style.margin);
+  const exportRenderOptions = useMemo(
+    () =>
+      toRenderOptions(
+        {
+          ec: style.ec,
+          margin: exportMargin,
+          fg: style.fg,
+          bg: style.bg,
+          dotStyle: style.dotStyle,
+          cornerStyle: style.cornerStyle,
+          logoMode: style.logoMode,
+          logoScale: style.logoScale,
+        },
+        logoGrid,
+        logoN,
+      ),
+    [
+      style.ec,
+      exportMargin,
+      style.fg,
+      style.bg,
+      style.dotStyle,
+      style.cornerStyle,
+      style.logoMode,
+      style.logoScale,
+      logoGrid,
+      logoN,
+    ],
+  );
+
+  /* Bump the epoch during render whenever the scanned inputs change, so the
+     previous result is derived stale immediately (no effect round-trip). */
+  const [prevScanInputs, setPrevScanInputs] = useState({
+    matrix,
+    exportRenderOptions,
+    payload,
+  });
+  const scanInputsChanged =
+    prevScanInputs.matrix !== matrix ||
+    prevScanInputs.exportRenderOptions !== exportRenderOptions ||
+    prevScanInputs.payload !== payload;
+  if (scanInputsChanged) {
+    setPrevScanInputs({ matrix, exportRenderOptions, payload });
+    setDecodeEpoch((e) => e + 1);
+  }
+  const liveEpoch = scanInputsChanged ? decodeEpoch + 1 : decodeEpoch;
 
   /* Real decode test: render the exact export to a canvas and scan it back,
      confirming the payload round-trips. Debounced + request-id guarded. */
   useEffect(() => {
     if (!matrix) return;
     const id = ++decodeReq.current;
-    const epoch = decodeEpoch;
+    const epoch = liveEpoch;
     const t = window.setTimeout(async () => {
       try {
-        const canvas = await renderCanvas(matrix, exportOpts(), 768);
+        const canvas = await renderCanvas(matrix, exportRenderOptions, 768);
         const ctx = canvas.getContext("2d");
         if (!ctx) {
           if (decodeReq.current === id) setDecodeRes({ epoch, status: "error" });
@@ -128,23 +201,7 @@ export function PreviewPanel({
       }
     }, 450);
     return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matrix, style, logoGrid, logoN, payload]);
-
-  /* Bump the epoch during render whenever the scanned inputs change, so the
-     previous result is derived stale immediately (no effect round-trip). */
-  const [prevScanInputs, setPrevScanInputs] = useState({ matrix, style, logoGrid, logoN, payload });
-  const scanInputsChanged =
-    prevScanInputs.matrix !== matrix ||
-    prevScanInputs.style !== style ||
-    prevScanInputs.logoGrid !== logoGrid ||
-    prevScanInputs.logoN !== logoN ||
-    prevScanInputs.payload !== payload;
-  if (scanInputsChanged) {
-    setPrevScanInputs({ matrix, style, logoGrid, logoN, payload });
-    setDecodeEpoch((e) => e + 1);
-  }
-  const liveEpoch = scanInputsChanged ? decodeEpoch + 1 : decodeEpoch;
+  }, [matrix, exportRenderOptions, payload, liveEpoch]);
 
   /* derived: pending while the newest epoch has no result */
   const decode =
@@ -156,9 +213,8 @@ export function PreviewPanel({
 
   /* transparent-bg render so the code sits ON the substrate */
   const printedSVG = useMemo(
-    () => (matrix ? renderSVG(matrix, renderOpts("transparent"), 640) : ""),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [matrix, style, logoGrid, logoN],
+    () => (matrix ? renderSVG(matrix, previewRenderOptions, 640) : ""),
+    [matrix, previewRenderOptions],
   );
   
   // Sanitize SVG with DOMPurify for defense-in-depth
@@ -274,7 +330,7 @@ export function PreviewPanel({
 
   const doPng = async (): Promise<Blob | null> => {
     if (!matrix) return null;
-    const canvas = await renderCanvas(matrix, exportOpts(), style.exportPx);
+    const canvas = await renderCanvas(matrix, exportRenderOptions, style.exportPx);
     return canvasToBlob(canvas);
   };
 
@@ -291,7 +347,7 @@ export function PreviewPanel({
 
   const onDownloadSvg = () => {
     if (!matrix) return;
-    const blob = new Blob([renderSVG(matrix, exportOpts(), style.exportPx)], {
+    const blob = new Blob([renderSVG(matrix, exportRenderOptions, style.exportPx)], {
       type: "image/svg+xml",
     });
     downloadBlob(blob, `${filenameBase}.svg`);
@@ -614,16 +670,46 @@ function PrintSheet({
   logoN: number;
 }) {
   const cm = ((style.exportPx / 300) * 2.54).toFixed(1);
+  const exportMargin = Math.max(4, style.margin);
   /* print exports always carry the 4-module quiet zone; sanitized like
      every other innerHTML sink (the esc() pass in the renderer is layer 1) */
-  const svg = DOMPurify.sanitize(
-    renderSVG(
-      matrix,
-      { ...toRenderOptions(style, logoGrid, logoN), margin: Math.max(4, style.margin) },
-      640,
-    ),
-    { USE_PROFILES: { svg: true, svgFilters: true } },
-  );
+  const svg = useMemo(() => {
+    if (!open) return "";
+    return DOMPurify.sanitize(
+      renderSVG(
+        matrix,
+        toRenderOptions(
+          {
+            ec: style.ec,
+            margin: exportMargin,
+            fg: style.fg,
+            bg: style.bg,
+            dotStyle: style.dotStyle,
+            cornerStyle: style.cornerStyle,
+            logoMode: style.logoMode,
+            logoScale: style.logoScale,
+          },
+          logoGrid,
+          logoN,
+        ),
+        640,
+      ),
+      { USE_PROFILES: { svg: true, svgFilters: true } },
+    );
+  }, [
+    open,
+    matrix,
+    style.ec,
+    exportMargin,
+    style.fg,
+    style.bg,
+    style.dotStyle,
+    style.cornerStyle,
+    style.logoMode,
+    style.logoScale,
+    logoGrid,
+    logoN,
+  ]);
   const date = new Date().toLocaleDateString(undefined, {
     day: "2-digit",
     month: "short",
@@ -632,12 +718,13 @@ function PrintSheet({
   const excerpt = payload.length > 64 ? `${payload.slice(0, 61)}…` : payload;
 
   useEffect(() => {
+    if (!open) return;
     const after = () => onOpenChange(false);
     window.addEventListener("afterprint", after);
     return () => {
       window.removeEventListener("afterprint", after);
     };
-  }, [onOpenChange]);
+  }, [open, onOpenChange]);
 
   const framed = (width: string, key: string) => (
     <div className="relative" key={key}>
