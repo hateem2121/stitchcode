@@ -108,7 +108,42 @@ describe("qr.ts", () => {
         512,
       );
       expect(svg).toContain("<svg");
-      expect(svg).toContain("<circle");
+      expect(svg).toContain("<path");
+      expect(svg).toContain("a.44 .44");
+    });
+
+    it("emits fewer than 20 child elements and no transparent subpixels for V10 full-bleed stitched SVG", () => {
+      // Payload sized to produce a Version 10 QR code at EC level Q
+      const payload = "a".repeat(145);
+      const m = createMatrix(payload, "Q");
+      expect(m.version).toBe(10);
+
+      const logoN = logoRegionModules(m.size, 1.0);
+      const logoRes = 3;
+      const N = logoN * logoRes;
+      const logoGrid = new Uint8Array(N * N);
+      for (let i = 0; i < logoGrid.length; i++) logoGrid[i] = i % 2;
+
+      const stitchedOpts: QRRenderOptions = {
+        ...renderOpts,
+        ec: "Q",
+        logoGrid,
+        logoN,
+        logoRes,
+        logoMode: "stitch",
+        logoScale: 1.0,
+      };
+
+      const opaqueSvg = renderSVG(m, stitchedOpts, 560);
+      const opaqueChildren = opaqueSvg.match(/<(?!\/|svg\b)[a-zA-Z]+/g) ?? [];
+      expect(opaqueChildren.length).toBeLessThan(20);
+      expect(opaqueSvg).not.toContain('fill="transparent"');
+
+      const transparentSvg = renderSVG(m, { ...stitchedOpts, bg: "transparent" }, 560);
+      const transparentChildren = transparentSvg.match(/<(?!\/|svg\b)[a-zA-Z]+/g) ?? [];
+      expect(transparentChildren.length).toBeLessThan(20);
+      // No <path> element should ever be emitted with fill="transparent"
+      expect(transparentSvg).not.toMatch(/<path\b[^>]*fill="transparent"/);
     });
   });
 
@@ -141,7 +176,16 @@ describe("qr.ts", () => {
 
     const parseSvgOps = (svg: string): RecordedOp[] => {
       const ops: RecordedOp[] = [];
-      const tagRe = /<(rect|circle)\s+([^>]+?)\/>/g;
+      const tagRe = /<(rect|circle|path)\s+([^>]+?)\/>/g;
+      const num = "(-?\\d*\\.?\\d+)";
+      const subCmdRe = new RegExp(
+        `M${num} ${num}(?:` +
+          `h${num}v${num}h-${num}z|` +
+          `a${num} ${num} 0 1 0 ${num} 0a${num} ${num} 0 1 0 -${num} 0z|` +
+          `h${num}a${num} ${num} 0 0 1 ${num} ${num}v${num}a${num} ${num} 0 0 1 -${num} ${num}h-${num}a${num} ${num} 0 0 1 -${num} -${num}v-${num}a${num} ${num} 0 0 1 ${num} -${num}z` +
+          `)`,
+        "g",
+      );
       let match: RegExpExecArray | null;
       while ((match = tagRe.exec(svg)) !== null) {
         const [, tag, rawAttrs] = match;
@@ -159,25 +203,69 @@ describe("qr.ts", () => {
             r: Number(attrs.r),
             fill: attrs.fill,
           });
-        } else if ("rx" in attrs) {
-          ops.push({
-            kind: "roundRect",
-            x: Number(attrs.x ?? 0),
-            y: Number(attrs.y ?? 0),
-            w: Number(attrs.width),
-            h: Number(attrs.height),
-            rx: Number(attrs.rx),
-            fill: attrs.fill,
-          });
-        } else {
-          ops.push({
-            kind: "rect",
-            x: Number(attrs.x ?? 0),
-            y: Number(attrs.y ?? 0),
-            w: Number(attrs.width),
-            h: Number(attrs.height),
-            fill: attrs.fill,
-          });
+        } else if (tag === "rect") {
+          if ("rx" in attrs) {
+            ops.push({
+              kind: "roundRect",
+              x: Number(attrs.x ?? 0),
+              y: Number(attrs.y ?? 0),
+              w: Number(attrs.width),
+              h: Number(attrs.height),
+              rx: Number(attrs.rx),
+              fill: attrs.fill,
+            });
+          } else {
+            ops.push({
+              kind: "rect",
+              x: Number(attrs.x ?? 0),
+              y: Number(attrs.y ?? 0),
+              w: Number(attrs.width),
+              h: Number(attrs.height),
+              fill: attrs.fill,
+            });
+          }
+        } else if (tag === "path" && attrs.d) {
+          subCmdRe.lastIndex = 0;
+          let sub: RegExpExecArray | null;
+          while ((sub = subCmdRe.exec(attrs.d)) !== null) {
+            const mx = Number(sub[1]);
+            const my = Number(sub[2]);
+            if (sub[3] !== undefined) {
+              // Rectangle subpath: M x y h w v h h -w z
+              ops.push({
+                kind: "rect",
+                x: mx,
+                y: my,
+                w: Number(sub[3]),
+                h: Number(sub[4]),
+                fill: attrs.fill,
+              });
+            } else if (sub[6] !== undefined) {
+              // Circle subpath: M (cx-r) cy a r r 0 1 0 d 0 a r r 0 1 0 -d 0 z
+              const r = Number(sub[6]);
+              ops.push({
+                kind: "circle",
+                cx: mx + r,
+                cy: my,
+                r,
+                fill: attrs.fill,
+              });
+            } else if (sub[12] !== undefined) {
+              // Rounded rect subpath
+              const sw = Number(sub[12]);
+              const rx = Number(sub[13]);
+              const sh = Number(sub[17]);
+              ops.push({
+                kind: "roundRect",
+                x: mx - rx,
+                y: my,
+                w: sw + rx * 2,
+                h: sh + rx * 2,
+                rx,
+                fill: attrs.fill,
+              });
+            }
+          }
         }
       }
       return ops;
@@ -353,22 +441,23 @@ describe("qr.ts", () => {
                   expect(sv.h).toBe(total);
                   expect(cv.w).toBeCloseTo(px, 4);
                   expect(cv.h).toBeCloseTo(px, 4);
-                } else if (sv.w < 0.5) {
-                  // Stitch pass 1 halftone cell: SVG adds 0.02 module overlap, Canvas adds 0.5px
+                } else if (sv.h < 0.5) {
+                  // Stitch pass 1 halftone span: SVG adds 0.02 module overlap, Canvas adds 0.5px
                   const expectedModule = 1 / Math.max(1, Math.round(opts.logoRes));
-                  expect(sv.w).toBeCloseTo(expectedModule + 0.02, 2);
-                  expect(cv.w).toBeCloseTo(expectedModule * s + 0.5, 4);
+                  expect(sv.h).toBeCloseTo(expectedModule + 0.02, 2);
+                  expect(cv.w).toBeCloseTo((sv.w - 0.02) * s + 0.5, 1);
                   expect(cv.h).toBeCloseTo(expectedModule * s + 0.5, 4);
-                } else if (sv.w < 0.9) {
+                } else if (sv.h < 0.9) {
                   // Stitch pass 2 square lattice dot (0.62×0.62): no seam overlap in either backend
                   expect(sv.w).toBeCloseTo(0.62, 2);
+                  expect(sv.h).toBeCloseTo(0.62, 2);
                   expect(cv.w).toBeCloseTo(0.62 * s, 4);
                   expect(cv.h).toBeCloseTo(0.62 * s, 4);
                 } else {
-                  // Square module / functional / inlay cell: SVG is 1×1, Canvas adds 0.5px overlap
-                  expect(sv.w).toBe(1);
+                  // Square module / functional / inlay horizontal run: SVG is len×1, Canvas adds 0.5px overlap
                   expect(sv.h).toBe(1);
-                  expect(cv.w).toBeCloseTo(s + 0.5, 4);
+                  expect(sv.w).toBeGreaterThanOrEqual(1);
+                  expect(cv.w).toBeCloseTo(sv.w * s + 0.5, 4);
                   expect(cv.h).toBeCloseTo(s + 0.5, 4);
                 }
               }
