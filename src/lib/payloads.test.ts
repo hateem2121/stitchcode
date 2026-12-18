@@ -4,6 +4,7 @@ import {
   normalizeUrl,
   sanitizeText,
   validate,
+  validateFields,
   summarize,
   DEFAULT_FORMS,
   type FormState,
@@ -361,6 +362,51 @@ describe("payloads.ts", () => {
           }),
         ).toEqual([]);
       }
+    });
+  });
+
+  describe("validateFields & defaults", () => {
+    const baseForm: FormState = { ...DEFAULT_FORMS };
+
+    it("returns field-keyed errors across all seven QR types", () => {
+      expect(validateFields("url", { ...baseForm, url: "" }).fields).toEqual({
+        url: "Enter a destination URL",
+      });
+      expect(validateFields("text", { ...baseForm, text: "" }).fields).toEqual({
+        text: "Type something to encode",
+      });
+      expect(validateFields("wifi", baseForm).fields).toEqual({
+        "wifi.ssid": "Network name (SSID) is required",
+        "wifi.password": "Password required for WPA / WEP",
+      });
+      expect(
+        validateFields("vcard", {
+          ...baseForm,
+          vcard: { ...baseForm.vcard, email: "bad-email", website: "javascript:alert(1)" },
+        }).fields,
+      ).toEqual({
+        "vcard.firstName": "Add at least a first or last name",
+        "vcard.email": "The contact email looks invalid",
+        "vcard.website": "Website URLs start with http:// or https://",
+      });
+      expect(validateFields("email", baseForm).fields).toEqual({
+        "email.to": "Recipient address is required",
+      });
+      expect(validateFields("sms", baseForm).fields).toEqual({
+        "sms.number": "Enter a valid phone number",
+      });
+      expect(validateFields("phone", baseForm).fields).toEqual({
+        phone: "Enter a valid phone number",
+      });
+    });
+
+    it("places capacity issues in form-level errors", () => {
+      const long = `https://example.com/${"a".repeat(1260)}`;
+      const res = validateFields("url", { ...baseForm, url: long }, "H");
+      expect(res.fields).toEqual({});
+      expect(res.form).toHaveLength(1);
+      expect(res.form[0]).toContain("H level's maximum capacity");
+      expect(res.errors).toEqual(res.form);
     });
   });
 

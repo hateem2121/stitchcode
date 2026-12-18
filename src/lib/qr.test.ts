@@ -348,7 +348,6 @@ describe("qr.ts", () => {
     };
 
     const baseOpts: QRRenderOptions = {
-      ec: "H",
       margin: 4,
       fg: "#1c1c1a",
       bg: "#f7f4e8",
@@ -358,7 +357,6 @@ describe("qr.ts", () => {
       logoN: 0,
       logoRes: 1,
       logoMode: "inlay",
-      logoScale: 0.3,
     };
 
     const dotStyles: DotStyle[] = ["square", "rounded", "dots"];

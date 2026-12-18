@@ -181,113 +181,171 @@ const MAX_PAYLOAD_BYTES: Record<ECLevel, number> = {
   H: 1273, // Max (~30% recovery) - recommended for logo inlays
 };
 
-/** Returns a list of blocking problems. Empty = payload is encodeable.
+export type ValidationField =
+  | "url"
+  | "text"
+  | "wifi.ssid"
+  | "wifi.password"
+  | "vcard.firstName"
+  | "vcard.email"
+  | "vcard.website"
+  | "email.to"
+  | "sms.number"
+  | "phone";
+
+export interface ValidationResult {
+  /** Field-level errors keyed by input identifier */
+  fields: Partial<Record<ValidationField, string>>;
+  /** Form-level errors (e.g., payload exceeds QR EC capacity) */
+  form: string[];
+  /** Flat list of all blocking error messages */
+  errors: string[];
+}
+
+function finalizeValidation(
+  fields: Partial<Record<ValidationField, string>>,
+  form: string[],
+): ValidationResult {
+  const fieldErrors = Object.values(fields).filter((m): m is string => Boolean(m));
+  return { fields, form, errors: [...fieldErrors, ...form] };
+}
+
+/** Returns structured field-keyed and form-level blocking problems.
+ *  Empty `errors` = payload is encodeable.
  *  Capacity is checked against the SELECTED error-correction level — a
  *  payload that fits at L may not fit at H, and the preview must say so
  *  instead of silently failing to render. */
-export function validate(type: QRType, f: FormState, ec: ECLevel = "L"): string[] {
+export function validateFields(
+  type: QRType,
+  f: FormState,
+  ec: ECLevel = "L",
+): ValidationResult {
+  const fields: Partial<Record<ValidationField, string>> = {};
+  const form: string[] = [];
+
   switch (type) {
     case "url": {
-      if (!f.url.trim()) return ["Enter a destination URL"];
+      if (!f.url.trim()) {
+        fields.url = "Enter a destination URL";
+        return finalizeValidation(fields, form);
+      }
       const u = normalizeUrl(f.url);
-      if (!u) return ["URLs start with http:// or https://"];
+      if (!u) {
+        fields.url = "URLs start with http:// or https://";
+        return finalizeValidation(fields, form);
+      }
       if (/\s/.test(u) || !isValidHref(u)) {
-        return ["That doesn't parse as a valid URL"];
+        fields.url = "That doesn't parse as a valid URL";
+        return finalizeValidation(fields, form);
       }
       const bytes = new TextEncoder().encode(u).length;
       if (bytes > MAX_PAYLOAD_BYTES[ec]) {
-        return [
+        form.push(
           `URL exceeds the ${ec} level's maximum capacity (${MAX_PAYLOAD_BYTES[ec]} bytes). Shorten the URL or lower the Safety level.`,
-        ];
+        );
       }
-      return [];
+      return finalizeValidation(fields, form);
     }
     case "text": {
-      if (!f.text.trim()) return ["Type something to encode"];
+      if (!f.text.trim()) {
+        fields.text = "Type something to encode";
+        return finalizeValidation(fields, form);
+      }
       const bytes = new TextEncoder().encode(f.text).length;
       if (bytes > MAX_PAYLOAD_BYTES[ec]) {
-        return [
+        form.push(
           `Text exceeds the ${ec} level's maximum capacity (${MAX_PAYLOAD_BYTES[ec]} bytes). Shorten the message or lower the Safety level.`,
-        ];
+        );
       }
-      return [];
+      return finalizeValidation(fields, form);
     }
     case "wifi": {
-      const issues: string[] = [];
-      if (!f.wifi.ssid.trim()) issues.push("Network name (SSID) is required");
-      if (f.wifi.encryption !== "nopass" && !f.wifi.password)
-        issues.push("Password required for WPA / WEP");
+      if (!f.wifi.ssid.trim()) fields["wifi.ssid"] = "Network name (SSID) is required";
+      if (f.wifi.encryption !== "nopass" && !f.wifi.password) {
+        fields["wifi.password"] = "Password required for WPA / WEP";
+      }
 
       const testPayload = buildPayload("wifi", f);
       const bytes = new TextEncoder().encode(testPayload).length;
       if (bytes > MAX_PAYLOAD_BYTES[ec]) {
-        issues.push(
+        form.push(
           `WiFi credentials exceed the ${ec} level's maximum capacity. Use shorter SSID/password or lower the Safety level.`,
         );
       }
-      return issues;
+      return finalizeValidation(fields, form);
     }
     case "vcard": {
-      if (!f.vcard.firstName.trim() && !f.vcard.lastName.trim())
-        return ["Add at least a first or last name"];
-      if (f.vcard.email && !EMAIL_RE.test(f.vcard.email.trim()))
-        return ["The contact email looks invalid"];
+      if (!f.vcard.firstName.trim() && !f.vcard.lastName.trim()) {
+        fields["vcard.firstName"] = "Add at least a first or last name";
+      }
+      if (f.vcard.email && !EMAIL_RE.test(f.vcard.email.trim())) {
+        fields["vcard.email"] = "The contact email looks invalid";
+      }
       if (f.vcard.website.trim()) {
         const u = normalizeUrl(f.vcard.website);
-        if (!u) return ["Website URLs start with http:// or https://"];
-        // eslint-disable-next-line no-control-regex -- rejecting control characters in URLs
-        if (/\s|[\u0000-\u001F\u007F]/.test(u) || !isValidHref(u)) {
-          return ["The contact website doesn't parse as a valid URL"];
+        if (!u) {
+          fields["vcard.website"] = "Website URLs start with http:// or https://";
+          // eslint-disable-next-line no-control-regex -- rejecting control characters in URLs
+        } else if (/\s|[\u0000-\u001F\u007F]/.test(u) || !isValidHref(u)) {
+          fields["vcard.website"] = "The contact website doesn't parse as a valid URL";
         }
       }
 
       const testPayload = buildPayload("vcard", f);
       const bytes = new TextEncoder().encode(testPayload).length;
       if (bytes > MAX_PAYLOAD_BYTES[ec]) {
-        return [
+        form.push(
           `Contact card exceeds the ${ec} level's maximum capacity. Remove some fields or lower the Safety level.`,
-        ];
+        );
       }
-      return [];
+      return finalizeValidation(fields, form);
     }
     case "email": {
-      if (!f.email.to.trim()) return ["Recipient address is required"];
-      if (!EMAIL_RE.test(f.email.to.trim())) return ["Recipient isn't a valid email"];
+      if (!f.email.to.trim()) {
+        fields["email.to"] = "Recipient address is required";
+      } else if (!EMAIL_RE.test(f.email.to.trim())) {
+        fields["email.to"] = "Recipient isn't a valid email";
+      }
 
       const testPayload = buildPayload("email", f);
       const bytes = new TextEncoder().encode(testPayload).length;
       if (bytes > MAX_PAYLOAD_BYTES[ec]) {
-        return [
+        form.push(
           `Email draft exceeds the ${ec} level's maximum capacity. Shorten subject/body or lower the Safety level.`,
-        ];
+        );
       }
-      return [];
+      return finalizeValidation(fields, form);
     }
     case "sms": {
       const digits = f.sms.number.replace(/[^\d]/g, "");
-      if (digits.length < 3) return ["Enter a valid phone number"];
+      if (digits.length < 3) fields["sms.number"] = "Enter a valid phone number";
 
       const testPayload = buildPayload("sms", f);
       const bytes = new TextEncoder().encode(testPayload).length;
       if (bytes > MAX_PAYLOAD_BYTES[ec]) {
-        return [
+        form.push(
           `Message exceeds the ${ec} level's maximum capacity. Shorten the text or lower the Safety level.`,
-        ];
+        );
       }
-      return [];
+      return finalizeValidation(fields, form);
     }
     case "phone": {
       const digits = f.phone.replace(/[^\d]/g, "");
-      if (digits.length < 3) return ["Enter a valid phone number"];
+      if (digits.length < 3) fields.phone = "Enter a valid phone number";
 
       const testPayload = buildPayload("phone", f);
       const bytes = new TextEncoder().encode(testPayload).length;
       if (bytes > MAX_PAYLOAD_BYTES[ec]) {
-        return ["Phone number format exceeds capacity."];
+        form.push("Phone number format exceeds capacity.");
       }
-      return [];
+      return finalizeValidation(fields, form);
     }
   }
+}
+
+/** Returns a flat list of blocking problems. Empty = payload is encodeable. */
+export function validate(type: QRType, f: FormState, ec: ECLevel = "L"): string[] {
+  return validateFields(type, f, ec).errors;
 }
 
 /** Structural URL check that still accepts localhost and single-label
