@@ -1,7 +1,10 @@
 import { describe, it, expect } from "vitest";
 import {
   buildPayload,
+  icalEscape,
+  mergeFormsWithDefaults,
   normalizeUrl,
+  parseLocationInput,
   sanitizeText,
   validate,
   summarize,
@@ -119,6 +122,171 @@ describe("payloads.ts", () => {
       const f: FormState = { ...baseForm, phone: "+1 (800) 555-0199" };
       expect(buildPayload("phone", f)).toBe("tel:+18005550199");
     });
+
+    it("should build timed RFC 5545 VEVENT payload with proper escaping", () => {
+      const f: FormState = {
+        ...baseForm,
+        event: {
+          title: "Design, Code; & Coffee\\Tea",
+          location: "Room 4, Building B; Floor 2",
+          description: "Line 1\nLine 2\u0007 with bell",
+          start: "2026-07-18T18:00",
+          end: "2026-07-18T21:30",
+          allDay: false,
+        },
+      };
+      const result = buildPayload("event", f);
+      expect(result).toContain("BEGIN:VCALENDAR");
+      expect(result).toContain("VERSION:2.0");
+      expect(result).toContain("BEGIN:VEVENT");
+      expect(result).toContain("SUMMARY:Design\\, Code\\; & Coffee\\\\Tea");
+      expect(result).toContain("DTSTART:20260718T180000");
+      expect(result).toContain("DTEND:20260718T213000");
+      expect(result).toContain("LOCATION:Room 4\\, Building B\\; Floor 2");
+      expect(result).toContain("DESCRIPTION:Line 1\\nLine 2 with bell");
+      expect(result).toContain("END:VEVENT");
+      expect(result).toContain("END:VCALENDAR");
+    });
+
+    it("should build all-day RFC 5545 VEVENT payload with exclusive DTEND", () => {
+      const f: FormState = {
+        ...baseForm,
+        event: {
+          title: "Maker Faire",
+          location: "Fairgrounds",
+          description: "",
+          start: "2026-08-31",
+          end: "2026-08-31",
+          allDay: true,
+        },
+      };
+      const result = buildPayload("event", f);
+      expect(result).toContain("DTSTART;VALUE=DATE:20260831");
+      expect(result).toContain("DTEND;VALUE=DATE:20260901");
+      expect(result).not.toContain("DESCRIPTION:");
+    });
+
+    it("should build Location geo: URI with and without label", () => {
+      const bare: FormState = {
+        ...baseForm,
+        location: { lat: "37.7749", lng: "-122.4194", label: "", format: "geo" },
+      };
+      expect(buildPayload("location", bare)).toBe("geo:37.7749,-122.4194");
+
+      const labeled: FormState = {
+        ...baseForm,
+        location: {
+          lat: "37.7749",
+          lng: "-122.4194",
+          label: "Civic Center\u0000 Plaza",
+          format: "geo",
+        },
+      };
+      expect(buildPayload("location", labeled)).toBe(
+        "geo:37.7749,-122.4194?q=37.7749,-122.4194(Civic%20Center%20Plaza)",
+      );
+    });
+
+    it("should build Location universal HTTPS map URL", () => {
+      const bare: FormState = {
+        ...baseForm,
+        location: { lat: "51.5074", lng: "-0.1278", label: "", format: "maps" },
+      };
+      expect(buildPayload("location", bare)).toBe("https://maps.google.com/?q=51.5074,-0.1278");
+
+      const labeled: FormState = {
+        ...baseForm,
+        location: { lat: "51.5074", lng: "-0.1278", label: "Big Ben", format: "maps" },
+      };
+      expect(buildPayload("location", labeled)).toBe(
+        "https://maps.google.com/?q=51.5074,-0.1278(Big%20Ben)",
+      );
+    });
+
+    it("should return empty payload for invalid Location coordinates", () => {
+      const bad: FormState = {
+        ...baseForm,
+        location: { lat: "95", lng: "10", label: "", format: "geo" },
+      };
+      expect(buildPayload("location", bad)).toBe("");
+    });
+  });
+
+  describe("icalEscape", () => {
+    it("should escape backslashes, commas, semicolons, newlines, and strip control chars", () => {
+      expect(icalEscape("a\\b,c;d\r\ne\u0000f")).toBe("a\\\\b\\,c\\;d\\nef");
+    });
+  });
+
+  describe("parseLocationInput", () => {
+    it("should parse plain comma or space separated coordinates", () => {
+      expect(parseLocationInput("37.7749, -122.4194")).toEqual({
+        lat: "37.7749",
+        lng: "-122.4194",
+      });
+      expect(parseLocationInput("-33.8688 151.2093")).toEqual({
+        lat: "-33.8688",
+        lng: "151.2093",
+      });
+    });
+
+    it("should parse geo: URIs with optional label", () => {
+      expect(parseLocationInput("geo:48.8584,2.2945?q=48.8584,2.2945(Eiffel%20Tower)")).toEqual({
+        lat: "48.8584",
+        lng: "2.2945",
+        label: "Eiffel Tower",
+      });
+    });
+
+    it("should parse Google Maps, Apple Maps, and OpenStreetMap URLs offline", () => {
+      expect(
+        parseLocationInput("https://maps.google.com/?q=37.7749,-122.4194"),
+      ).toEqual({ lat: "37.7749", lng: "-122.4194" });
+
+      expect(
+        parseLocationInput(
+          "https://www.google.com/maps/place/Golden+Gate/@37.8199,-122.4783,15z/data=!3d37.819929!4d-122.478255",
+        ),
+      ).toEqual({ lat: "37.819929", lng: "-122.478255", label: "Golden Gate" });
+
+      expect(
+        parseLocationInput("https://maps.apple.com/?ll=35.6762,139.6503&q=Tokyo"),
+      ).toEqual({ lat: "35.6762", lng: "139.6503", label: "Tokyo" });
+
+      expect(
+        parseLocationInput("https://www.openstreetmap.org/#map=16/51.5007/-0.1246"),
+      ).toEqual({ lat: "51.5007", lng: "-0.1246" });
+
+      expect(
+        parseLocationInput("https://www.openstreetmap.org/?mlat=40.7128&mlon=-74.006"),
+      ).toEqual({ lat: "40.7128", lng: "-74.006" });
+    });
+
+    it("should reject out-of-range coordinates and unsafe protocols", () => {
+      expect(parseLocationInput("91, 0")).toBeNull();
+      expect(parseLocationInput("0, -181")).toBeNull();
+      expect(parseLocationInput("javascript:alert(1)")).toBeNull();
+      expect(parseLocationInput("not coordinates")).toBeNull();
+    });
+  });
+
+  describe("mergeFormsWithDefaults", () => {
+    it("should populate missing event and location keys from legacy 7-type forms", () => {
+      const legacy = {
+        url: "https://old.example.com",
+        text: "hi",
+        wifi: { ssid: "OldNet", password: "secret", encryption: "WPA" as const, hidden: false },
+        vcard: { ...DEFAULT_FORMS.vcard, firstName: "Ada" },
+        email: { to: "a@b.com", subject: "", body: "" },
+        sms: { number: "12345", message: "" },
+        phone: "+15551234",
+      };
+      const merged = mergeFormsWithDefaults(legacy);
+      expect(merged.url).toBe("https://old.example.com");
+      expect(merged.wifi.ssid).toBe("OldNet");
+      expect(merged.event).toEqual(DEFAULT_FORMS.event);
+      expect(merged.location).toEqual(DEFAULT_FORMS.location);
+    });
   });
 
   describe("validate", () => {
@@ -178,6 +346,86 @@ describe("payloads.ts", () => {
         }),
       ).toEqual(["Recipient isn't a valid email"]);
     });
+
+    it("should validate Event required title, start/end ordering, and EC capacity", () => {
+      const missingTitle = validate("event", {
+        ...baseForm,
+        event: { ...baseForm.event, title: "   ", start: "2026-07-18T18:00" },
+      });
+      expect(missingTitle).toContain("Event title is required");
+
+      const badOrder = validate("event", {
+        ...baseForm,
+        event: {
+          ...baseForm.event,
+          title: "Workshop",
+          start: "2026-07-18T18:00",
+          end: "2026-07-18T17:00",
+          allDay: false,
+        },
+      });
+      expect(badOrder).toContain("Event end time must be after the start time");
+
+      const validAllDay = validate("event", {
+        ...baseForm,
+        event: {
+          ...baseForm.event,
+          title: "Summit",
+          start: "2026-07-18",
+          end: "2026-07-18",
+          allDay: true,
+        },
+      });
+      expect(validAllDay).toEqual([]);
+
+      const tooBig = validate(
+        "event",
+        {
+          ...baseForm,
+          event: {
+            ...baseForm.event,
+            title: "Long Event",
+            start: "2026-07-18T18:00",
+            description: "x".repeat(1300),
+          },
+        },
+        "H",
+      );
+      expect(tooBig[0]).toContain("H level's maximum capacity");
+    });
+
+    it("should validate Location coordinate bounds and EC capacity", () => {
+      expect(
+        validate("location", {
+          ...baseForm,
+          location: { lat: "95", lng: "0", label: "", format: "geo" },
+        }),
+      ).toEqual(["Latitude must be between -90 and 90"]);
+
+      expect(
+        validate("location", {
+          ...baseForm,
+          location: { lat: "0", lng: "-181", label: "", format: "geo" },
+        }),
+      ).toEqual(["Longitude must be between -180 and 180"]);
+
+      expect(
+        validate("location", {
+          ...baseForm,
+          location: { lat: "37.7749", lng: "-122.4194", label: "SF", format: "maps" },
+        }),
+      ).toEqual([]);
+
+      const tooBig = validate(
+        "location",
+        {
+          ...baseForm,
+          location: { lat: "37.7749", lng: "-122.4194", label: "a".repeat(1300), format: "geo" },
+        },
+        "H",
+      );
+      expect(tooBig[0]).toContain("H level's maximum capacity");
+    });
   });
 
   describe("summarize", () => {
@@ -196,6 +444,21 @@ describe("payloads.ts", () => {
       expect(summarize("email", { ...baseForm, email: { ...baseForm.email, to: "a@b.com" } })).toBe("a@b.com");
       expect(summarize("sms", { ...baseForm, sms: { ...baseForm.sms, number: "1234567" } })).toBe("1234567");
       expect(summarize("phone", { ...baseForm, phone: "+123456" })).toBe("+123456");
+      expect(
+        summarize("event", { ...baseForm, event: { ...baseForm.event, title: "Launch Party" } }),
+      ).toBe("Launch Party");
+      expect(
+        summarize("location", {
+          ...baseForm,
+          location: { lat: "37.7749", lng: "-122.4194", label: "Civic Center", format: "geo" },
+        }),
+      ).toBe("Civic Center (37.7749, -122.4194)");
+      expect(
+        summarize("location", {
+          ...baseForm,
+          location: { lat: "37.7749", lng: "-122.4194", label: "", format: "geo" },
+        }),
+      ).toBe("37.7749, -122.4194");
     });
   });
 });

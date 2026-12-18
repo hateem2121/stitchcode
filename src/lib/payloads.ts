@@ -4,7 +4,16 @@
 
 import type { ECLevel } from "./qr";
 
-export type QRType = "url" | "text" | "wifi" | "vcard" | "email" | "sms" | "phone";
+export type QRType =
+  | "url"
+  | "text"
+  | "wifi"
+  | "vcard"
+  | "email"
+  | "sms"
+  | "phone"
+  | "event"
+  | "location";
 
 export const QR_TYPE_META: Record<QRType, { label: string; short: string }> = {
   url: { label: "Website link", short: "Link" },
@@ -14,6 +23,8 @@ export const QR_TYPE_META: Record<QRType, { label: string; short: string }> = {
   email: { label: "Email draft", short: "Email" },
   sms: { label: "Text message", short: "Message" },
   phone: { label: "Phone call", short: "Phone" },
+  event: { label: "Calendar event", short: "Event" },
+  location: { label: "Map location", short: "Location" },
 };
 
 export interface WifiForm {
@@ -44,6 +55,24 @@ export interface SmsForm {
   message: string;
 }
 
+export interface EventForm {
+  title: string;
+  location: string;
+  description: string;
+  start: string;
+  end: string;
+  allDay: boolean;
+}
+
+export type LocationFormat = "geo" | "maps";
+
+export interface LocationForm {
+  lat: string;
+  lng: string;
+  label: string;
+  format: LocationFormat;
+}
+
 export interface FormState {
   url: string;
   text: string;
@@ -52,6 +81,8 @@ export interface FormState {
   email: EmailForm;
   sms: SmsForm;
   phone: string;
+  event: EventForm;
+  location: LocationForm;
 }
 
 export const DEFAULT_FORMS: FormState = {
@@ -70,7 +101,39 @@ export const DEFAULT_FORMS: FormState = {
   email: { to: "", subject: "", body: "" },
   sms: { number: "", message: "" },
   phone: "",
+  event: {
+    title: "",
+    location: "",
+    description: "",
+    start: "",
+    end: "",
+    allDay: false,
+  },
+  location: {
+    lat: "",
+    lng: "",
+    label: "",
+    format: "geo",
+  },
 };
+
+/**
+ * Merges a potentially partial or legacy FormState (e.g. a 7-type build from
+ * encrypted device history) with DEFAULT_FORMS so every tab has valid fields.
+ */
+export function mergeFormsWithDefaults(partial?: Partial<FormState> | null): FormState {
+  const src = partial ?? {};
+  return {
+    ...DEFAULT_FORMS,
+    ...src,
+    wifi: { ...DEFAULT_FORMS.wifi, ...(src.wifi ?? {}) },
+    vcard: { ...DEFAULT_FORMS.vcard, ...(src.vcard ?? {}) },
+    email: { ...DEFAULT_FORMS.email, ...(src.email ?? {}) },
+    sms: { ...DEFAULT_FORMS.sms, ...(src.sms ?? {}) },
+    event: { ...DEFAULT_FORMS.event, ...(src.event ?? {}) },
+    location: { ...DEFAULT_FORMS.location, ...(src.location ?? {}) },
+  };
+}
 
 /* ------------------------- escaping ------------------------------- */
 
@@ -80,6 +143,210 @@ function wifiEscape(v: string): string {
 
 function vcardEscape(v: string): string {
   return v.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/([;,])/g, "\\$1");
+}
+
+/**
+ * RFC 5545 Section 3.3.11 text escaping + control-character sanitization.
+ * Escapes backslashes, semicolons, commas, and newlines.
+ */
+export function icalEscape(v: string): string {
+  return sanitizeText(v)
+    .replace(/\r\n?/g, "\n")
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\n/g, "\\n");
+}
+
+const DATE_ONLY_RE = /^(\d{4})-(\d{2})-(\d{2})(?:T.*)?$/;
+const DATE_TIME_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/;
+
+function pad2(n: number): string {
+  return String(n).padStart(2, "0");
+}
+
+interface ParsedDate {
+  y: number;
+  m: number;
+  d: number;
+  ms: number;
+}
+
+function parseDateOnly(raw: string): ParsedDate | null {
+  const match = DATE_ONLY_RE.exec(raw.trim());
+  if (!match) return null;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  if (dt.getUTCFullYear() !== y || dt.getUTCMonth() !== m - 1 || dt.getUTCDate() !== d) {
+    return null;
+  }
+  return { y, m, d, ms: dt.getTime() };
+}
+
+function parseDateTime(raw: string): { formatted: string; ms: number } | null {
+  const match = DATE_TIME_RE.exec(raw.trim());
+  if (!match) return null;
+  const y = Number(match[1]);
+  const m = Number(match[2]);
+  const d = Number(match[3]);
+  const hh = Number(match[4]);
+  const mm = Number(match[5]);
+  const ss = match[6] ? Number(match[6]) : 0;
+  if (hh > 23 || mm > 59 || ss > 59) return null;
+  const dt = new Date(Date.UTC(y, m - 1, d, hh, mm, ss));
+  if (
+    dt.getUTCFullYear() !== y ||
+    dt.getUTCMonth() !== m - 1 ||
+    dt.getUTCDate() !== d ||
+    dt.getUTCHours() !== hh ||
+    dt.getUTCMinutes() !== mm
+  ) {
+    return null;
+  }
+  return {
+    formatted: `${String(y).padStart(4, "0")}${pad2(m)}${pad2(d)}T${pad2(hh)}${pad2(mm)}${pad2(ss)}`,
+    ms: dt.getTime(),
+  };
+}
+
+function formatIcalDate(dt: Date): string {
+  return `${String(dt.getUTCFullYear()).padStart(4, "0")}${pad2(dt.getUTCMonth() + 1)}${pad2(
+    dt.getUTCDate(),
+  )}`;
+}
+
+const COORD_NUM_RE = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+
+function parseCoord(raw: string): number | null {
+  const trimmed = raw.trim();
+  if (!COORD_NUM_RE.test(trimmed)) return null;
+  const num = Number(trimmed);
+  return Number.isFinite(num) ? num : null;
+}
+
+function isValidLatLng(lat: number, lng: number): boolean {
+  return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
+}
+
+function formatCoordString(n: number): string {
+  // Trim trailing precision noise while preserving up to 6 decimal places (~0.1m)
+  return String(Number(n.toFixed(6)));
+}
+
+/**
+ * Offline parser for pasted coordinates or standard map URLs.
+ * Supports:
+ * - Plain "lat, lng" or "lat lng"
+ * - geo:lat,lng[?q=lat,lng(label)]
+ * - Google Maps (@lat,lng, !3dlat!4dlng, ?q=lat,lng, ?query=lat,lng, ?ll=lat,lng)
+ * - Apple Maps (?ll=lat,lng, ?sll=lat,lng)
+ * - OpenStreetMap (#map=zoom/lat/lng, ?mlat=...&mlon=...)
+ * Performs zero network requests.
+ */
+export function parseLocationInput(
+  raw: string,
+): { lat: string; lng: string; label?: string } | null {
+  const input = sanitizeText(raw).trim();
+  if (!input) return null;
+
+  const makeResult = (latStr: string, lngStr: string, label?: string) => {
+    const lat = parseCoord(latStr);
+    const lng = parseCoord(lngStr);
+    if (lat === null || lng === null || !isValidLatLng(lat, lng)) return null;
+    const cleanLabel = label ? sanitizeText(label).replace(/[\r\n]/g, " ").trim() : "";
+    return cleanLabel
+      ? { lat: formatCoordString(lat), lng: formatCoordString(lng), label: cleanLabel }
+      : { lat: formatCoordString(lat), lng: formatCoordString(lng) };
+  };
+
+  // 1. Plain "lat, lng" or "lat lng"
+  const plainMatch = /^([+-]?(?:\d+\.?\d*|\.\d+))\s*[,\s]\s*([+-]?(?:\d+\.?\d*|\.\d+))$/.exec(
+    input,
+  );
+  if (plainMatch) {
+    return makeResult(plainMatch[1], plainMatch[2]);
+  }
+
+  // 2. geo: URI
+  if (/^geo:/i.test(input)) {
+    const geoMatch =
+      /^geo:([+-]?(?:\d+\.?\d*|\.\d+)),([+-]?(?:\d+\.?\d*|\.\d+))(?:,[^?]*)?(?:\?(.*))?$/i.exec(
+        input,
+      );
+    if (!geoMatch) return null;
+    let label: string | undefined;
+    if (geoMatch[3]) {
+      const params = new URLSearchParams(geoMatch[3]);
+      const q = params.get("q");
+      if (q) {
+        const labelMatch = /\(([^)]+)\)\s*$/.exec(q);
+        if (labelMatch) label = labelMatch[1];
+      }
+    }
+    return makeResult(geoMatch[1], geoMatch[2], label);
+  }
+
+  // 3. HTTP(S) map URLs
+  let url: URL;
+  try {
+    url = new URL(input);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+
+  // Google Maps exact pin data (!3d<lat>!4d<lng>) — check before @ viewport center
+  const pinMatch = /!3d([+-]?\d+(?:\.\d+)?)!4d([+-]?\d+(?:\.\d+)?)/.exec(url.href);
+  if (pinMatch) {
+    const placeMatch = /\/maps\/place\/([^/]+)/.exec(url.pathname);
+    let label: string | undefined;
+    if (placeMatch) {
+      try {
+        label = decodeURIComponent(placeMatch[1].replace(/\+/g, " "));
+      } catch {
+        label = undefined;
+      }
+    }
+    return makeResult(pinMatch[1], pinMatch[2], label);
+  }
+
+  // OpenStreetMap ?mlat=...&mlon=...
+  const mlat = url.searchParams.get("mlat");
+  const mlon = url.searchParams.get("mlon");
+  if (mlat && mlon) {
+    return makeResult(mlat, mlon);
+  }
+
+  // OpenStreetMap #map=zoom/lat/lng
+  const osmHash = /map=\d+(?:\.\d+)?\/([+-]?\d+(?:\.\d+)?)\/([+-]?\d+(?:\.\d+)?)/.exec(url.hash);
+  if (osmHash) {
+    return makeResult(osmHash[1], osmHash[2]);
+  }
+
+  // Query params: q, query, ll, sll, center
+  for (const key of ["ll", "sll", "q", "query", "center"]) {
+    const val = url.searchParams.get(key);
+    if (!val) continue;
+    const coordMatch =
+      /^([+-]?(?:\d+\.?\d*|\.\d+))\s*,\s*([+-]?(?:\d+\.?\d*|\.\d+))(?:\s*\(([^)]+)\))?$/.exec(
+        val.trim(),
+      );
+    if (coordMatch) {
+      const fallbackLabel =
+        key === "ll" || key === "sll" ? url.searchParams.get("q") ?? undefined : undefined;
+      return makeResult(coordMatch[1], coordMatch[2], coordMatch[3] || fallbackLabel);
+    }
+  }
+
+  // Google Maps @lat,lng[,zoom]
+  const atMatch = /@([+-]?\d+(?:\.\d+)?),([+-]?\d+(?:\.\d+)?)/.exec(url.pathname + url.hash);
+  if (atMatch) {
+    return makeResult(atMatch[1], atMatch[2]);
+  }
+
+  return null;
 }
 
 export function normalizeUrl(raw: string): string {
@@ -155,6 +422,51 @@ export function buildPayload(type: QRType, f: FormState): string {
       return `SMSTO:${f.sms.number.replace(/[^\d+]/g, "")}:${f.sms.message}`;
     case "phone":
       return `tel:${f.phone.replace(/[^\d+]/g, "")}`;
+    case "event": {
+      const ev = f.event;
+      const lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//StitchCode//QR Studio//EN", "BEGIN:VEVENT"];
+      if (ev.title.trim()) lines.push(`SUMMARY:${icalEscape(ev.title.trim())}`);
+      if (ev.allDay) {
+        const start = parseDateOnly(ev.start);
+        if (start) {
+          lines.push(`DTSTART;VALUE=DATE:${formatIcalDate(new Date(start.ms))}`);
+          const end = ev.end.trim() ? parseDateOnly(ev.end) : start;
+          if (end) {
+            // RFC 5545 VALUE=DATE DTEND is non-inclusive (the day after the final day)
+            const exclusiveEnd = new Date(Date.UTC(end.y, end.m - 1, end.d + 1));
+            lines.push(`DTEND;VALUE=DATE:${formatIcalDate(exclusiveEnd)}`);
+          }
+        }
+      } else {
+        const start = parseDateTime(ev.start);
+        if (start) lines.push(`DTSTART:${start.formatted}`);
+        if (ev.end.trim()) {
+          const end = parseDateTime(ev.end);
+          if (end) lines.push(`DTEND:${end.formatted}`);
+        }
+      }
+      if (ev.location.trim()) lines.push(`LOCATION:${icalEscape(ev.location.trim())}`);
+      if (ev.description.trim()) lines.push(`DESCRIPTION:${icalEscape(ev.description.trim())}`);
+      lines.push("END:VEVENT", "END:VCALENDAR");
+      return lines.join("\n");
+    }
+    case "location": {
+      const loc = f.location;
+      const lat = parseCoord(loc.lat);
+      const lng = parseCoord(loc.lng);
+      if (lat === null || lng === null || !isValidLatLng(lat, lng)) return "";
+      const latStr = formatCoordString(lat);
+      const lngStr = formatCoordString(lng);
+      const safeLabel = sanitizeText(loc.label).replace(/[\r\n]/g, " ").trim();
+      if (loc.format === "maps") {
+        return safeLabel
+          ? `https://maps.google.com/?q=${latStr},${lngStr}(${encodeURIComponent(safeLabel)})`
+          : `https://maps.google.com/?q=${latStr},${lngStr}`;
+      }
+      return safeLabel
+        ? `geo:${latStr},${lngStr}?q=${latStr},${lngStr}(${encodeURIComponent(safeLabel)})`
+        : `geo:${latStr},${lngStr}`;
+    }
   }
 }
 
@@ -270,6 +582,81 @@ export function validate(type: QRType, f: FormState, ec: ECLevel = "L"): string[
       }
       return [];
     }
+    case "event": {
+      const issues: string[] = [];
+      const ev = f.event;
+      if (!ev.title.trim()) issues.push("Event title is required");
+
+      if (ev.allDay) {
+        const start = ev.start.trim() ? parseDateOnly(ev.start) : null;
+        if (!ev.start.trim()) {
+          issues.push("Event start date is required");
+        } else if (!start) {
+          issues.push("Event start date is invalid");
+        }
+        if (ev.end.trim()) {
+          const end = parseDateOnly(ev.end);
+          if (!end) {
+            issues.push("Event end date is invalid");
+          } else if (start && end.ms < start.ms) {
+            issues.push("Event end date must be on or after the start date");
+          }
+        }
+      } else {
+        const start = ev.start.trim() ? parseDateTime(ev.start) : null;
+        if (!ev.start.trim()) {
+          issues.push("Event start time is required");
+        } else if (!start) {
+          issues.push("Event start time is invalid");
+        }
+        if (ev.end.trim()) {
+          const end = parseDateTime(ev.end);
+          if (!end) {
+            issues.push("Event end time is invalid");
+          } else if (start && end.ms < start.ms) {
+            issues.push("Event end time must be after the start time");
+          }
+        }
+      }
+
+      const testPayload = buildPayload("event", f);
+      const bytes = new TextEncoder().encode(testPayload).length;
+      if (bytes > MAX_PAYLOAD_BYTES[ec]) {
+        issues.push(
+          `Event details exceed the ${ec} level's maximum capacity (${MAX_PAYLOAD_BYTES[ec]} bytes). Shorten the notes or lower the Safety level.`,
+        );
+      }
+      return issues;
+    }
+    case "location": {
+      const issues: string[] = [];
+      const loc = f.location;
+      const lat = parseCoord(loc.lat);
+      const lng = parseCoord(loc.lng);
+
+      if (!loc.lat.trim()) {
+        issues.push("Latitude is required");
+      } else if (lat === null || lat < -90 || lat > 90) {
+        issues.push("Latitude must be between -90 and 90");
+      }
+
+      if (!loc.lng.trim()) {
+        issues.push("Longitude is required");
+      } else if (lng === null || lng < -180 || lng > 180) {
+        issues.push("Longitude must be between -180 and 180");
+      }
+
+      if (issues.length === 0) {
+        const testPayload = buildPayload("location", f);
+        const bytes = new TextEncoder().encode(testPayload).length;
+        if (bytes > MAX_PAYLOAD_BYTES[ec]) {
+          issues.push(
+            `Location exceeds the ${ec} level's maximum capacity (${MAX_PAYLOAD_BYTES[ec]} bytes). Shorten the label or lower the Safety level.`,
+          );
+        }
+      }
+      return issues;
+    }
   }
 }
 
@@ -301,5 +688,15 @@ export function summarize(type: QRType, f: FormState): string {
       return f.sms.number || "—";
     case "phone":
       return f.phone || "—";
+    case "event":
+      return f.event.title.trim() || "—";
+    case "location": {
+      const label = f.location.label.trim();
+      const lat = f.location.lat.trim();
+      const lng = f.location.lng.trim();
+      const coords = lat && lng ? `${lat}, ${lng}` : "";
+      if (label && coords) return `${label} (${coords})`;
+      return label || coords || "—";
+    }
   }
 }

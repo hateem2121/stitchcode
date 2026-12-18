@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { decodeQR } from "./decode";
+import { buildPayload, DEFAULT_FORMS } from "./payloads";
 import { createMatrix, type ECLevel } from "./qr";
 import { matrixToImageData } from "../test/raster";
 
@@ -10,6 +11,34 @@ describe("decode round-trip (render → scan)", () => {
     ["WIFI:T:WPA;S:factory-floor;P:warp-and-weft-2026;;", "Q"],
     ["BEGIN:VCARD\\nVERSION:3.0\\nFN:Hateem Jamshaid\\nEND:VCARD", "M"],
     ["Hello world — StitchCode round-trip with punctuation, accents (éàü) and a longer payload to push the version up a little.", "H"],
+    [
+      buildPayload("event", {
+        ...DEFAULT_FORMS,
+        event: {
+          title: "StitchCode Launch Party",
+          location: "Maker Hall, Room 4",
+          description: "Live demos, snacks, and print tests.",
+          start: "2026-07-18T18:00",
+          end: "2026-07-18T21:00",
+          allDay: false,
+        },
+      }),
+      "M",
+    ],
+    [
+      buildPayload("location", {
+        ...DEFAULT_FORMS,
+        location: { lat: "37.7749", lng: "-122.4194", label: "Civic Center Plaza", format: "geo" },
+      }),
+      "M",
+    ],
+    [
+      buildPayload("location", {
+        ...DEFAULT_FORMS,
+        location: { lat: "37.7749", lng: "-122.4194", label: "Civic Center Plaza", format: "maps" },
+      }),
+      "M",
+    ],
   ];
 
   for (const [payload, ec] of cases) {

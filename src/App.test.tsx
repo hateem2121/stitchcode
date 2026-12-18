@@ -21,5 +21,7 @@ describe("App component smoke tests", () => {
     expect(screen.getByText("Email")).toBeInTheDocument();
     expect(screen.getByText("Message")).toBeInTheDocument();
     expect(screen.getByText("Phone")).toBeInTheDocument();
+    expect(screen.getByText("Event")).toBeInTheDocument();
+    expect(screen.getByText("Location")).toBeInTheDocument();
   });
 });

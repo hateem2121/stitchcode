@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState } from "react";
 import * as Tabs from "@radix-ui/react-tabs";
 import {
   Link as LinkIcon,
@@ -8,15 +8,18 @@ import {
   Mail,
   MessageSquare,
   Phone,
+  Calendar,
+  MapPin,
   ShieldCheck,
   Wand2,
   Dice5,
   Map,
   BookOpen,
   Globe,
+  ClipboardPaste,
 } from "lucide-react";
-import type { QRType, FormState } from "../lib/payloads";
-import { QR_TYPE_META } from "../lib/payloads";
+import type { QRType, FormState, LocationFormat } from "../lib/payloads";
+import { QR_TYPE_META, parseLocationInput } from "../lib/payloads";
 import { IndustrialCard, Tele, Tip, useToast } from "./ui";
 
 const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
@@ -27,9 +30,21 @@ const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
   email: Mail,
   sms: MessageSquare,
   phone: Phone,
+  event: Calendar,
+  location: MapPin,
 };
 
-const ORDER: QRType[] = ["url", "text", "wifi", "vcard", "email", "sms", "phone"];
+const ORDER: QRType[] = [
+  "url",
+  "text",
+  "wifi",
+  "vcard",
+  "email",
+  "sms",
+  "phone",
+  "event",
+  "location",
+];
 
 /* one-tap starters — friendly payloads a beginner can load instantly */
 const IDEAS: Array<{
@@ -98,6 +113,36 @@ const IDEAS: Array<{
       text: "Meet at the treehouse at 4 o'clock. Bring snacks. Tell no one!",
     }),
   },
+  {
+    icon: Calendar,
+    label: "Launch party",
+    type: "event",
+    apply: (f) => ({
+      ...f,
+      event: {
+        title: "StitchCode Launch Party",
+        location: "Maker Hall, Room 4",
+        description: "Live demos, snacks, and print tests.",
+        start: "2026-07-18T18:00",
+        end: "2026-07-18T21:00",
+        allDay: false,
+      },
+    }),
+  },
+  {
+    icon: MapPin,
+    label: "Venue pin",
+    type: "location",
+    apply: (f) => ({
+      ...f,
+      location: {
+        lat: "37.7749",
+        lng: "-122.4194",
+        label: "Civic Center Plaza",
+        format: "geo",
+      },
+    }),
+  },
 ];
 
 const SURPRISES = [
@@ -121,8 +166,54 @@ export function ContentForms({
   patch: (fn: (f: FormState) => FormState) => void;
 }) {
   const toast = useToast();
+  const [pasteRaw, setPasteRaw] = useState("");
+  const [pasteError, setPasteError] = useState("");
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     patch((f) => ({ ...f, [key]: value }));
+
+  const extractLocation = (raw: string, silentIfEmpty = false) => {
+    const trimmed = raw.trim();
+    if (!trimmed) {
+      if (!silentIfEmpty) setPasteError("Paste coordinates or a map link first.");
+      return;
+    }
+    const parsed = parseLocationInput(trimmed);
+    if (!parsed) {
+      setPasteError(
+        "Couldn't find coordinates in that text — try lat, lng or a Google, Apple, or OpenStreetMap link.",
+      );
+      return;
+    }
+    setPasteError("");
+    setPasteRaw("");
+    patch((f) => ({
+      ...f,
+      location: {
+        ...f.location,
+        lat: parsed.lat,
+        lng: parsed.lng,
+        label: f.location.label.trim() ? f.location.label : (parsed.label ?? f.location.label),
+      },
+    }));
+    toast("success", "Coordinates extracted offline");
+  };
+
+  const toggleAllDay = (checked: boolean) => {
+    patch((f) => {
+      const toDate = (v: string) => (v.includes("T") ? v.slice(0, 10) : v);
+      const toDateTime = (v: string, fallbackTime: string) =>
+        v && !v.includes("T") ? `${v}T${fallbackTime}` : v;
+      return {
+        ...f,
+        event: {
+          ...f.event,
+          allDay: checked,
+          start: checked ? toDate(f.event.start) : toDateTime(f.event.start, "09:00"),
+          end: checked ? toDate(f.event.end) : toDateTime(f.event.end, "10:00"),
+        },
+      };
+    });
+  };
 
   const surprise = () => {
     const msg = SURPRISES[Math.floor(Math.random() * SURPRISES.length)];
@@ -159,7 +250,7 @@ export function ContentForms({
         </div>
 
         <Tabs.Root value={type} onValueChange={(v) => setType(v as QRType)}>
-          <Tabs.List className="mb-5 grid grid-cols-4 gap-1.5 sm:grid-cols-7">
+          <Tabs.List className="mb-5 grid grid-cols-3 gap-1.5 sm:grid-cols-5 md:grid-cols-9">
             {ORDER.map((t) => {
               const Ico = TYPE_ICONS[t];
               return (
@@ -361,6 +452,135 @@ export function ContentForms({
                 tip="Use full international format for cross-border scans."
               />
             )}
+
+            {type === "event" && (
+              <>
+                <TextInput
+                  label="Event title"
+                  value={forms.event.title}
+                  onChange={(v) => patch((f) => ({ ...f, event: { ...f.event, title: v } }))}
+                  placeholder="Summer Design Meetup"
+                />
+                <label className="flex cursor-pointer items-center gap-2.5 text-[12.5px] font-bold text-ink-dim">
+                  <input
+                    type="checkbox"
+                    checked={forms.event.allDay}
+                    onChange={(e) => toggleAllDay(e.target.checked)}
+                    className="h-4 w-4 accent-[var(--t-accent)]"
+                  />
+                  All-day event (no specific clock times)
+                </label>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <DateInput
+                    label={forms.event.allDay ? "Start date" : "Start date & time"}
+                    inputType={forms.event.allDay ? "date" : "datetime-local"}
+                    value={forms.event.start}
+                    onChange={(v) => patch((f) => ({ ...f, event: { ...f.event, start: v } }))}
+                  />
+                  <DateInput
+                    label={forms.event.allDay ? "End date (optional)" : "End date & time (optional)"}
+                    inputType={forms.event.allDay ? "date" : "datetime-local"}
+                    value={forms.event.end}
+                    onChange={(v) => patch((f) => ({ ...f, event: { ...f.event, end: v } }))}
+                  />
+                </div>
+                <TextInput
+                  label="Venue / location (optional)"
+                  value={forms.event.location}
+                  onChange={(v) => patch((f) => ({ ...f, event: { ...f.event, location: v } }))}
+                  placeholder="Maker Hall, 123 Main St"
+                />
+                <TextArea
+                  label="Notes / description (optional)"
+                  value={forms.event.description}
+                  onChange={(v) => patch((f) => ({ ...f, event: { ...f.event, description: v } }))}
+                  placeholder="Agenda, entry instructions, or what to bring…"
+                  rows={3}
+                />
+              </>
+            )}
+
+            {type === "location" && (
+              <>
+                <div>
+                  <label
+                    htmlFor="location-paste-input"
+                    className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim"
+                  >
+                    Paste coordinates or map link
+                    <Tip text="Extracts latitude and longitude 100% offline from lat, lng text or Google, Apple, and OpenStreetMap links." />
+                  </label>
+                  <div className="flex gap-2">
+                    <input
+                      id="location-paste-input"
+                      value={pasteRaw}
+                      onChange={(e) => {
+                        setPasteRaw(e.target.value);
+                        if (pasteError) setPasteError("");
+                      }}
+                      onPaste={(e) => {
+                        const text = e.clipboardData.getData("text");
+                        if (text && parseLocationInput(text)) {
+                          e.preventDefault();
+                          extractLocation(text, true);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          extractLocation(pasteRaw);
+                        }
+                      }}
+                      placeholder="37.7749, -122.4194 or https://maps.google.com/?q=..."
+                      className="min-w-0 flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => extractLocation(pasteRaw)}
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface2 px-3.5 py-2 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
+                    >
+                      <ClipboardPaste size={13} /> Extract
+                    </button>
+                  </div>
+                  {pasteError && (
+                    <div className="mt-2">
+                      <Note tone="warn">{pasteError}</Note>
+                    </div>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <TextInput
+                    label="Latitude"
+                    value={forms.location.lat}
+                    onChange={(v) => patch((f) => ({ ...f, location: { ...f.location, lat: v } }))}
+                    placeholder="37.7749"
+                    inputMode="decimal"
+                    tip="Between -90 (South) and 90 (North)."
+                  />
+                  <TextInput
+                    label="Longitude"
+                    value={forms.location.lng}
+                    onChange={(v) => patch((f) => ({ ...f, location: { ...f.location, lng: v } }))}
+                    placeholder="-122.4194"
+                    inputMode="decimal"
+                    tip="Between -180 (West) and 180 (East)."
+                  />
+                </div>
+
+                <TextInput
+                  label="Place label (optional)"
+                  value={forms.location.label}
+                  onChange={(v) => patch((f) => ({ ...f, location: { ...f.location, label: v } }))}
+                  placeholder="Civic Center Plaza"
+                />
+
+                <SegLocationFormat
+                  value={forms.location.format}
+                  onChange={(v) => patch((f) => ({ ...f, location: { ...f.location, format: v } }))}
+                />
+              </>
+            )}
           </Tabs.Content>
         </Tabs.Root>
       </div>
@@ -377,6 +597,7 @@ function TextInput({
   placeholder,
   tip,
   disabled,
+  inputMode,
 }: {
   label: string;
   value: string;
@@ -384,6 +605,7 @@ function TextInput({
   placeholder?: string;
   tip?: string;
   disabled?: boolean;
+  inputMode?: React.HTMLAttributes<HTMLInputElement>["inputMode"];
 }) {
   const id = useId();
   return (
@@ -399,9 +621,41 @@ function TextInput({
         id={id}
         value={value}
         disabled={disabled}
+        inputMode={inputMode}
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
+      />
+    </div>
+  );
+}
+
+function DateInput({
+  label,
+  inputType,
+  value,
+  onChange,
+}: {
+  label: string;
+  inputType: "date" | "datetime-local";
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const id = useId();
+  return (
+    <div>
+      <label
+        htmlFor={id}
+        className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim"
+      >
+        {label}
+      </label>
+      <input
+        id={id}
+        type={inputType}
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-[13px] font-semibold text-ink shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
       />
     </div>
   );
@@ -461,6 +715,42 @@ function SegEnc({
             aria-pressed={value === o.value}
             onClick={() => onChange(o.value)}
             className={`flex-1 rounded-full px-1 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.03em] transition-colors ${
+              value === o.value ? "bg-ink text-bg" : "text-ink-dim hover:text-ink"
+            }`}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function SegLocationFormat({
+  value,
+  onChange,
+}: {
+  value: LocationFormat;
+  onChange: (v: LocationFormat) => void;
+}) {
+  const opts: Array<{ value: LocationFormat; label: string }> = [
+    { value: "geo", label: "geo: URI" },
+    { value: "maps", label: "HTTPS Map URL" },
+  ];
+  return (
+    <div>
+      <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+        Link format
+        <Tip text="geo: opens the native map app on Android. HTTPS Map URL works across both iOS and Android cameras." />
+      </span>
+      <div className="inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1">
+        {opts.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={value === o.value}
+            onClick={() => onChange(o.value)}
+            className={`flex-1 rounded-full px-2 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.03em] transition-colors ${
               value === o.value ? "bg-ink text-bg" : "text-ink-dim hover:text-ink"
             }`}
           >

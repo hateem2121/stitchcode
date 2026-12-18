@@ -11,7 +11,13 @@ import {
   type ThemeId,
 } from "./lib/themes";
 import type { QRType, FormState } from "./lib/payloads";
-import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
+import {
+  DEFAULT_FORMS,
+  buildPayload,
+  mergeFormsWithDefaults,
+  summarize,
+  validate,
+} from "./lib/payloads";
 import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance } from "./lib/qr";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
 import { ToastProvider, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
@@ -486,7 +492,7 @@ function Opener() {
             </Pill>
           </div>
           <div className="mt-10 grid max-w-[440px] grid-cols-3 gap-3">
-            <Stat n={7} label="ways to share" delay={0.5} />
+            <Stat n={9} label="ways to share" delay={0.5} />
             <Stat n={5} label="paper tests" delay={0.65} />
             <Stat n={0} label="data sent out" delay={0.8} />
           </div>
@@ -638,21 +644,20 @@ function Workbench() {
   const payload = useMemo(() => buildPayload(type, forms), [type, forms]);
 
   /* blocking validation problems, checked against the SELECTED EC level so
-     over-capacity payloads surface here instead of silently blanking the
-     preview */
+     invalid forms and over-capacity payloads surface here and block export */
   const validationErrors = useMemo(
-    () => (payload ? validate(type, forms, style.ec) : []),
-    [payload, type, forms, style.ec],
+    () => validate(type, forms, style.ec),
+    [type, forms, style.ec],
   );
 
   const matrix: QRMatrix | null = useMemo(() => {
-    if (!payload) return null;
+    if (!payload || validationErrors.length > 0) return null;
     try {
       return createMatrix(payload, style.ec);
     } catch {
       return null; // payload over capacity for this EC level
     }
-  }, [payload, style.ec]);
+  }, [payload, validationErrors, style.ec]);
 
   /* rasterise the uploaded mark into a module grid for the merge */
   const { grid: logoGrid, n: logoN, warning: logoWarning } = useLogoGrid(
@@ -727,8 +732,8 @@ function Workbench() {
 
   const restore = (item: HistoryItem) => {
     setType(item.type);
-    setForms(item.forms);
     /* merge with defaults so older saved items lacking new fields stay valid */
+    setForms(mergeFormsWithDefaults(item.forms));
     setStyle({ ...DEFAULT_STYLE, ...item.style });
     toast("success", "Build restored from history");
     document.getElementById("studio")?.scrollIntoView({ behavior: "smooth" });
