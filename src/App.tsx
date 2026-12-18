@@ -231,7 +231,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
             <a
               key={href}
               href={href}
-              className="text-[12px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:text-accent2"
+              className="inline-flex min-h-6 items-center py-1 text-[12px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:text-accent2"
             >
               {label}
             </a>
@@ -907,9 +907,10 @@ function Workbench() {
                       {item.type} · {timeAgo(item.ts)}
                     </span>
                     <button
+                      type="button"
                       onClick={() => removeItem(item.id)}
                       aria-label="Delete from history"
-                      className="text-ink-muted transition-colors hover:text-danger"
+                      className="inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center text-ink-muted transition-colors hover:text-danger"
                     >
                       <Trash2 size={12} />
                     </button>

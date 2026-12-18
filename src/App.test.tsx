@@ -22,4 +22,25 @@ describe("App component smoke tests", () => {
     expect(screen.getByText("Message")).toBeInTheDocument();
     expect(screen.getByText("Phone")).toBeInTheDocument();
   });
+
+  it("enforces 24px minimum target size attributes on header links, Tip triggers, and Quick colours", async () => {
+    render(<App />);
+    await act(async () => {});
+
+    for (const label of ["Make a code", "Inside a code", "Tips", "Questions"]) {
+      const link = screen.getByRole("link", { name: label });
+      expect(link).toHaveClass("inline-flex", "min-h-6", "items-center", "py-1");
+    }
+
+    const tipButtons = screen.getAllByRole("button", { name: "More info" });
+    expect(tipButtons.length).toBeGreaterThan(0);
+    for (const btn of tipButtons) {
+      expect(btn).toHaveAttribute("type", "button");
+      expect(btn).toHaveClass("inline-flex", "min-h-6", "min-w-6", "items-center", "justify-center");
+    }
+
+    const honeyPreset = screen.getByTitle("Honey");
+    expect(honeyPreset).toHaveClass("min-h-6", "py-1.5");
+    expect(honeyPreset.parentElement).toHaveClass("gap-2");
+  });
 });

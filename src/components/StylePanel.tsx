@@ -90,7 +90,7 @@ export function StylePanel({
         {/* presets */}
         <div className="mt-4">
           <span className="mb-2 block text-[12px] font-bold text-ink-dim">Quick colours</span>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2">
             {PRESETS.map((p) => {
               const active = style.fg === p.fg && style.bg === p.bg;
               return (
@@ -98,7 +98,7 @@ export function StylePanel({
                   key={p.name}
                   title={p.name}
                   onClick={() => patch({ fg: p.fg, bg: p.bg })}
-                  className={`flex items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
+                  className={`flex min-h-6 items-center gap-1 rounded-full border-[1.5px] py-1.5 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
                     active
                       ? "border-ink bg-ink text-bg shadow-brutal-accent"
                       : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"

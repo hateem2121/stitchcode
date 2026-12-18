@@ -498,12 +498,13 @@ export function Tip({ text, children }: { text: string; children?: ReactNode }) 
           <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
         ) : (
           <RadixTooltip.Trigger asChild>
-            <span
-              tabIndex={0}
-              className="inline-flex cursor-help items-center text-ink-muted hover:text-accent"
+            <button
+              type="button"
+              aria-label="More info"
+              className="inline-flex min-h-6 min-w-6 cursor-help items-center justify-center rounded-full text-ink-muted hover:text-accent"
             >
-              <Info size={12} />
-            </span>
+              <Info size={12} aria-hidden="true" />
+            </button>
           </RadixTooltip.Trigger>
         )}
         <RadixTooltip.Portal>
