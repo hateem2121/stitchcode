@@ -9,7 +9,6 @@ export type DotStyle = "square" | "rounded" | "dots";
 export type CornerStyle = "square" | "rounded";
 
 export interface QRRenderOptions {
-  ec: ECLevel;
   /** quiet zone, in modules — spec minimum is 4 */
   margin: number;
   fg: string;
@@ -30,8 +29,6 @@ export interface QRRenderOptions {
   /** sub-pixels per module in logoGrid (stitch: 3, inlay: 1) */
   logoRes: number;
   logoMode: "stitch" | "inlay";
-  /** logo region as fraction of the code width (0.1 – 0.5) */
-  logoScale: number;
 }
 
 /**
@@ -204,12 +201,12 @@ export interface QRMatrix {
 
 export const EC_INFO: Record<
   ECLevel,
-  { label: string; recovery: string; capacity: string; pct: number }
+  { label: string; recovery: string; capacity: string }
 > = {
-  L: { label: "Low", recovery: "≈ 7% damage", capacity: "100% capacity", pct: 100 },
-  M: { label: "Medium", recovery: "≈ 15% damage", capacity: "≈ 79% capacity", pct: 79 },
-  Q: { label: "High", recovery: "≈ 25% damage", capacity: "≈ 58% capacity", pct: 58 },
-  H: { label: "Max", recovery: "≈ 30% damage", capacity: "≈ 43% capacity", pct: 43 },
+  L: { label: "Low", recovery: "≈ 7% damage", capacity: "100% capacity" },
+  M: { label: "Medium", recovery: "≈ 15% damage", capacity: "≈ 79% capacity" },
+  Q: { label: "High", recovery: "≈ 25% damage", capacity: "≈ 58% capacity" },
+  H: { label: "Max", recovery: "≈ 30% damage", capacity: "≈ 43% capacity" },
 };
 
 /* ------------------------------------------------------------------ */

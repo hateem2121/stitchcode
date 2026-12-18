@@ -102,7 +102,6 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
             logoN: n,
             logoRes: res,
             logoMode: st.logoMode,
-            logoScale: st.logoScale,
           };
         }
         setThumb(renderSVG(m, opts, 96));
@@ -368,7 +367,7 @@ function useStitchedSVG(payload: string, scale: number, stitched: boolean, px = 
         setSvg(
           renderSVG(
             m,
-            { ...base, logoGrid: grid, logoN: n, logoRes: 3, logoMode: "stitch", logoScale: scale },
+            { ...base, logoGrid: grid, logoN: n, logoRes: 3, logoMode: "stitch" },
             px,
           ),
         );

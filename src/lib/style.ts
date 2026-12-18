@@ -65,7 +65,6 @@ export function toRenderOptions(
   bgOverride?: string,
 ): QRRenderOptions {
   return {
-    ec: s.ec,
     margin: s.margin,
     fg: s.fg,
     bg: bgOverride ?? s.bg,
@@ -75,6 +74,5 @@ export function toRenderOptions(
     logoN,
     logoRes: s.logoMode === "stitch" ? 3 : 1,
     logoMode: s.logoMode,
-    logoScale: s.logoScale,
   };
 }

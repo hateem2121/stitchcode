@@ -210,7 +210,6 @@ export function Anatomy() {
     const svgStr = renderSVG(
       m,
       {
-        ec: "H",
         margin: 3,
         fg: "#141412",
         bg: "#ffffff",
@@ -220,7 +219,6 @@ export function Anatomy() {
         logoN: 0,
         logoRes: 1,
         logoMode: "stitch",
-        logoScale: 0,
       },
       560,
     );
