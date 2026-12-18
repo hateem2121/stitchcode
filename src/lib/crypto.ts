@@ -183,8 +183,6 @@ interface WrapMeta {
   iterations?: number;
   /** b64(iv | wrapped DEK) */
   wrappedDek: string;
-  /** b64(iv | sealed verifier string) — passphrase tier only */
-  verifier?: string;
 }
 
 interface MetaRecord {
@@ -206,16 +204,6 @@ let sessionDekRaw: Uint8Array | null = null;
 let vaultState: VaultStatus = "missing";
 let wrapMode: WrapMeta["mode"] = "device";
 let opened = false;
-
-export function vaultStatus(): VaultStatus {
-  return vaultState;
-}
-
-/** True when a passphrase must unlock the vault (passphrase tier, not yet
- *  unlocked this session). */
-export function isLocked(): boolean {
-  return vaultState === "locked";
-}
 
 /** True when the vault is protected by a passphrase (either tier of lock). */
 export function isPassphraseProtected(): boolean {
@@ -448,7 +436,6 @@ export async function setPassphrase(pass: string): Promise<boolean> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const kek = await passphraseToKek(pass, salt);
   const wrappedDek = await seal(kek, sessionDekRaw);
-  const verifier = await seal(kek, new TextEncoder().encode("stitchcode-verifier"));
   const meta: MetaRecord = {
     v: 2,
     wrap: {
@@ -456,7 +443,6 @@ export async function setPassphrase(pass: string): Promise<boolean> {
       salt: bytesToB64(salt),
       iterations: PBKDF2_ITERATIONS,
       wrappedDek,
-      verifier,
     },
   };
   await idbPut(META_KEY, meta);
