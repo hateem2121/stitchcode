@@ -4,6 +4,7 @@ import { Plus, ShieldCheck, Ruler, Contrast, Aperture, Printer, BookOpen, Micros
 import { Reveal, Tele, Decode } from "./ui";
 import DOMPurify from "dompurify";
 import { createMatrix, renderSVG } from "../lib/qr";
+import { siteUrl } from "../lib/site";
 import { FAQS } from "../data/siteMetadata";
 
 /* ------------------------------------------------------------------ */
@@ -169,9 +170,10 @@ export function FAQ() {
 /* ------------------------------------------------------------------ */
 /* Anatomy — an interactive tour of a real code's working parts        */
 /* ------------------------------------------------------------------ */
-const ANATOMY_PAYLOAD =
-  "https://stitchcode.run/inside-a-qr-code?finders=7x7-corner-squares&timing=alternating-line" +
-  "&alignment=5x5-target&version=name-tag&format=safety-bits&data=your-message-lives-here";
+const ANATOMY_PAYLOAD = siteUrl(
+  "inside-a-qr-code?finders=7x7-corner-squares&timing=alternating-line" +
+    "&alignment=5x5-target&version=name-tag&format=safety-bits&data=your-message-lives-here",
+);
 
 interface AnatomyPart {
   id: string;
