@@ -63,7 +63,6 @@ describe("decode round-trip (render → scan)", () => {
       const svg = renderSVG(
         matrix,
         {
-          ec: "Q",
           margin: 4,
           fg: "#1c1c1a",
           bg: "#ffffff",
@@ -73,7 +72,6 @@ describe("decode round-trip (render → scan)", () => {
           logoN,
           logoRes,
           logoMode: "stitch",
-          logoScale: 1.0,
         },
         560,
       );
