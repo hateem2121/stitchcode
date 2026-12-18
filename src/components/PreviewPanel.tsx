@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as RadixDialog from "@radix-ui/react-dialog";
 import DOMPurify from "dompurify";
 import { decodeQR } from "../lib/decode";
-import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2 } from "lucide-react";
+import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2, Search } from "lucide-react";
 import type { QRMatrix } from "../lib/qr";
 import {
   canvasToBlob,
@@ -67,6 +67,8 @@ export function PreviewPanel({
     ms?: number;
   } | null>(null);
   const decodeReq = useRef(0);
+  const [loupeOn, setLoupeOn] = useState(false);
+  const onToggleLoupe = () => setLoupeOn((v) => !v);
   const sub = SUBSTRATES.find((s) => s.id === substrate)!;
 
   /* style state → renderer options (merged-logo grid included) */
@@ -336,7 +338,7 @@ export function PreviewPanel({
                 type="button"
                 aria-pressed={substrate === s.id}
                 onClick={() => setSubstrate(s.id)}
-                className={`flex items-center gap-1.5 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
+                className={`flex min-h-[28px] items-center gap-1.5 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
                   substrate === s.id
                     ? "border-ink bg-ink text-bg shadow-brutal-accent"
                     : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
@@ -351,16 +353,36 @@ export function PreviewPanel({
 
         {/* QR viewport on substrate */}
         <div
-          className={`scan-sweep relative mx-5 mt-3.5 flex items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink p-6 ${sub.cls}`}
+          className={`scan-sweep relative mx-5 mt-3.5 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-5 pb-6 pt-3.5 ${sub.cls}`}
         >
-          <span className="absolute left-3 top-3 z-[2] -rotate-2 border border-ink/25 bg-surface/85 px-2 py-[3px] font-mono text-[8.5px] font-bold uppercase tracking-[0.16em] text-ink-dim">
-            on {sub.label.toLowerCase()} · {sub.finish}
-          </span>
+          <div className="relative z-[2] mb-3 flex w-full items-center justify-between gap-2">
+            <span className="-rotate-1 border border-ink/25 bg-surface/90 px-2 py-[3px] font-mono text-[8.5px] font-bold uppercase tracking-[0.16em] text-ink-dim">
+              on {sub.label.toLowerCase()} · {sub.finish}
+            </span>
+            {matrix && (
+              <button
+                type="button"
+                aria-pressed={loupeOn}
+                aria-label={loupeOn ? "Turn off QR magnifier" : "Magnify QR code"}
+                onClick={onToggleLoupe}
+                className={`inline-flex min-h-[28px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] px-2.5 py-1 font-mono text-[10.5px] font-bold transition-colors ${
+                  loupeOn
+                    ? "border-ink bg-ink text-bg shadow-brutal-accent"
+                    : "border-ink bg-surface/95 text-ink hover:bg-ink hover:text-bg"
+                }`}
+              >
+                <Search size={12} aria-hidden="true" />
+                Magnify
+              </button>
+            )}
+          </div>
           {matrix ? (
             <PrintLoupe
               printed={printed}
               substrateColor={sub.color}
               previewKey={`${payload}:${style.fg}:${style.bg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
+              ariaLabel={`Live QR code preview on ${sub.label.toLowerCase()} ${sub.finish} for ${payload.length > 80 ? `${payload.slice(0, 77)}…` : payload}`}
+              loupeOn={loupeOn}
             />
           ) : (
             <div className="flex aspect-square w-full max-w-[300px] flex-col items-center justify-center gap-3 rounded-[10px] border-[1.5px] border-dashed border-ink/30 bg-surface/70 text-center backdrop-blur-[1px]">
@@ -410,7 +432,10 @@ export function PreviewPanel({
 
         {/* scan-safety report */}
         {matrix && (
-          <div className="mx-5 mt-4 overflow-hidden rounded-[12px] border-[1.5px] border-line">
+          <div
+            aria-live="polite"
+            className="mx-5 mt-4 overflow-hidden rounded-[12px] border-[1.5px] border-line"
+          >
             <div className="flex items-center justify-between border-b-[1.5px] border-line bg-surface2/60 px-4 py-2">
               <span className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-ink-muted">
                 <Gauge size={12} /> Scan checks
@@ -456,7 +481,7 @@ export function PreviewPanel({
                     <button
                       type="button"
                       onClick={onAutoFix}
-                      className="ml-auto flex shrink-0 items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.04] active:scale-95"
+                      className="ml-auto flex min-h-[28px] shrink-0 items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.04] active:scale-95"
                     >
                       <Sparkles size={11} /> Fix it for me
                     </button>
@@ -490,9 +515,10 @@ export function PreviewPanel({
               onClick={onCopy}
               disabled={!matrix}
               title="Copy to clipboard"
+              aria-label="Copy QR code to clipboard"
               className="!px-4"
             >
-              <Copy size={15} />
+              <Copy size={15} aria-hidden="true" />
             </Pill>
             {canShare && (
               <Pill
@@ -500,9 +526,10 @@ export function PreviewPanel({
                 onClick={onShare}
                 disabled={!matrix}
                 title="Send to a friend"
+                aria-label="Share QR code"
                 className="!px-4"
               >
-                <Share2 size={15} />
+                <Share2 size={15} aria-hidden="true" />
               </Pill>
             )}
             <Pill
@@ -510,8 +537,9 @@ export function PreviewPanel({
               onClick={() => setSheet(true)}
               disabled={!matrix}
               title="Open a ready-to-print sheet"
+              aria-label="Print QR code"
             >
-              <Printer size={15} /> <span className="hidden sm:inline">Print it</span>
+              <Printer size={15} aria-hidden="true" /> <span className="hidden sm:inline">Print it</span>
             </Pill>
           </div>
           {matrix && (
@@ -686,7 +714,7 @@ function PrintSheet({
                 <Meta label="Content" value={excerpt} />
               </div>
 
-              <div className="mt-8 flex items-center justify-between gap-3 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-neutral-400">
+              <div className="mt-8 flex items-center justify-between gap-3 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-neutral-600">
                 <span>Print at 100% scale — never “fit to page”</span>
                 <span>generated locally · nothing sent</span>
               </div>
@@ -701,7 +729,7 @@ function PrintSheet({
 function Meta({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0">
-      <p className="font-mono text-[8.5px] font-bold uppercase tracking-[0.18em] text-neutral-400">
+      <p className="font-mono text-[8.5px] font-bold uppercase tracking-[0.18em] text-neutral-600">
         {label}
       </p>
       <p className="mt-0.5 truncate font-mono text-[11px] font-bold text-neutral-800">{value}</p>
