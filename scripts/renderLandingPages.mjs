@@ -16,7 +16,7 @@ const OG_IMAGE_URL =
 export function loadB2BData(rootDir = process.cwd()) {
   const raw = readFileSync(resolve(rootDir, "src/data/b2bPages.json"), "utf8");
   const data = JSON.parse(raw);
-  const envSiteUrl = process.env.SITE_URL?.trim().replace(/\/+$/, "");
+  const envSiteUrl = (process.env.VITE_SITE_URL || process.env.SITE_URL)?.trim().replace(/\/+$/, "");
   return {
     ...data,
     siteBaseUrl: envSiteUrl || data.siteBaseUrl.replace(/\/+$/, ""),

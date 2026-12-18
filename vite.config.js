@@ -9,6 +9,36 @@ import {
   render404Page,
   renderB2BLandingPage,
 } from "./scripts/renderLandingPages.mjs";
+import {
+  DEFAULT_SITE_URL,
+  buildJsonLdGraph,
+  serializeJsonLd,
+} from "./src/data/siteMetadata.ts";
+
+/**
+ * Emits sw.js with its VERSION stamped from package.json at build time —
+ * the manual bump in the worker source could (and did) drift behind
+ * releases, leaving PWA users on stale caches.
+ */
+function serviceWorkerVersionPlugin() {
+  let version = "0.0.0";
+  let template = "";
+  return {
+    name: "stitchcode-sw-version",
+    apply: "build",
+    buildStart() {
+      version = JSON.parse(readFileSync("./package.json", "utf8")).version;
+      template = readFileSync("./scripts/sw.template.js", "utf8");
+    },
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "sw.js",
+        source: template.replace("__SW_VERSION__", `v${version}`),
+      });
+    },
+  };
+}
 
 const b2bData = loadB2BData();
 const b2bInputs = Object.fromEntries(
@@ -71,26 +101,34 @@ function routeManifestPlugin() {
 }
 
 /**
- * Emits sw.js with its VERSION stamped from package.json at build time —
- * the manual bump in the worker source could (and did) drift behind
- * releases, leaving PWA users on stale caches.
+ * Injects the single-source schema.org JSON-LD @graph into the root index.html
+ * (while B2B landing pages embed their own page-specific JSON-LD graphs and
+ * routeManifestPlugin emits the complete multi-page sitemap.xml).
  */
-function serviceWorkerVersionPlugin() {
+function seoMetadataPlugin() {
   let version = "0.0.0";
-  let template = "";
+  let siteUrl = DEFAULT_SITE_URL;
   return {
-    name: "stitchcode-sw-version",
+    name: "stitchcode-seo-metadata",
     apply: "build",
     buildStart() {
       version = JSON.parse(readFileSync("./package.json", "utf8")).version;
-      template = readFileSync("./scripts/sw.template.js", "utf8");
+      siteUrl = process.env.VITE_SITE_URL || process.env.SITE_URL || DEFAULT_SITE_URL;
     },
-    generateBundle() {
-      this.emitFile({
-        type: "asset",
-        fileName: "sw.js",
-        source: template.replace("__SW_VERSION__", `v${version}`),
-      });
+    transformIndexHtml(html, ctx) {
+      const normalizedPath = ctx.path.replaceAll("\\", "/");
+      if (normalizedPath !== "/index.html" && normalizedPath !== "/") {
+        return html;
+      }
+      const jsonLd = serializeJsonLd(buildJsonLdGraph(version, siteUrl));
+      return [
+        {
+          tag: "script",
+          attrs: { type: "application/ld+json" },
+          children: jsonLd,
+          injectTo: "head",
+        },
+      ];
     },
   };
 }
@@ -125,6 +163,7 @@ export default defineConfig({
     devCspPlugin(),
     serviceWorkerVersionPlugin(),
     routeManifestPlugin(),
+    seoMetadataPlugin(),
   ],
   base: "./",
   server: {
