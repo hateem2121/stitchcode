@@ -116,14 +116,19 @@ export default defineConfig({
       },
       output: {
         // Whole-path-segment matching (the old substring `includes` also
-        // captured unrelated packages). jsQR group disappears with the
-        // barcode-detector swap.
-        advancedChunks: {
+        // captured unrelated packages). Keep statically imported `dompurify`
+        // separate from lazily imported `barcode-detector` / `zxing-wasm` so
+        // startup does not preload the decoder fallback.
+        codeSplitting: {
           groups: [
             { name: "vendor-react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: "vendor-motion", test: /node_modules[\\/](motion|framer-motion)[\\/]/ },
             { name: "vendor-ui", test: /node_modules[\\/](@radix-ui|lucide-react|@dnd-kit)[\\/]/ },
-            { name: "vendor-qr", test: /node_modules[\\/](qrcode|dompurify|barcode-detector|zxing-wasm)[\\/]/ },
+            { name: "vendor-dompurify", test: /node_modules[\\/]dompurify[\\/]/ },
+            {
+              name: "vendor-barcode-detector",
+              test: /node_modules[\\/](barcode-detector|zxing-wasm)[\\/]/,
+            },
           ],
         },
       },
