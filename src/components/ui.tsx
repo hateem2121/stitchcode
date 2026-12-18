@@ -13,7 +13,7 @@ import { motion, AnimatePresence } from "motion/react";
 import * as RadixAlertDialog from "@radix-ui/react-alert-dialog";
 import * as RadixSelect from "@radix-ui/react-select";
 import * as RadixTooltip from "@radix-ui/react-tooltip";
-import { Check, ChevronDown, Info, AlertTriangle, CheckCircle2, X } from "lucide-react";
+import { Check, ChevronDown, Info, TriangleAlert, CircleCheck, X } from "lucide-react";
 import { isValidHex } from "../lib/qr";
 import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
 
@@ -95,8 +95,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
                 t.action ? "py-2 pl-4 pr-2" : "px-4 py-2.5"
               }`}
             >
-              {t.kind === "success" && <CheckCircle2 size={15} className="shrink-0 text-ok" />}
-              {t.kind === "error" && <AlertTriangle size={15} className="shrink-0 text-danger" />}
+              {t.kind === "success" && <CircleCheck size={15} className="shrink-0 text-ok" />}
+              {t.kind === "error" && <TriangleAlert size={15} className="shrink-0 text-danger" />}
               {t.kind === "info" && <Info size={15} className="shrink-0 text-accent" />}
               <span className="min-w-0 flex-1 truncate">{t.msg}</span>
               {t.action && (
@@ -468,7 +468,7 @@ export function Seg<T extends string>({
             title={o.title}
             onClick={() => onChange(o.value)}
             className={`relative flex-1 rounded-full px-2 py-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.05em] transition-colors ${
-              active ? "text-accent-ink" : "text-ink-dim hover:text-ink"
+              active ? "text-bg" : "text-ink-dim hover:text-ink"
             }`}
           >
             {active && (
@@ -555,9 +555,9 @@ export function ColorField({
   return (
     <div>
       <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">{label}</span>
-      <div className="flex min-h-[44px] items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface px-2 py-1 focus-within:shadow-brutal-sm">
+      <div className="flex min-h-[44px] items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface px-2 py-1 focus-within:shadow-brutal-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink has-[:focus-visible]:outline-offset-2">
         <label
-          className="relative h-7 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full border border-ink"
+          className="relative h-7 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full border border-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink has-[:focus-visible]:outline-offset-2"
           style={{ background: value }}
         >
           <input
@@ -582,7 +582,7 @@ export function ColorField({
           spellCheck={false}
           aria-label={`${label} hex value`}
           placeholder="#1c1c1a"
-          className="min-h-[34px] w-full bg-transparent py-1 font-mono text-[12.5px] font-bold uppercase text-ink outline-none"
+          className="min-h-[34px] w-full rounded-full bg-transparent px-1 py-1 font-mono text-[12.5px] font-bold uppercase text-ink"
         />
       </div>
     </div>
