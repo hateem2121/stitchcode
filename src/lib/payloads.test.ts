@@ -178,6 +178,117 @@ describe("payloads.ts", () => {
         }),
       ).toEqual(["Recipient isn't a valid email"]);
     });
+
+    it("reports capacity errors with byte limits across payload types", () => {
+      const oversized = "a".repeat(1300);
+
+      const textIssues = validate("text", { ...baseForm, text: oversized }, "H");
+      expect(textIssues).toEqual([
+        "Text exceeds the H level's maximum capacity (1273 bytes). Shorten the message or lower the Safety level.",
+      ]);
+      expect(validate("text", { ...baseForm, text: oversized }, "L")).toEqual([]);
+
+      const wifiIssues = validate(
+        "wifi",
+        {
+          ...baseForm,
+          wifi: { ssid: oversized, password: "secret", encryption: "WPA", hidden: false },
+        },
+        "H",
+      );
+      expect(wifiIssues).toEqual([
+        "WiFi credentials exceed the H level's maximum capacity (1273 bytes). Use shorter SSID/password or lower the Safety level.",
+      ]);
+
+      const vcardIssues = validate(
+        "vcard",
+        {
+          ...baseForm,
+          vcard: { ...baseForm.vcard, firstName: "Jane", org: oversized },
+        },
+        "H",
+      );
+      expect(vcardIssues).toEqual([
+        "Contact card exceeds the H level's maximum capacity (1273 bytes). Remove some fields or lower the Safety level.",
+      ]);
+
+      const emailIssues = validate(
+        "email",
+        {
+          ...baseForm,
+          email: { to: "user@example.com", subject: "Hi", body: oversized },
+        },
+        "H",
+      );
+      expect(emailIssues).toEqual([
+        "Email draft exceeds the H level's maximum capacity (1273 bytes). Shorten subject/body or lower the Safety level.",
+      ]);
+
+      const smsIssues = validate(
+        "sms",
+        {
+          ...baseForm,
+          sms: { number: "+1 (555) 123-4567", message: oversized },
+        },
+        "H",
+      );
+      expect(smsIssues).toEqual([
+        "Message exceeds the H level's maximum capacity (1273 bytes). Shorten the text or lower the Safety level.",
+      ]);
+
+      const phoneIssues = validate("phone", { ...baseForm, phone: `+${"1".repeat(1300)}` }, "H");
+      expect(phoneIssues).toEqual([
+        "Phone number exceeds the H level's maximum capacity (1273 bytes). Shorten the number or lower the Safety level.",
+      ]);
+    });
+
+    it("accumulates missing-field and capacity errors together for wifi", () => {
+      const missingSsidAndTooLong = validate(
+        "wifi",
+        {
+          ...baseForm,
+          wifi: { ssid: "   ", password: "p".repeat(1300), encryption: "WPA", hidden: false },
+        },
+        "H",
+      );
+      expect(missingSsidAndTooLong).toEqual([
+        "Network name (SSID) is required",
+        "WiFi credentials exceed the H level's maximum capacity (1273 bytes). Use shorter SSID/password or lower the Safety level.",
+      ]);
+
+      const missingPasswordAndTooLong = validate(
+        "wifi",
+        {
+          ...baseForm,
+          wifi: { ssid: "s".repeat(1300), password: "", encryption: "WPA", hidden: false },
+        },
+        "H",
+      );
+      expect(missingPasswordAndTooLong).toEqual([
+        "Password required for WPA / WEP",
+        "WiFi credentials exceed the H level's maximum capacity (1273 bytes). Use shorter SSID/password or lower the Safety level.",
+      ]);
+    });
+
+    it("validates phone digit counts for sms and phone payloads", () => {
+      expect(validate("sms", { ...baseForm, sms: { number: "", message: "hi" } })).toEqual([
+        "Enter a valid phone number",
+      ]);
+      expect(validate("sms", { ...baseForm, sms: { number: "+1-2", message: "hi" } })).toEqual([
+        "Enter a valid phone number",
+      ]);
+      expect(validate("sms", { ...baseForm, sms: { number: "(91) 1", message: "hi" } })).toEqual(
+        [],
+      );
+
+      expect(validate("phone", { ...baseForm, phone: "  " })).toEqual([
+        "Enter a valid phone number",
+      ]);
+      expect(validate("phone", { ...baseForm, phone: "+12" })).toEqual([
+        "Enter a valid phone number",
+      ]);
+      expect(validate("phone", { ...baseForm, phone: "+1 (555) 123-4567" })).toEqual([]);
+    });
   });
 
   describe("summarize", () => {

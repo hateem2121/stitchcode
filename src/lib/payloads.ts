@@ -2,7 +2,7 @@
 /* QR payload builders — the exact strings encoded into each code      */
 /* ------------------------------------------------------------------ */
 
-import type { ECLevel } from "./qr";
+import { byteLength, type ECLevel } from "./qr";
 
 export type QRType = "url" | "text" | "wifi" | "vcard" | "email" | "sms" | "phone";
 
@@ -82,6 +82,14 @@ function vcardEscape(v: string): string {
   return v.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/([;,])/g, "\\$1");
 }
 
+function stripPhoneChars(raw: string): string {
+  return raw.replace(/[^\d+]/g, "");
+}
+
+function hasValidPhoneDigits(raw: string): boolean {
+  return raw.replace(/[^\d]/g, "").length >= 3;
+}
+
 export function normalizeUrl(raw: string): string {
   const v = raw.trim();
   if (!v) return "";
@@ -131,7 +139,7 @@ export function buildPayload(type: QRType, f: FormState): string {
       ];
       if (v.org) lines.push(`ORG:${vcardEscape(v.org)}`);
       if (v.title) lines.push(`TITLE:${vcardEscape(v.title)}`);
-      if (v.phone) lines.push(`TEL;TYPE=CELL:${v.phone.replace(/[^\d+]/g, "")}`);
+      if (v.phone) lines.push(`TEL;TYPE=CELL:${stripPhoneChars(v.phone)}`);
       if (v.email) lines.push(`EMAIL:${vcardEscape(v.email.trim())}`);
       if (v.website) {
         const u = normalizeUrl(v.website);
@@ -152,9 +160,9 @@ export function buildPayload(type: QRType, f: FormState): string {
     case "sms":
       // De-facto SMSTO convention (ZXing/Android) uses the raw message text —
       // percent-encoding makes many readers show literal %20/%0A.
-      return `SMSTO:${f.sms.number.replace(/[^\d+]/g, "")}:${f.sms.message}`;
+      return `SMSTO:${stripPhoneChars(f.sms.number)}:${f.sms.message}`;
     case "phone":
-      return `tel:${f.phone.replace(/[^\d+]/g, "")}`;
+      return `tel:${stripPhoneChars(f.phone)}`;
   }
 }
 
@@ -172,6 +180,17 @@ const MAX_PAYLOAD_BYTES: Record<ECLevel, number> = {
   H: 1273, // Max (~30% recovery) - recommended for logo inlays
 };
 
+function checkCapacity(
+  payload: string,
+  ec: ECLevel,
+  subject: string,
+  advice: string,
+): string | null {
+  const max = MAX_PAYLOAD_BYTES[ec];
+  if (byteLength(payload) <= max) return null;
+  return `${subject} the ${ec} level's maximum capacity (${max} bytes). ${advice}`;
+}
+
 /** Returns a list of blocking problems. Empty = payload is encodeable.
  *  Capacity is checked against the SELECTED error-correction level — a
  *  payload that fits at L may not fit at H, and the preview must say so
@@ -185,23 +204,23 @@ export function validate(type: QRType, f: FormState, ec: ECLevel = "L"): string[
       if (/\s/.test(u) || !isValidHref(u)) {
         return ["That doesn't parse as a valid URL"];
       }
-      const bytes = new TextEncoder().encode(u).length;
-      if (bytes > MAX_PAYLOAD_BYTES[ec]) {
-        return [
-          `URL exceeds the ${ec} level's maximum capacity (${MAX_PAYLOAD_BYTES[ec]} bytes). Shorten the URL or lower the Safety level.`,
-        ];
-      }
-      return [];
+      const capacityIssue = checkCapacity(
+        u,
+        ec,
+        "URL exceeds",
+        "Shorten the URL or lower the Safety level.",
+      );
+      return capacityIssue ? [capacityIssue] : [];
     }
     case "text": {
       if (!f.text.trim()) return ["Type something to encode"];
-      const bytes = new TextEncoder().encode(f.text).length;
-      if (bytes > MAX_PAYLOAD_BYTES[ec]) {
-        return [
-          `Text exceeds the ${ec} level's maximum capacity (${MAX_PAYLOAD_BYTES[ec]} bytes). Shorten the message or lower the Safety level.`,
-        ];
-      }
-      return [];
+      const capacityIssue = checkCapacity(
+        f.text,
+        ec,
+        "Text exceeds",
+        "Shorten the message or lower the Safety level.",
+      );
+      return capacityIssue ? [capacityIssue] : [];
     }
     case "wifi": {
       const issues: string[] = [];
@@ -209,13 +228,13 @@ export function validate(type: QRType, f: FormState, ec: ECLevel = "L"): string[
       if (f.wifi.encryption !== "nopass" && !f.wifi.password)
         issues.push("Password required for WPA / WEP");
 
-      const testPayload = buildPayload("wifi", f);
-      const bytes = new TextEncoder().encode(testPayload).length;
-      if (bytes > MAX_PAYLOAD_BYTES[ec]) {
-        issues.push(
-          `WiFi credentials exceed the ${ec} level's maximum capacity. Use shorter SSID/password or lower the Safety level.`,
-        );
-      }
+      const capacityIssue = checkCapacity(
+        buildPayload("wifi", f),
+        ec,
+        "WiFi credentials exceed",
+        "Use shorter SSID/password or lower the Safety level.",
+      );
+      if (capacityIssue) issues.push(capacityIssue);
       return issues;
     }
     case "vcard": {
@@ -224,51 +243,47 @@ export function validate(type: QRType, f: FormState, ec: ECLevel = "L"): string[
       if (f.vcard.email && !EMAIL_RE.test(f.vcard.email.trim()))
         return ["The contact email looks invalid"];
 
-      const testPayload = buildPayload("vcard", f);
-      const bytes = new TextEncoder().encode(testPayload).length;
-      if (bytes > MAX_PAYLOAD_BYTES[ec]) {
-        return [
-          `Contact card exceeds the ${ec} level's maximum capacity. Remove some fields or lower the Safety level.`,
-        ];
-      }
-      return [];
+      const capacityIssue = checkCapacity(
+        buildPayload("vcard", f),
+        ec,
+        "Contact card exceeds",
+        "Remove some fields or lower the Safety level.",
+      );
+      return capacityIssue ? [capacityIssue] : [];
     }
     case "email": {
       if (!f.email.to.trim()) return ["Recipient address is required"];
       if (!EMAIL_RE.test(f.email.to.trim())) return ["Recipient isn't a valid email"];
 
-      const testPayload = buildPayload("email", f);
-      const bytes = new TextEncoder().encode(testPayload).length;
-      if (bytes > MAX_PAYLOAD_BYTES[ec]) {
-        return [
-          `Email draft exceeds the ${ec} level's maximum capacity. Shorten subject/body or lower the Safety level.`,
-        ];
-      }
-      return [];
+      const capacityIssue = checkCapacity(
+        buildPayload("email", f),
+        ec,
+        "Email draft exceeds",
+        "Shorten subject/body or lower the Safety level.",
+      );
+      return capacityIssue ? [capacityIssue] : [];
     }
     case "sms": {
-      const digits = f.sms.number.replace(/[^\d]/g, "");
-      if (digits.length < 3) return ["Enter a valid phone number"];
+      if (!hasValidPhoneDigits(f.sms.number)) return ["Enter a valid phone number"];
 
-      const testPayload = buildPayload("sms", f);
-      const bytes = new TextEncoder().encode(testPayload).length;
-      if (bytes > MAX_PAYLOAD_BYTES[ec]) {
-        return [
-          `Message exceeds the ${ec} level's maximum capacity. Shorten the text or lower the Safety level.`,
-        ];
-      }
-      return [];
+      const capacityIssue = checkCapacity(
+        buildPayload("sms", f),
+        ec,
+        "Message exceeds",
+        "Shorten the text or lower the Safety level.",
+      );
+      return capacityIssue ? [capacityIssue] : [];
     }
     case "phone": {
-      const digits = f.phone.replace(/[^\d]/g, "");
-      if (digits.length < 3) return ["Enter a valid phone number"];
+      if (!hasValidPhoneDigits(f.phone)) return ["Enter a valid phone number"];
 
-      const testPayload = buildPayload("phone", f);
-      const bytes = new TextEncoder().encode(testPayload).length;
-      if (bytes > MAX_PAYLOAD_BYTES[ec]) {
-        return ["Phone number format exceeds capacity."];
-      }
-      return [];
+      const capacityIssue = checkCapacity(
+        buildPayload("phone", f),
+        ec,
+        "Phone number exceeds",
+        "Shorten the number or lower the Safety level.",
+      );
+      return capacityIssue ? [capacityIssue] : [];
     }
   }
 }
