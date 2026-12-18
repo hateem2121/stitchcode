@@ -236,6 +236,7 @@ export function ContentForms({
                   <div>
                     <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Security</span>
                     <Seg<"WPA" | "WEP" | "nopass">
+                      aria-label="Security"
                       value={forms.wifi.encryption}
                       onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, encryption: v } }))}
                       options={[

@@ -36,7 +36,7 @@ describe("Seg component", () => {
 
   it("renders active option with text-bg over the bg-ink pill and WAI-ARIA radio attributes", () => {
     const onChange = vi.fn();
-    render(<Seg value="rounded" onChange={onChange} options={options} />);
+    render(<Seg aria-label="Dot style" value="rounded" onChange={onChange} options={options} />);
 
     const group = screen.getByRole("radiogroup");
     expect(group).toBeInTheDocument();
@@ -61,7 +61,7 @@ describe("Seg component", () => {
 
   it("calls onChange when an option is clicked", () => {
     const onChange = vi.fn();
-    render(<Seg value="square" onChange={onChange} options={options} />);
+    render(<Seg aria-label="Dot style" value="square" onChange={onChange} options={options} />);
 
     fireEvent.click(screen.getByRole("radio", { name: "Dots" }));
     expect(onChange).toHaveBeenCalledWith("dots");
@@ -69,7 +69,7 @@ describe("Seg component", () => {
 
   it("supports arrow-key, Home, and End navigation with roving focus", () => {
     const onChange = vi.fn();
-    render(<Seg value="square" onChange={onChange} options={options} />);
+    render(<Seg aria-label="Dot style" value="square" onChange={onChange} options={options} />);
 
     const group = screen.getByRole("radiogroup");
     const rounded = screen.getByRole("radio", { name: "Rounded" });
