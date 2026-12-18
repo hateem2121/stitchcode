@@ -14,7 +14,7 @@ import {
 } from "../lib/qr";
 import { toRenderOptions, type StyleState } from "../lib/style";
 import { INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
-import { IndustrialCard, PassFail, Pill, SpecCell, Tele, useToast } from "./ui";
+import { IndustrialCard, PassFail, Pill, SpecCell, Tele, Tip, useToast } from "./ui";
 
 const SUBSTRATES = [
   { id: "white", label: "White", finish: "paper", cls: "sub-white", color: "#ffffff" },
@@ -522,41 +522,48 @@ export function PreviewPanel({
 
         {/* export */}
         <div className="p-5">
-          <div className="flex flex-col gap-2.5 sm:flex-row">
-            <Pill onClick={onDownloadPng} disabled={!matrix} className="flex-1">
+          <div className="flex flex-wrap gap-2.5">
+            <Pill onClick={onDownloadPng} disabled={!matrix} className="min-w-[140px] flex-1 whitespace-nowrap">
               <Download size={15} /> Save image
             </Pill>
-            <Pill variant="dark" onClick={onDownloadSvg} disabled={!matrix} className="flex-1">
+            <Pill variant="dark" onClick={onDownloadSvg} disabled={!matrix} className="min-w-[130px] flex-1 whitespace-nowrap">
               <ImageIcon size={15} /> Save SVG
             </Pill>
-            <Pill
-              variant="ghost"
-              onClick={onCopy}
-              disabled={!matrix}
-              title="Copy to clipboard"
-              className="!px-4"
-            >
-              <Copy size={15} />
-            </Pill>
-            {canShare && (
+            <Tip text="Copy to clipboard">
               <Pill
                 variant="ghost"
-                onClick={onShare}
+                onClick={onCopy}
                 disabled={!matrix}
-                title="Send to a friend"
-                className="!px-4"
+                aria-label="Copy to clipboard"
+                className="flex-1 whitespace-nowrap !px-3.5 sm:flex-initial"
               >
-                <Share2 size={15} />
+                <Copy size={15} /> Copy
               </Pill>
+            </Tip>
+            {canShare && (
+              <Tip text="Send to a friend">
+                <Pill
+                  variant="ghost"
+                  onClick={onShare}
+                  disabled={!matrix}
+                  aria-label="Share with a friend"
+                  className="flex-1 whitespace-nowrap !px-3.5 sm:flex-initial"
+                >
+                  <Share2 size={15} /> Share
+                </Pill>
+              </Tip>
             )}
-            <Pill
-              variant="ghost"
-              onClick={() => setSheet(true)}
-              disabled={!matrix}
-              title="Open a ready-to-print sheet"
-            >
-              <Printer size={15} /> <span className="hidden sm:inline">Print it</span>
-            </Pill>
+            <Tip text="Open a ready-to-print sheet">
+              <Pill
+                variant="ghost"
+                onClick={() => setSheet(true)}
+                disabled={!matrix}
+                aria-label="Open a ready-to-print sheet"
+                className="flex-1 whitespace-nowrap !px-3.5 sm:flex-initial"
+              >
+                <Printer size={15} /> Print
+              </Pill>
+            </Tip>
           </div>
           {matrix && (
             <p className="mt-2.5 flex items-center justify-between text-[10.5px] font-semibold text-ink-muted">
@@ -658,19 +665,21 @@ function PrintSheet({
           <RadixDialog.Description className="sr-only">
             Paper-size proof of your QR code with a minimum-size scan check.
           </RadixDialog.Description>
-          <div className="print-toolbar sticky top-4 z-10 mx-auto mb-6 flex w-fit items-center gap-2 rounded-full border-[1.5px] border-bg/30 bg-ink px-2 py-2 shadow-brutal-accent">
-            <button
-              type="button"
+          <div className="print-toolbar sticky top-4 z-10 mx-auto mb-6 flex w-fit items-center gap-2 rounded-full border-[1.5px] border-bg/30 bg-ink px-2.5 py-2 shadow-brutal-accent">
+            <Pill
+              variant="primary"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-accent-ink transition-transform hover:scale-[1.03] active:scale-95"
+              className="!px-4 !py-2 !text-[12px] !shadow-none"
             >
               <Printer size={14} /> Print this sheet
-            </button>
-            <RadixDialog.Close
-              type="button"
-              className="rounded-full px-4 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-bg/80 transition-colors hover:text-bg"
-            >
-              Close
+            </Pill>
+            <RadixDialog.Close asChild>
+              <Pill
+                variant="ghost"
+                className="!px-4 !py-2 !text-[12px] !shadow-none"
+              >
+                Close
+              </Pill>
             </RadixDialog.Close>
           </div>
 

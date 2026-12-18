@@ -8,7 +8,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, type HTMLMotionProps } from "motion/react";
 import * as RadixSelect from "@radix-ui/react-select";
 import * as RadixTooltip from "@radix-ui/react-tooltip";
 import { Check, ChevronDown, Info, AlertTriangle, CheckCircle2 } from "lucide-react";
@@ -117,15 +117,15 @@ export function Pill({
   disabled,
   type = "button",
   title,
+  "aria-label": ariaLabel,
+  ref,
+  ...rest
 }: {
   children: ReactNode;
-  onClick?: () => void;
   variant?: "primary" | "dark" | "ghost";
   className?: string;
-  disabled?: boolean;
-  type?: "button" | "submit";
-  title?: string;
-}) {
+  ref?: React.Ref<HTMLButtonElement>;
+} & Omit<HTMLMotionProps<"button">, "children" | "className" | "ref">) {
   const base =
     "inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[13px] font-extrabold uppercase tracking-[0.08em] border-[1.5px] border-ink transition-colors select-none";
   const variants = {
@@ -135,8 +135,10 @@ export function Pill({
   }[variant];
   return (
     <motion.button
+      ref={ref}
       type={type}
       title={title}
+      aria-label={ariaLabel}
       disabled={disabled}
       onClick={onClick}
       whileHover={disabled ? undefined : { scale: 1.03, y: -1 }}
@@ -145,6 +147,7 @@ export function Pill({
       className={`${base} ${variants} ${
         disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"
       } ${className}`}
+      {...rest}
     >
       {children}
     </motion.button>
@@ -288,11 +291,13 @@ export function Seg<T extends string>({
   value,
   onChange,
   className = "",
+  "aria-label": ariaLabel,
 }: {
   options: Array<{ value: T; label: ReactNode; title?: string }>;
   value: T;
   onChange: (v: T) => void;
   className?: string;
+  "aria-label"?: string;
 }) {
   const gid = useId();
   const btns = useRef<Array<HTMLButtonElement | null>>([]);
@@ -318,6 +323,7 @@ export function Seg<T extends string>({
     <div
       className={`inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1 ${className}`}
       role="radiogroup"
+      aria-label={ariaLabel}
       onKeyDown={onKey}
     >
       {options.map((o, i) => {
@@ -335,7 +341,7 @@ export function Seg<T extends string>({
             title={o.title}
             onClick={() => onChange(o.value)}
             className={`relative flex-1 rounded-full px-2 py-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.05em] transition-colors ${
-              active ? "text-accent-ink" : "text-ink-dim hover:text-ink"
+              active ? "text-bg" : "text-ink-dim hover:text-ink"
             }`}
           >
             {active && (

@@ -809,7 +809,7 @@ function Workbench() {
         </Reveal>
         {/* on desktop the live proof sits side-by-side with the style settings */}
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <Reveal>
+        <Reveal className="min-w-0">
           <StylePanel
             style={style}
             setStyle={setStyle}
@@ -817,7 +817,7 @@ function Workbench() {
             logoWarning={logoWarning}
           />
         </Reveal>
-        <Reveal>
+        <Reveal className="min-w-0">
           <PreviewPanel
             payload={payload}
             matrix={matrix}
@@ -862,12 +862,13 @@ function Workbench() {
                 autoComplete="current-password"
                 className="h-9 min-w-[220px] flex-1 rounded-full border-[1.5px] border-ink bg-surface2 px-4 text-[13px] font-medium text-ink outline-none focus:shadow-brutal-sm"
               />
-              <button
+              <Pill
                 type="submit"
-                className="flex h-9 items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-ink px-4 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-bg shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
+                variant="dark"
+                className="!h-9 !px-4 !py-0 !text-[11px]"
               >
                 <Lock size={12} /> Unlock
-              </button>
+              </Pill>
             </form>
           </div>
         </Reveal>
@@ -962,13 +963,13 @@ function Workbench() {
               )}
             </p>
             {hasPassphrase ? (
-              <button
-                type="button"
+              <Pill
+                variant="ghost"
                 onClick={onRemovePassphrase}
-                className="mt-3 flex h-8 items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface px-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
+                className="mt-3 !h-8 !px-3.5 !py-0 !text-[10.5px]"
               >
                 Remove passphrase
-              </button>
+              </Pill>
             ) : (
               <form
                 className="mt-3 flex flex-wrap items-center gap-2"
@@ -987,12 +988,13 @@ function Workbench() {
                   minLength={PASSPHRASE_MIN}
                   className="h-9 min-w-[240px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink outline-none focus:shadow-brutal-sm"
                 />
-                <button
+                <Pill
                   type="submit"
-                  className="flex h-9 items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-ink px-4 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-bg shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
+                  variant="dark"
+                  className="!h-9 !px-4 !py-0 !text-[11px]"
                 >
                   <Lock size={12} /> Protect
-                </button>
+                </Pill>
               </form>
             )}
           </div>
