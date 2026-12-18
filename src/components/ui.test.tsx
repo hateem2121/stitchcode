@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Pill, Seg, Tip } from "./ui";
+import { ColorField, Pill, Seg, Tip } from "./ui";
 import { THEMES } from "../lib/themes";
 
 function hexToRgb(hex: string): [number, number, number] {
@@ -44,7 +44,7 @@ describe("Seg component", () => {
 
   it("uses text-bg on the active radio button and text-ink-dim on inactive buttons", () => {
     const onChange = vi.fn();
-    render(<Seg options={options} value="rounded" onChange={onChange} />);
+    render(<Seg aria-label="Dot shape" options={options} value="rounded" onChange={onChange} />);
 
     const activeBtn = screen.getByRole("radio", { name: "Rounded" });
     const inactiveDots = screen.getByRole("radio", { name: "Dots" });
@@ -67,7 +67,7 @@ describe("Seg component", () => {
 
   it("calls onChange when an inactive option is clicked", () => {
     const onChange = vi.fn();
-    render(<Seg options={options} value="rounded" onChange={onChange} />);
+    render(<Seg aria-label="Dot shape" options={options} value="rounded" onChange={onChange} />);
 
     fireEvent.click(screen.getByRole("radio", { name: "Dots" }));
     expect(onChange).toHaveBeenCalledWith("dots");
@@ -95,6 +95,30 @@ describe("Seg component", () => {
         `Theme "${theme.id}" (--t-bg ${bgMatch![1]} on --t-ink ${inkMatch![1]}) has contrast ${ratio.toFixed(2)}:1`,
       ).toBeGreaterThanOrEqual(4.5);
     }
+  });
+});
+
+describe("ColorField focus-visible accessibility", () => {
+  it("exposes focus-visible outlines on swatch label, pill container, and hex input", () => {
+    const onChange = vi.fn();
+    render(<ColorField label="Code colour" value="#1c1c1a" onChange={onChange} />);
+
+    const colorInput = screen.getByLabelText("Code colour colour picker");
+    const swatchLabel = colorInput.closest("label");
+    const pillContainer = swatchLabel?.parentElement;
+    const hexInput = screen.getByLabelText("Code colour hex value");
+
+    expect(swatchLabel).not.toBeNull();
+    expect(swatchLabel?.className).toContain("has-[:focus-visible]:outline-2");
+    expect(swatchLabel?.className).toContain("has-[:focus-visible]:outline-ink");
+    expect(swatchLabel?.className).toContain("has-[:focus-visible]:outline-offset-2");
+
+    expect(pillContainer).not.toBeNull();
+    expect(pillContainer?.className).toContain("has-[:focus-visible]:outline-2");
+    expect(pillContainer?.className).toContain("has-[:focus-visible]:outline-ink");
+    expect(pillContainer?.className).toContain("has-[:focus-visible]:outline-offset-2");
+
+    expect(hexInput.className).not.toContain("outline-none");
   });
 });
 
