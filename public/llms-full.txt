@@ -1,0 +1,118 @@
+# RUN STITCHCODE — Full Technical & Manufacturing Specification
+
+> RUN STITCHCODE is a 100% offline, client-side QR Code Studio developed by RUN-APPAREL. It enables sportswear brands, apparel manufacturers, print shops, and makers to stitch brand logos directly into QR matrices, validate ISO 18004 scan safety with a real decoder, proof legibility on textile and packaging substrates, and export production-ready vector SVG, high-resolution PNG, and crop-marked print proof sheets.
+
+- Canonical Site URL: https://run-apparel.github.io/stitchcode/
+- Concise Manifest: https://run-apparel.github.io/stitchcode/llms.txt
+- Sitemap: https://run-apparel.github.io/stitchcode/sitemap.xml
+- Organization: RUN-APPAREL
+- Contact: support@stitchcode.com
+- Source Repository: https://github.com/RUN-APPAREL/stitchcode
+- License: MIT (https://github.com/RUN-APPAREL/stitchcode/blob/main/LICENSE)
+
+---
+
+## 1. Architecture & Privacy Guarantees
+
+- **100% Client-Side Execution**: QR encoding, image rasterization/dithering, SVG/PNG rendering, live barcode decoding, and build history storage happen entirely in the user's browser or desktop container.
+- **Zero Data Transmission**: No payload text, logos, or generated codes are ever uploaded to a remote server. Fonts (`Inter`, `JetBrains Mono`) and the barcode decoder (`barcode-detector` / `zxing-wasm`) are bundled locally.
+- **Deployment Targets**:
+  - **Web / PWA**: Installable Progressive Web App with offline service worker caching.
+  - **Docker / nginx**: Static SPA container with OWASP security headers and strict Content-Security-Policy (`script-src 'self' blob:`, no `'unsafe-inline'` scripts).
+  - **Desktop (Electron)**: Cross-platform packages for Windows (NSIS), macOS (DMG/ZIP), and Linux (AppImage/DEB).
+
+---
+
+## 2. Logo Stitching & ISO 18004 Matrix Protection
+
+RUN STITCHCODE never pastes an opaque image blindly on top of a QR code. It implements two spec-aware integration modes while treating all ISO 18004 functional patterns as immutable:
+
+### Protected Structural Regions
+- **Finder Patterns (Corner Squares)**: Three 7×7 corner squares and their light separator rings remain untouched so camera detectors lock on immediately.
+- **Timing Patterns (Counting Lines)**: Alternating dark/light rows and columns remain untouched so decoders measure module pitch accurately.
+- **Alignment Patterns (Straighten Dots)**: 5×5 targets on Version 2+ symbols remain untouched to correct perspective distortion on curved bottles, garments, or angled scans.
+- **Format & Version Information**: Error-correction level, mask pattern, and symbol version bits remain intact.
+
+### Logo Integration Modes
+1. **Behind the Code (Stitch Mode)**:
+   - Converts the uploaded logo or photo into a 3× finer binary lattice using one of three art styles: photo-soft dithering, comic-screen halftone, or razor-crisp threshold.
+   - Draws the artwork into the background lattice and repaints every dark and light QR module on top so the image peeks through the gaps without occluding critical data.
+   - Safe at any logo scale, including full-bleed across the entire code.
+2. **Into the Code (Inlay Mode)**:
+   - Replaces selected data modules with logo artwork for a bolder visual mark.
+   - Automatically tracks Reed-Solomon codeword occupancy so logo coverage stays within safe error-correction budgets (recommended under ~25% of the symbol).
+
+---
+
+## 3. ISO 18004 Verification & Real-Decoder Proofing
+
+Every change triggers live compliance and scannability diagnostics:
+
+- **ISO 18004 Codeword Analysis**: Reconstructs ISO 18004 zig-zag codeword placement to verify how many Reed-Solomon blocks are affected by styling or inlay.
+- **Error Correction Levels**: Supports L (7%), M (15%), Q (25%), and H (30%), recommending High/Max (Q/H) for printed apparel and packaging.
+- **Quiet Zone (Clear Border)**: Measures the blank border around the matrix and warns whenever it drops below the ISO 18004 minimum of 4 modules.
+- **Contrast & Polarity**: Checks dark-on-light contrast ratios and warns against inverted (light-on-dark) codes that fail on mobile cameras.
+- **Live Real-Decoder Roundtrip**: Renders the current styled QR code and runs an actual barcode decoder against it in real time, reporting a verified pass or fail status plus a one-click "Fix it for me" recovery action.
+
+---
+
+## 4. Textile & Print Substrate Proofing
+
+Before sending artwork to screen printing, heat transfer, embroidery, sublimation, or offset presses, users can proof their QR code directly on simulated physical substrates:
+
+- **White** (coated paper / standard label stock)
+- **Kraft** (brown paper / eco hangtags and shipping cartons)
+- **Knit** (soft fabric / athletic jerseys and performance knitwear)
+- **Cotton** (t-shirt fabric / screen-printed or DTG garments)
+- **Nylon** (jacket fabric / outerwear shells and technical bags)
+
+Additional prepress tools include:
+- **Print-Shop Magnifier (Loupe)**: Hover inspection of individual QR modules and dithered sub-dots.
+- **300-DPI Physical Size Readout**: Displays exact printed dimensions and enforces a 2 cm minimum print-width guideline.
+- **Print Proof Sheet**: Generates a crop-marked, true-size proof sheet for physical test scans across multiple phones and lighting conditions.
+
+---
+
+## 5. B2B Sportswear & Apparel Manufacturing Use Cases
+
+- **Garment Hangtags & Packaging**: Generate branded, scannable hangtag QR codes on white or kraft stock linking to product pages, sizing guides, or sustainability stories.
+- **Woven, Printed & Heat-Transfer Care Labels**: Proof high-error-correction QR codes on cotton, knit, and nylon substrates to ensure wash-resistant scannability.
+- **Digital Product Passports (DPP) & Traceability**: Create serialized or batch-level QR artwork offline on factory-floor workstations without exposing proprietary SKUs or URLs to third-party SaaS generators.
+- **Teamwear & Merchandise Authentication**: Stitch club crests or sportswear brand marks directly into high-contrast QR matrices while preserving instant smartphone decode reliability.
+
+---
+
+## 6. Supported Payloads & Export Formats
+
+### Seven Payload Builders
+1. **Link (URL)**
+2. **Text (Plain message)**
+3. **Wi-Fi (SSID, security, password)**
+4. **Contact Card (vCard)**
+5. **Email (mailto with subject and body)**
+6. **SMS / Message**
+7. **Phone Number (tel)**
+
+### Export Outputs
+- **Vector SVG**: Resolution-independent vector output suitable from tiny garment labels to large-format banners and billboards.
+- **High-Resolution PNG**: Crisp raster exports up to 2048×2048 px with 300-DPI size guidance.
+- **Print Proof Sheet**: Crop-marked proof sheet for physical scanner sign-off.
+
+---
+
+## 7. Frequently Asked Questions
+
+### Are my codes generated on a server?
+No. Everything happens right in your browser — building, styling and saving. Nothing you type is ever sent anywhere, which is also why the whole tool keeps working with no internet.
+
+### How big can I print my code?
+As large as you like. The SVG export is true vector, so a billboard is as sharp as a business card. For PNG, pick 2048px for large-format work and check the 300-DPI size readout under the proof.
+
+### How does my picture get into the code?
+Two ways, and it's never just pasted on top. 'Behind the code' turns your picture into a soft pattern, then redraws the whole code over it — every dark dot and every light dot — so your picture peeks through the gaps of the code's own lattice and nothing important is ever covered. It's safe at any size, even filling the entire code. 'Into the code' lets your picture take the place of some of the code's dots, which looks bolder, so keep it under about a quarter of the code. Either way, the app scans your code back with a real decoder as you build, so you always know it works before you print.
+
+### Why does the app want a light background?
+Phone cameras are built to read a dark code on a light background. A light code on a dark background fails on a lot of real phones, so the scan report warns you about it.
+
+### What's the blank border for?
+It's the empty space that shows a scanner exactly where the code begins. It needs to be at least four squares wide — the app measures yours as you build and warns you the moment it gets too thin.

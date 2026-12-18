@@ -5,6 +5,7 @@ import { Reveal, Tele, Decode } from "./ui";
 import DOMPurify from "dompurify";
 import { createMatrix, renderSVG } from "../lib/qr";
 import { siteUrl } from "../lib/site";
+import { FAQS } from "../data/siteMetadata";
 
 /* ------------------------------------------------------------------ */
 /* Field manual — numbered print rules                                 */
@@ -101,29 +102,6 @@ export function Checklist() {
 /* ------------------------------------------------------------------ */
 /* FAQ accordion                                                       */
 /* ------------------------------------------------------------------ */
-const FAQS = [
-  {
-    q: "Are my codes generated on a server?",
-    a: "No. Everything happens right in your browser — building, styling and saving. Nothing you type is ever sent anywhere, which is also why the whole tool keeps working with no internet.",
-  },
-  {
-    q: "How big can I print my code?",
-    a: "As large as you like. The SVG export is true vector, so a billboard is as sharp as a business card. For PNG, pick 2048px for large-format work and check the 300-DPI size readout under the proof.",
-  },
-  {
-    q: "How does my picture get into the code?",
-    a: "Two ways, and it's never just pasted on top. 'Behind the code' turns your picture into a soft pattern, then redraws the whole code over it — every dark dot and every light dot — so your picture peeks through the gaps of the code's own lattice and nothing important is ever covered. It's safe at any size, even filling the entire code. 'Into the code' lets your picture take the place of some of the code's dots, which looks bolder, so keep it under about a quarter of the code. Either way, the app scans your code back with a real decoder as you build, so you always know it works before you print.",
-  },
-  {
-    q: "Why does the app want a light background?",
-    a: "Phone cameras are built to read a dark code on a light background. A light code on a dark background fails on a lot of real phones, so the scan report warns you about it.",
-  },
-  {
-    q: "What's the blank border for?",
-    a: "It's the empty space that shows a scanner exactly where the code begins. It needs to be at least four squares wide — the app measures yours as you build and warns you the moment it gets too thin.",
-  },
-];
-
 export function FAQ() {
   const [open, setOpen] = useState<number | null>(0);
   return (
@@ -146,6 +124,7 @@ export function FAQ() {
             >
               <h3 className="m-0">
                 <button
+                  id={`faq-trigger-${i}`}
                   type="button"
                   aria-expanded={isOpen}
                   aria-controls={`faq-panel-${i}`}
@@ -169,6 +148,7 @@ export function FAQ() {
                   <motion.div
                     id={`faq-panel-${i}`}
                     role="region"
+                    aria-labelledby={`faq-trigger-${i}`}
                     initial={{ height: 0, opacity: 0 }}
                     animate={{ height: "auto", opacity: 1 }}
                     exit={{ height: 0, opacity: 0 }}
@@ -385,6 +365,9 @@ export function Anatomy() {
               >
                 <button
                   type="button"
+                  aria-expanded={on}
+                  aria-pressed={on}
+                  aria-controls={`anatomy-panel-${pt.id}`}
                   onClick={() => setActive(pt.id)}
                   className="flex w-full items-center gap-3.5 px-4 py-3 text-left"
                 >
@@ -402,6 +385,7 @@ export function Anatomy() {
                 <AnimatePresence initial={false}>
                   {on && (
                     <motion.div
+                      id={`anatomy-panel-${pt.id}`}
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: "auto", opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}

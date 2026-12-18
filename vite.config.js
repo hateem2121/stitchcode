@@ -2,6 +2,12 @@ import { readFileSync } from "node:fs";
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
+import {
+  DEFAULT_SITE_URL,
+  buildJsonLdGraph,
+  buildSitemapXml,
+  serializeJsonLd,
+} from "./src/data/siteMetadata.ts";
 
 /**
  * Emits sw.js with its VERSION stamped from package.json at build time —
@@ -29,6 +35,42 @@ function serviceWorkerVersionPlugin() {
 }
 
 /**
+ * Injects the single-source schema.org JSON-LD @graph into index.html and
+ * emits sitemap.xml using the canonical site URL (while keeping `base: "./"`
+ * intact for Electron and portable builds).
+ */
+function seoMetadataPlugin() {
+  let version = "0.0.0";
+  let siteUrl = DEFAULT_SITE_URL;
+  return {
+    name: "stitchcode-seo-metadata",
+    apply: "build",
+    buildStart() {
+      version = JSON.parse(readFileSync("./package.json", "utf8")).version;
+      siteUrl = process.env.VITE_SITE_URL || process.env.SITE_URL || DEFAULT_SITE_URL;
+    },
+    transformIndexHtml() {
+      const jsonLd = serializeJsonLd(buildJsonLdGraph(version, siteUrl));
+      return [
+        {
+          tag: "script",
+          attrs: { type: "application/ld+json" },
+          children: jsonLd,
+          injectTo: "head",
+        },
+      ];
+    },
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "sitemap.xml",
+        source: buildSitemapXml(siteUrl),
+      });
+    },
+  };
+}
+
+/**
  * The production index.html ships a strict CSP meta tag. In dev, Vite injects
  * an inline HMR/react-refresh preamble that CSP would block — so during
  * `vite` (serve mode only) this plugin swaps the meta tag for a relaxed one.
@@ -45,8 +87,6 @@ function devCspPlugin() {
     },
   };
 }
-
-const DEFAULT_SITE_URL = "https://run-apparel.github.io/stitchcode/";
 
 /**
  * Normalize VITE_SITE_URL to always end with a single trailing slash, falling
@@ -88,6 +128,7 @@ export default defineConfig({
     siteMetaPlugin(),
     devCspPlugin(),
     serviceWorkerVersionPlugin(),
+    seoMetadataPlugin(),
   ],
   base: "./",
   server: {
