@@ -12,7 +12,7 @@ import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
 import * as RadixSelect from "@radix-ui/react-select";
 import * as RadixTooltip from "@radix-ui/react-tooltip";
-import { Check, ChevronDown, Info, AlertTriangle, CheckCircle2, X } from "lucide-react";
+import { Check, ChevronDown, Info, TriangleAlert, CircleCheck, X } from "lucide-react";
 import { isValidHex } from "../lib/qr";
 import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
 
@@ -57,8 +57,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               transition={{ type: "spring", stiffness: 420, damping: 28 }}
               className="pointer-events-auto flex items-center gap-2.5 rounded-full border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[12.5px] font-bold text-bg shadow-brutal-accent"
             >
-              {t.kind === "success" && <CheckCircle2 size={15} className="shrink-0 text-ok" />}
-              {t.kind === "error" && <AlertTriangle size={15} className="shrink-0 text-danger" />}
+              {t.kind === "success" && <CircleCheck size={15} className="shrink-0 text-ok" />}
+              {t.kind === "error" && <TriangleAlert size={15} className="shrink-0 text-danger" />}
               {t.kind === "info" && <Info size={15} className="shrink-0 text-accent" />}
               <span className="truncate">{t.msg}</span>
             </motion.div>
@@ -351,7 +351,7 @@ export function Seg<T extends string>({
             title={o.title}
             onClick={() => onChange(o.value)}
             className={`relative flex-1 rounded-full px-2 py-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.05em] transition-colors ${
-              active ? "text-accent-ink" : "text-ink-dim hover:text-ink"
+              active ? "text-bg" : "text-ink-dim hover:text-ink"
             }`}
           >
             {active && (
