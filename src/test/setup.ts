@@ -116,6 +116,7 @@ if (typeof HTMLCanvasElement !== "undefined") {
     moveTo: () => {},
     lineTo: () => {},
     arc: () => {},
+    arcTo: () => {},
     fill: () => {},
     stroke: () => {},
     drawImage: () => {},
