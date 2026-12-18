@@ -86,7 +86,7 @@ export function Checklist() {
               <span className="flex h-10 w-10 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-accent/15 text-accent2">
                 <r.icon size={19} />
               </span>
-              <span className="font-mono text-[26px] font-bold leading-none text-line">{String(i + 1).padStart(2, "0")}</span>
+              <span className="font-mono text-[26px] font-bold leading-none text-ink-muted">{String(i + 1).padStart(2, "0")}</span>
             </div>
             <h3 className="mb-2 text-[15px] font-black tracking-tight text-ink">{r.title}</h3>
             <p className="text-[12.5px] font-medium leading-relaxed text-ink-dim">{r.body}</p>
