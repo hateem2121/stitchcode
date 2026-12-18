@@ -362,22 +362,22 @@ body {
   z-index: 1;
 }
 @keyframes rise {
-  from { opacity: 0; transform: translateY(18px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { transform: translateY(10px); }
+  to { transform: translateY(0); }
 }
 .reveal {
-  opacity: 0;
+  opacity: 1;
 }
 .reveal.is-in {
-  animation: rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
-/* Staggered children inside a revealed block */
+/* Staggered children inside a revealed block — visible by default so unscrolled cards never stay blank */
 .stagger > * {
-  opacity: 0;
+  opacity: 1;
 }
 .stagger.is-in > * {
-  animation: rise 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: rise 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 .stagger.is-in > *:nth-child(1) { animation-delay: 0.04s; }
 .stagger.is-in > *:nth-child(2) { animation-delay: 0.12s; }

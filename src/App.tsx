@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { motion, MotionConfig, animate } from "motion/react";
-import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
+import { motion, MotionConfig } from "motion/react";
+import { QrCode, WifiOff, History, Trash2, RotateCcw, ScanLine, Shuffle, Lock } from "lucide-react";
 import DOMPurify from "dompurify";
 DOMPurify.sanitize(""); // Initialize DOMPurify with window context
 import {
@@ -13,12 +13,12 @@ import {
 import type { QRType, FormState } from "./lib/payloads";
 import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
 import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance } from "./lib/qr";
-import { SAMPLE_LOGO_URL } from "./lib/sample";
-import { ToastProvider, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
+import { ToastProvider, Pill, Tele, Tip, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
-import { PreviewPanel } from "./components/PreviewPanel";
+import { MobilePreviewBar, PreviewPanel } from "./components/PreviewPanel";
+import { useQrPreview } from "./lib/useQrPreview";
 import { useLogoGrid } from "./lib/useLogoGrid";
 import { Anatomy, Checklist, FAQ } from "./components/Sections";
 import {
@@ -216,7 +216,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
               RUN <span className="text-accent2">STITCH</span>CODE
             </span>
             <span className="block font-mono text-[8.5px] font-bold uppercase tracking-[0.28em] text-ink-muted">
-              qr code studio
+              QR code studio
             </span>
           </span>
         </a>
@@ -239,7 +239,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
         </nav>
 
         <div className="flex items-center gap-3">
-          <Tele tone="ok" className="hidden sm:inline-flex">
+          <Tele tone="ok" className="max-sm:hidden">
             <WifiOff size={11} /> 100% offline
           </Tele>
           <div className="flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface p-1 shadow-brutal-sm">
@@ -294,262 +294,27 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
 }
 
 /* ------------------------------------------------------------------ */
-/* Opener — characteristic of the subject                              */
+/* Opener — compact single-row utility banner                          */
 /* ------------------------------------------------------------------ */
-function Stat({ n, label, delay }: { n: number; label: string; delay: number }) {
-  const [reduced] = useState(
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
-  const [v, setV] = useState(0);
-  useEffect(() => {
-    if (reduced) return;
-    const controls = animate(0, n, {
-      duration: 0.8,
-      delay,
-      ease: "easeOut",
-      onUpdate: (x) => setV(Math.round(x)),
-    });
-    return () => controls.stop();
-  }, [n, delay, reduced]);
-  return (
-    <div className="rounded-[12px] border-[1.5px] border-ink bg-surface px-4 py-3 shadow-brutal-sm">
-      <span className="block font-display text-[26px] font-black leading-none text-accent2">
-        {reduced ? n : v}
-      </span>
-      <span className="mt-1 block font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-ink-muted">
-        {label}
-      </span>
-    </div>
-  );
-}
-
-/*
- * Opener specimens — rendered through the same pipeline as the studio so the
- * hero shows the actual signature effect: a stitched two-colour weave.
- */
-const SPECIMEN_PRESETS = [
-  { id: "plain", label: "Plain", payload: "https://stitchcode.run", scale: 0, on: false },
-  { id: "woven", label: "Woven", payload: "https://stitchcode.run", scale: 0.5, on: true },
-  { id: "full", label: "Full", payload: "https://stitchcode.run", scale: 1, on: true },
-];
-
-/**
- * Renders a specimen through the real pipeline — optionally with the bundled
- * mark stitched in — so the opener demonstrates the product's signature look.
- */
-function useStitchedSVG(payload: string, scale: number, stitched: boolean, px = 420): string {
-  const [svg, setSvg] = useState("");
-  // Reset during render (not in the effect) when any input changes, so the
-  // stale specimen never flashes while the new one rasterises.
-  const key = `${payload}|${scale}|${stitched}|${px}`;
-  const [prevKey, setPrevKey] = useState(key);
-  if (prevKey !== key) {
-    setPrevKey(key);
-    setSvg("");
-  }
-  useEffect(() => {
-    let live = true;
-    (async () => {
-      try {
-        const m = createMatrix(payload, "H");
-        const base = toRenderOptions(DEFAULT_STYLE, null, 0, "transparent");
-        if (!stitched) {
-          setSvg(renderSVG(m, base, px));
-          return;
-        }
-        const n = logoRegionModules(m.size, scale);
-        const grid = await logoToGrid(SAMPLE_LOGO_URL, n, 0.5, "#ffffff", "dither", {
-          res: 3,
-          brightness: 1.6,
-          contrast: 1.2,
-          fade: 0.15,
-        });
-        if (!live) return;
-        setSvg(
-          renderSVG(
-            m,
-            { ...base, logoGrid: grid, logoN: n, logoRes: 3, logoMode: "stitch", logoScale: scale },
-            px,
-          ),
-        );
-      } catch {
-        /* specimen stays empty on failure */
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [payload, scale, stitched, px]);
-  return svg;
-}
-
 function Opener() {
-  const [spec, setSpec] = useState<string>("woven");
-  const cardRef = useRef<HTMLDivElement>(null);
-  const preset = SPECIMEN_PRESETS.find((p) => p.id === spec) ?? SPECIMEN_PRESETS[1];
-
-  const sampleSVG = useStitchedSVG(preset.payload, preset.scale, preset.on);
-  const watermarkSVG = useStitchedSVG(
-    "https://stitchcode.run/field-manual?batch=2026&press=offset&substrate=kraft",
-    0.8,
-    true,
-    560,
-  );
-
-  // Sanitize SVG outputs with DOMPurify for defense-in-depth
-  const sample = DOMPurify.sanitize(sampleSVG, { USE_PROFILES: { svg: true, svgFilters: true } });
-  const watermark = DOMPurify.sanitize(watermarkSVG, { USE_PROFILES: { svg: true, svgFilters: true } });
-
-  /* tactile pointer-tilt on the specimen card — listener scoped to the card
-     itself (a window-wide handler forced layout work on every mouse move,
-     even on viewports where the card is hidden); the rect is cached on
-     pointerenter instead of re-measured per event */
-  useEffect(() => {
-    const card = cardRef.current;
-    if (!card || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    let raf = 0;
-    let r: DOMRect | null = null;
-    const onEnter = () => {
-      r = card.getBoundingClientRect();
-    };
-    const onMove = (e: PointerEvent) => {
-      if (!r) r = card.getBoundingClientRect();
-      const px = (e.clientX - r.left) / r.width - 0.5;
-      const py = (e.clientY - r.top) / r.height - 0.5;
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        card.style.transform = `perspective(900px) rotateY(${(px * 9).toFixed(2)}deg) rotateX(${(
-          -py * 9
-        ).toFixed(2)}deg)`;
-      });
-    };
-    const onLeave = () => {
-      r = null;
-      card.style.transform = "";
-    };
-    card.addEventListener("pointerenter", onEnter);
-    card.addEventListener("pointermove", onMove);
-    card.addEventListener("pointerleave", onLeave);
-    return () => {
-      card.removeEventListener("pointerenter", onEnter);
-      card.removeEventListener("pointermove", onMove);
-      card.removeEventListener("pointerleave", onLeave);
-      cancelAnimationFrame(raf);
-    };
-  }, []);
-
   return (
-    <section id="top" className="relative overflow-hidden">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -right-28 -top-16 hidden w-[460px] opacity-[0.055] lg:block"
-      >
-        <div className="qr-live animate-drift" dangerouslySetInnerHTML={{ __html: watermark }} />
-      </div>
-      <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-16 pt-14 sm:px-8 lg:grid-cols-[1.15fr_0.85fr] lg:pt-20">
-        <Reveal>
-          <div className="mb-5 flex flex-wrap items-center gap-2">
-            <Tele tone="accent">QR code studio</Tele>
-            <Tele tone="ok">no signup</Tele>
+    <section id="top" className="mx-auto max-w-6xl px-5 pt-3 sm:px-8 sm:pt-4">
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-[14px] border-[1.5px] border-line bg-surface/85 px-4 py-2.5 shadow-brutal-sm">
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+          <h1 className="font-display text-[15px] font-black leading-tight tracking-tight text-ink sm:text-[17px]">
+            Codes that scan first try, every time.
+          </h1>
+          <div className="flex items-center gap-1.5">
+            <Tele tone="neutral">no signup</Tele>
             <Tele tone="ok">works offline</Tele>
           </div>
-          <h1 className="font-display text-[clamp(42px,7vw,84px)] font-black leading-[0.95] tracking-[-0.025em] text-ink">
-            Codes that scan
-            <br />
-            <span className="relative inline-block">
-              <span className="relative z-10">first try,</span>
-              <motion.span
-                initial={{ scaleX: 0 }}
-                animate={{ scaleX: 1 }}
-                transition={{ delay: 0.45, type: "spring", stiffness: 120, damping: 20 }}
-                className="absolute inset-x-0 bottom-[0.08em] z-0 h-[0.28em] origin-left bg-accent"
-                style={{ transform: "skewX(-8deg)" }}
-              />
-            </span>
-            <br />
-            every time.
-          </h1>
-          <p className="mt-6 max-w-[440px] text-[15px] font-semibold leading-relaxed text-ink-dim">
-            Stitchcode builds your QR codes right on this page — no servers, no waiting. You can
-            even stitch your own picture inside the code, and it checks every single one with a
-            real scanner before you print it.
-          </p>
-          <div className="mt-8 flex flex-wrap items-center gap-3.5">
-            <Pill onClick={() => document.getElementById("studio")?.scrollIntoView({ behavior: "smooth" })}>
-              Open the studio <ArrowDown size={14} />
-            </Pill>
-            <Pill
-              variant="ghost"
-              onClick={() => document.getElementById("checklist")?.scrollIntoView({ behavior: "smooth" })}
-            >
-              <ScanLine size={14} /> See the tips
-            </Pill>
-          </div>
-          <div className="mt-10 grid max-w-[440px] grid-cols-3 gap-3">
-            <Stat n={7} label="ways to share" delay={0.5} />
-            <Stat n={5} label="paper tests" delay={0.65} />
-            <Stat n={0} label="data sent out" delay={0.8} />
-          </div>
-        </Reveal>
-
-        {/* floating specimen - hidden on lg to avoid layout issues */}
-        <Reveal className="relative hidden xl:flex">
-          <motion.div
-            initial={{ opacity: 0, y: 30, rotate: -8 }}
-            animate={{ opacity: 1, y: 0, rotate: -4 }}
-            transition={{ type: "spring", stiffness: 90, damping: 16 }}
-            className="animate-floaty relative w-[330px]"
-            style={{ ["--fl-rot" as string]: "-4deg" }}
-          >
-            <div className="absolute -left-8 top-10 h-full w-full rounded-[16px] border-[1.5px] border-ink bg-accent2" />
-            <div
-              ref={cardRef}
-              className="relative overflow-hidden rounded-[16px] border-[1.5px] border-ink bg-white p-7 shadow-brutal will-change-transform"
-            >
-              <div className="mb-4 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-neutral-400">
-                  <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-[#2e7d32]" />
-                  encoding ·{" "}
-                  {SPECIMEN_PRESETS.find((p) => p.id === spec)?.label.toLowerCase() ?? "link"}
-                </span>
-                <span className="h-2.5 w-2.5 rotate-45 bg-accent" />
-              </div>
-              <div
-                key={spec}
-                className="qr-live qr-pop"
-                dangerouslySetInnerHTML={{ __html: sample }}
-              />
-              <div className="mt-4 flex items-center justify-center gap-1.5">
-                {SPECIMEN_PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setSpec(p.id)}
-                    aria-pressed={spec === p.id}
-                    className={`rounded-full border-[1.5px] px-3 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.12em] transition-all ${
-                      spec === p.id
-                        ? "border-ink bg-ink text-white shadow-brutal-accent"
-                        : "border-neutral-300 text-neutral-500 hover:border-ink hover:text-neutral-800"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-              <div className="mt-3.5 flex items-center justify-between border-t border-dashed border-neutral-200 pt-3">
-                <span className="font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-neutral-500">
-                  clear margins
-                </span>
-                <span className="font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-neutral-500">
-                  strong contrast
-                </span>
-              </div>
-            </div>
-            <div className="absolute -right-6 -top-5 rotate-6 rounded-full border-[1.5px] border-ink bg-accent px-3.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-accent-ink shadow-brutal-sm">
-              scans ✓
-            </div>
-          </motion.div>
-        </Reveal>
+        </div>
+        <a
+          href="#checklist"
+          className="inline-flex shrink-0 items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface px-3 py-1 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink shadow-brutal-sm transition-transform hover:-translate-y-0.5 hover:bg-surface2 active:translate-y-0"
+        >
+          <ScanLine size={12} /> See the tips
+        </a>
       </div>
     </section>
   );
@@ -789,52 +554,52 @@ function Workbench() {
     toast("info", "We nudged the picture settings — checking again…");
   };
 
-  return (
-    <section id="studio" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-16 sm:px-8">
-      <Reveal className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <Tele tone="accent" className="mb-3">the studio</Tele>
-          <h2 className="font-display text-[clamp(26px,3.6vw,40px)] font-black leading-[1.02] tracking-tight text-ink">
-            <Decode text="Pick, style, print." />
-          </h2>
-        </div>
-        <p className="max-w-[300px] text-[13px] font-semibold leading-relaxed text-ink-dim">
-          Everything you change re-encodes in real time. The proof panel re-runs every safety check on each keystroke.
-        </p>
-      </Reveal>
+  const preview = useQrPreview({
+    payload,
+    matrix,
+    style,
+    filenameBase,
+    logoGrid,
+    logoN,
+  });
 
-      <div className="space-y-6">
-        <Reveal>
+  return (
+    <section id="studio" className="mx-auto max-w-6xl scroll-mt-20 px-5 pb-16 pt-4 sm:px-8">
+      {/* compact sticky live preview bar on viewports below lg */}
+      <MobilePreviewBar
+        matrix={matrix}
+        preview={preview}
+        validationErrors={validationErrors}
+        onAutoFix={autoFix}
+      />
+
+      {/* tool-first split studio: content + style stacked left, live preview sticky right */}
+      <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+        <div className="space-y-6">
           <ContentForms type={type} setType={setType} forms={forms} patch={setForms} />
-        </Reveal>
-        {/* on desktop the live proof sits side-by-side with the style settings */}
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <Reveal>
           <StylePanel
             style={style}
             setStyle={setStyle}
             mergePct={mergePct}
             logoWarning={logoWarning}
           />
-        </Reveal>
-        <Reveal>
-          <PreviewPanel
-            payload={payload}
-            matrix={matrix}
-            style={style}
-            filenameBase={filenameBase}
-            logoGrid={logoGrid}
-            logoN={logoN}
-            validationErrors={validationErrors}
-            onAutoFix={autoFix}
-          />
-        </Reveal>
         </div>
+        <PreviewPanel
+          payload={payload}
+          matrix={matrix}
+          style={style}
+          filenameBase={filenameBase}
+          logoGrid={logoGrid}
+          logoN={logoN}
+          validationErrors={validationErrors}
+          onAutoFix={autoFix}
+          preview={preview}
+        />
       </div>
 
       {/* vault locked — unlock prompt replaces history */}
       {vaultLocked && (
-        <Reveal className="mt-10">
+        <div className="mt-10">
           <div className="rounded-[12px] border-[1.5px] border-ink bg-surface p-5 shadow-brutal-sm">
             <h3 className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink">
               <Lock size={16} className="text-accent2" /> Your saved builds are locked
@@ -870,12 +635,12 @@ function Workbench() {
               </button>
             </form>
           </div>
-        </Reveal>
+        </div>
       )}
 
       {/* history */}
       {!vaultLocked && history.length > 0 && (
-        <Reveal className="mt-10">
+        <div className="mt-10">
           <div className="mb-4 flex items-center justify-between gap-3">
             <h3 className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink">
               <History size={16} className="text-accent2" /> Recent builds
@@ -923,17 +688,17 @@ function Workbench() {
               );
             })}
           </div>
-        </Reveal>
+        </div>
       )}
       {!vaultLocked && history.length === 0 && (
-        <Reveal className="mt-10">
+        <div className="mt-10">
           <div className="flex items-center gap-3 rounded-[12px] border-[1.5px] border-dashed border-line bg-surface2/40 px-5 py-4">
             <History size={16} className="shrink-0 text-accent2" />
             <p className="font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
               Your builds will land here — autosaved on this device only
             </p>
           </div>
-        </Reveal>
+        </div>
       )}
 
       {/* history privacy controls — honest about what protection means */}

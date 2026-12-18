@@ -82,6 +82,15 @@ export function Reveal({
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+    if (typeof IntersectionObserver === "undefined") {
+      el.classList.add("is-in");
+      return;
+    }
+    const rect = el.getBoundingClientRect();
+    if (rect.top < window.innerHeight) {
+      el.classList.add("is-in");
+      return;
+    }
     const io = new IntersectionObserver(
       (entries) => {
         entries.forEach((e) => {
@@ -91,7 +100,7 @@ export function Reveal({
           }
         });
       },
-      { threshold: 0.14 },
+      { threshold: 0.01 },
     );
     io.observe(el);
     return () => io.disconnect();

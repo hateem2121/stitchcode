@@ -152,7 +152,7 @@ export function ContentForms({
             >
               <Dice5 size={13} /> Surprise me!
             </button>
-            <Tele tone="ok" className="hidden sm:inline-flex">
+            <Tele tone="ok" className="max-sm:hidden">
               <ShieldCheck size={11} /> checked as you type
             </Tele>
           </span>

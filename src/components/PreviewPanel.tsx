@@ -1,36 +1,200 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as RadixDialog from "@radix-ui/react-dialog";
 import DOMPurify from "dompurify";
-import { decodeQR } from "../lib/decode";
-import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2 } from "lucide-react";
-import type { QRMatrix } from "../lib/qr";
 import {
-  canvasToBlob,
-  contrastRatio,
-  downloadBlob,
-  luminance,
-  renderCanvas,
-  renderSVG,
-} from "../lib/qr";
+  Download,
+  Image as ImageIcon,
+  Copy,
+  ScanLine,
+  Gauge,
+  Printer,
+  Sparkles,
+  Share2,
+  ChevronDown,
+  ChevronUp,
+  ArrowDown,
+} from "lucide-react";
+import type { QRMatrix } from "../lib/qr";
+import { renderSVG } from "../lib/qr";
 import { toRenderOptions, type StyleState } from "../lib/style";
-import { INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
-import { IndustrialCard, PassFail, Pill, SpecCell, Tele, useToast } from "./ui";
-
-const SUBSTRATES = [
-  { id: "white", label: "White", finish: "paper", cls: "sub-white", color: "#ffffff" },
-  { id: "kraft", label: "Kraft", finish: "brown paper", cls: "sub-kraft", color: "#bd8a52" },
-  { id: "knit", label: "Knit", finish: "soft fabric", cls: "sub-knit", color: "#dfe3e7" },
-  { id: "cotton", label: "Cotton", finish: "t-shirt fabric", cls: "sub-cotton", color: "#efebe0" },
-  { id: "nylon", label: "Nylon", finish: "jacket fabric", cls: "sub-nylon", color: "#d3d9e1" },
-] as const;
+import { SUBSTRATES, useQrPreview, type QrPreviewState } from "../lib/useQrPreview";
+import { IndustrialCard, PassFail, Pill, SpecCell, Tele } from "./ui";
 
 const LOUPE_ZOOM = 3.2;
-type SubstrateId = (typeof SUBSTRATES)[number]["id"];
 
-interface Check {
-  label: string;
-  detail: string;
-  pass: boolean;
+/* ------------------------------------------------------------------ */
+/* Compact sticky preview summary bar for viewports below lg           */
+/* ------------------------------------------------------------------ */
+export function MobilePreviewBar({
+  matrix,
+  preview,
+  validationErrors,
+  onAutoFix,
+}: {
+  matrix: QRMatrix | null;
+  preview: QrPreviewState;
+  validationErrors?: string[];
+  onAutoFix?: () => void;
+}) {
+  const [expanded, setExpanded] = useState(false);
+
+  const statusTone = !matrix
+    ? "neutral"
+    : preview.verified
+      ? "ok"
+      : preview.decode?.status === "testing"
+        ? "neutral"
+        : "warn";
+
+  const statusText = !matrix
+    ? "needs input"
+    : preview.verified
+      ? "✓ ready to scan"
+      : preview.decode?.status === "testing"
+        ? "scanning…"
+        : `${preview.totalPassed}/${preview.totalChecks} checks`;
+
+  return (
+    <div className="sticky top-[62px] z-30 mb-4 lg:hidden">
+      <div className="overflow-hidden rounded-[14px] border-[1.5px] border-ink bg-surface shadow-brutal-sm">
+        <div
+          className="h-[4px] w-full"
+          style={{ background: preview.verified ? "var(--t-ok)" : "var(--t-accent)" }}
+        />
+        <div className="flex items-center justify-between gap-2.5 px-3 py-2">
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls="mobile-preview-drawer"
+            onClick={() => setExpanded((v) => !v)}
+            className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+          >
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[8px] border-[1.5px] border-ink bg-white p-1">
+              {matrix ? (
+                <div
+                  className="qr-live w-full"
+                  dangerouslySetInnerHTML={{ __html: preview.printed }}
+                />
+              ) : (
+                <ScanLine size={18} className="text-accent2" />
+              )}
+            </div>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <span className="pulse-dot h-1.5 w-1.5 shrink-0 rounded-full bg-ok" />
+                <span className="truncate font-display text-[13px] font-black tracking-tight text-ink">
+                  Live QR preview
+                </span>
+              </div>
+              <div className="mt-1 flex items-center gap-1.5">
+                <Tele tone={statusTone} className="!px-1.5 !py-[1px] !text-[9px]">
+                  {statusText}
+                </Tele>
+              </div>
+            </div>
+          </button>
+
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-controls="mobile-preview-drawer"
+            onClick={() => setExpanded((v) => !v)}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-3 py-1.5 font-mono text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm"
+          >
+            {expanded ? "Hide" : "Export"}
+            {expanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </button>
+        </div>
+
+        {expanded && (
+          <div
+            id="mobile-preview-drawer"
+            className="space-y-3 border-t-[1.5px] border-line bg-surface2/45 p-3.5"
+          >
+            <div
+              className={`flex items-center justify-center rounded-[10px] border-[1.5px] border-ink p-3 ${preview.sub.cls}`}
+            >
+              {matrix ? (
+                <div
+                  className="qr-live w-full max-w-[180px]"
+                  dangerouslySetInnerHTML={{ __html: preview.printed }}
+                />
+              ) : (
+                <div className="py-4 text-center">
+                  <p className="text-[12px] font-bold text-ink-dim">
+                    {validationErrors && validationErrors.length > 0
+                      ? validationErrors[0]
+                      : "Enter content above to generate your QR code."}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            {preview.decode?.status === "fail" && onAutoFix && (
+              <div className="flex items-center justify-between gap-2 rounded-[10px] border border-danger/40 bg-danger/10 px-3 py-2">
+                <p className="text-[11px] font-bold text-danger">
+                  Scan test failed — adjust settings or auto-fix.
+                </p>
+                <button
+                  type="button"
+                  onClick={onAutoFix}
+                  className="flex shrink-0 items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm"
+                >
+                  <Sparkles size={11} /> Fix it for me
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 gap-2">
+              <Pill onClick={preview.onDownloadPng} disabled={!matrix} className="!px-3 !py-2 !text-[11px]">
+                <Download size={13} /> Save image
+              </Pill>
+              <Pill
+                variant="dark"
+                onClick={preview.onDownloadSvg}
+                disabled={!matrix}
+                className="!px-3 !py-2 !text-[11px]"
+              >
+                <ImageIcon size={13} /> Save SVG
+              </Pill>
+            </div>
+
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={preview.onCopy}
+                  disabled={!matrix}
+                  title="Copy to clipboard"
+                  className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-ink bg-surface px-2.5 py-1 text-[10.5px] font-extrabold text-ink disabled:opacity-40"
+                >
+                  <Copy size={12} /> Copy
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpanded(false);
+                    preview.setSheet(true);
+                  }}
+                  disabled={!matrix}
+                  className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-ink bg-surface px-2.5 py-1 text-[10.5px] font-extrabold text-ink disabled:opacity-40"
+                >
+                  <Printer size={12} /> Print
+                </button>
+              </div>
+              <a
+                href="#preview"
+                onClick={() => setExpanded(false)}
+                className="inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-accent2 hover:underline"
+              >
+                Full checks <ArrowDown size={11} />
+              </a>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
 }
 
 export function PreviewPanel({
@@ -42,6 +206,7 @@ export function PreviewPanel({
   logoN,
   onAutoFix,
   validationErrors,
+  preview: externalPreview,
 }: {
   payload: string;
   matrix: QRMatrix | null;
@@ -53,20 +218,19 @@ export function PreviewPanel({
   validationErrors?: string[];
   /** applies safer picture settings when the decode test fails */
   onAutoFix?: () => void;
+  /** optional shared preview state from Workbench to avoid duplicate decode loops */
+  preview?: QrPreviewState;
 }) {
-  const toast = useToast();
-  const [substrate, setSubstrate] = useState<SubstrateId>("white");
-  const [sheet, setSheet] = useState(false);
-  /* Real decode test state: results are tagged with the epoch (input set)
-     they were produced for; "testing" is derived by comparing epochs, so no
-     state needs to be written when a new scan starts. */
-  const [decodeEpoch, setDecodeEpoch] = useState(0);
-  const [decodeRes, setDecodeRes] = useState<{
-    epoch: number;
-    status: "pass" | "fail" | "error";
-    ms?: number;
-  } | null>(null);
-  const decodeReq = useRef(0);
+  const internalPreview = useQrPreview({
+    payload,
+    matrix,
+    style,
+    filenameBase,
+    logoGrid,
+    logoN,
+    enabled: !externalPreview,
+  });
+  const p = externalPreview ?? internalPreview;
 
   /* print-shop loupe: magnify the squares under the cursor */
   const [lens, setLens] = useState<{ x: number; y: number; w: number } | null>(null);
@@ -87,282 +251,38 @@ export function PreviewPanel({
     cancelAnimationFrame(lensRaf.current);
     setLens(null);
   };
-  const sub = SUBSTRATES.find((s) => s.id === substrate)!;
-
-  /* style state → renderer options (merged-logo grid included) */
-  const renderOpts = (bg: string) => toRenderOptions(style, logoGrid, logoN, bg);
-
-  /* spec floor: every EXPORT (PNG/SVG/print sheet) carries at least the
-     4-module quiet zone from ISO 18004. The live preview shows exactly what
-     was built; downloads never violate the spec. */
-  const exportOpts = () => {
-    const o = renderOpts(style.bg);
-    return { ...o, margin: Math.max(4, o.margin) };
-  };
-
-  /* Real decode test: render the exact export to a canvas and scan it back,
-     confirming the payload round-trips. Debounced + request-id guarded. */
-  useEffect(() => {
-    if (!matrix) return;
-    const id = ++decodeReq.current;
-    const epoch = decodeEpoch;
-    const t = window.setTimeout(async () => {
-      try {
-        const canvas = await renderCanvas(matrix, exportOpts(), 768);
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          if (decodeReq.current === id) setDecodeRes({ epoch, status: "error" });
-          return;
-        }
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const t0 = performance.now();
-        const decoded = await decodeQR(imageData);
-        if (decodeReq.current !== id) return;
-        setDecodeRes(
-          decoded === payload
-            ? { epoch, status: "pass", ms: Math.max(1, Math.round(performance.now() - t0)) }
-            : { epoch, status: "fail" },
-        );
-      } catch {
-        if (decodeReq.current === id) setDecodeRes({ epoch, status: "error" });
-      }
-    }, 450);
-    return () => window.clearTimeout(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matrix, style, logoGrid, logoN, payload]);
-
-  /* Bump the epoch during render whenever the scanned inputs change, so the
-     previous result is derived stale immediately (no effect round-trip). */
-  const [prevScanInputs, setPrevScanInputs] = useState({ matrix, style, logoGrid, logoN, payload });
-  const scanInputsChanged =
-    prevScanInputs.matrix !== matrix ||
-    prevScanInputs.style !== style ||
-    prevScanInputs.logoGrid !== logoGrid ||
-    prevScanInputs.logoN !== logoN ||
-    prevScanInputs.payload !== payload;
-  if (scanInputsChanged) {
-    setPrevScanInputs({ matrix, style, logoGrid, logoN, payload });
-    setDecodeEpoch((e) => e + 1);
-  }
-  const liveEpoch = scanInputsChanged ? decodeEpoch + 1 : decodeEpoch;
-
-  /* derived: pending while the newest epoch has no result */
-  const decode =
-    !matrix || !decodeRes || decodeRes.epoch !== liveEpoch
-      ? matrix
-        ? { status: "testing" as const }
-        : null
-      : { status: decodeRes.status, ms: decodeRes.ms };
-
-  /* transparent-bg render so the code sits ON the substrate */
-  const printedSVG = useMemo(
-    () => (matrix ? renderSVG(matrix, renderOpts("transparent"), 640) : ""),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [matrix, style, logoGrid, logoN],
-  );
-  
-  // Sanitize SVG with DOMPurify for defense-in-depth
-  const printed = useMemo(() => 
-    printedSVG ? DOMPurify.sanitize(printedSVG, { USE_PROFILES: { svg: true, svgFilters: true } }) : "",
-    [printedSVG]
-  );
-
-  const subContrast = useMemo(
-    () => (matrix ? contrastRatio(style.fg, sub.color) : 0),
-    [matrix, style.fg, sub.color],
-  );
-
-  const checks = useMemo<Check[]>(() => {
-    if (!matrix) return [];
-    const ratio = contrastRatio(style.fg, style.bg);
-    const polarity = luminance(style.fg) < luminance(style.bg);
-    const list: Check[] = [
-      {
-        label: "Blank border",
-        detail:
-          style.margin >= 4
-            ? "Enough empty space around the code"
-            : "Not enough empty space — cameras may miss the code",
-        pass: style.margin >= 4,
-      },
-      {
-        label: "Dark vs light",
-        detail:
-          ratio >= 4.5
-            ? "The code stands out clearly from the background"
-            : "Too faint — make the code darker or the background lighter",
-        pass: ratio >= 4.5,
-      },
-      {
-        label: "Right way round",
-        detail: polarity
-          ? "Dark code on a light background — easy for cameras"
-          : "Light code on dark — most phone cameras struggle with this",
-        pass: polarity,
-      },
-      {
-        /* scan distance rule of thumb: readable distance ≈ code width × 10,
-           and modules should print ≥ 0.4 mm before ink spread closes gaps */
-        label: "Print size",
-        detail: (() => {
-          const modules = matrix.size + 2 * Math.max(4, style.margin);
-          const mmAt5cm = 50 / modules;
-          const minCm = (modules * 0.4) / 10;
-          return mmAt5cm >= 0.4
-            ? `At 5 cm across, each square prints ${mmAt5cm.toFixed(2)} mm — comfortably scannable from ~50 cm`
-            : `Needs ≥ ${minCm.toFixed(1)} cm across (at 5 cm the squares print only ${mmAt5cm.toFixed(2)} mm — below the 0.4 mm floor)`;
-        })(),
-        pass: 50 / (matrix.size + 2 * Math.max(4, style.margin)) >= 0.4,
-      },
-    ];
-    if (style.logo) {
-      const area = logoN > 0 ? (logoN * logoN) / (matrix.size * matrix.size) : 0;
-      const areaPct = Math.round(area * 100);
-      if (style.logoMode === "stitch") {
-        list.push({
-          label: "Your picture",
-          detail:
-            logoN > 0
-              ? area > 0.6
-                ? "It fills the whole code — still works, but big pictures scan best printed large"
-                : "It sits under the code, so nothing important is covered — safe at any size"
-              : "Adding your picture…",
-          pass: true,
-        });
-      } else {
-        const okLogo = style.ec === "H" && area <= INLAY_AREA_SAFE;
-        list.push({
-          label: "Your picture",
-          detail: okLogo
-            ? logoN > 0
-              ? `It uses ${areaPct}% of the code${
-                  area > INLAY_AREA_WARN ? " — getting big, but still fine" : " — a comfy, safe size"
-                }`
-              : "Adding your picture…"
-            : style.ec !== "H"
-              ? "Set Safety level to Max, or switch to 'Behind the code'"
-              : "It covers too much of the code — make the picture smaller",
-          pass: okLogo,
-        });
-      }
-    }
-    if (payload.startsWith("http://")) {
-      list.push({ label: "Link safety", detail: "Uses http, not https — phones will show a warning", pass: false });
-    }
-    list.push({
-      label: "How busy it is",
-      detail:
-        matrix.version <= 10
-          ? "Nice and simple — scans fast, even when small"
-          : matrix.version <= 20
-            ? "A fair bit going on — print it 3 cm wide or bigger"
-            : "Very busy — print it large, and always test it first",
-      pass: matrix.version <= 20,
-    });
-    return list;
-  }, [matrix, style, payload, logoN]);
-
-  const passed = checks.filter((c) => c.pass).length;
-  /* fold the real decode test into the headline pass count */
-  const totalChecks = checks.length + (decode ? 1 : 0);
-  const totalPassed = passed + (decode?.status === "pass" ? 1 : 0);
-  const verified =
-    matrix !== null && totalChecks > 0 && totalPassed === totalChecks;
-
-  const modulePx = matrix ? style.exportPx / (matrix.size + style.margin * 2) : 0;
-  const printCm = ((style.exportPx / 300) * 2.54).toFixed(1);
-
-  const doPng = async (): Promise<Blob | null> => {
-    if (!matrix) return null;
-    const canvas = await renderCanvas(matrix, exportOpts(), style.exportPx);
-    return canvasToBlob(canvas);
-  };
-
-  const onDownloadPng = async () => {
-    try {
-      const blob = await doPng();
-      if (!blob) return;
-      downloadBlob(blob, `${filenameBase}.png`);
-      toast("success", `PNG saved at ${style.exportPx} × ${style.exportPx}px`);
-    } catch {
-      toast("error", "PNG export failed — try again");
-    }
-  };
-
-  const onDownloadSvg = () => {
-    if (!matrix) return;
-    const blob = new Blob([renderSVG(matrix, exportOpts(), style.exportPx)], {
-      type: "image/svg+xml",
-    });
-    downloadBlob(blob, `${filenameBase}.svg`);
-    toast("success", "SVG saved — it stays sharp at any size");
-  };
-
-  const onCopy = async () => {
-    try {
-      const blob = await doPng();
-      if (!blob) return;
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-      toast("success", "Image copied to clipboard");
-    } catch {
-      toast("error", "Clipboard blocked — use Download instead");
-    }
-  };
-
-  const canShare =
-    typeof navigator !== "undefined" && typeof navigator.share === "function";
-
-  const onShare = async () => {
-    try {
-      const blob = await doPng();
-      if (!blob) return;
-      const file = new File([blob], `${filenameBase}.png`, { type: "image/png" });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        await navigator.share({ files: [file], title: "My QR code" });
-        toast("success", "Shared!");
-      } else {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        toast("success", "Sharing isn't here — copied to clipboard instead");
-      }
-    } catch (err) {
-      /* dismissals are quiet; real failures get a toast */
-      if (err instanceof DOMException && err.name === "AbortError") return;
-      toast("error", "Sharing failed — use Download instead");
-    }
-  };
 
   return (
-    <div className="sticky top-0 z-40 sm:top-[76px] lg:top-[92px] space-y-4">
-      <IndustrialCard id="preview" stripe={verified ? "var(--t-ok)" : "var(--t-accent)"}>
+    <div className="space-y-4 lg:sticky lg:top-[76px] lg:max-h-[calc(100vh-92px)] lg:overflow-y-auto lg:pr-0.5">
+      <IndustrialCard id="preview" stripe={p.verified ? "var(--t-ok)" : "var(--t-accent)"}>
         {/* header strip */}
-        <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-line bg-surface2/60 px-5 py-3">
+        <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-line bg-surface2/60 px-4 py-2.5">
           <div className="flex items-center gap-2">
             <span className="pulse-dot h-2 w-2 rounded-full bg-ok" />
-            <h2 className="font-display text-[15px] font-black tracking-tight text-ink">03 · Your QR code</h2>
+            <h2 className="font-display text-[15px] font-black tracking-tight text-ink">
+              03 · Your QR code
+            </h2>
           </div>
-          {matrix && verified && <Tele tone="ok">✓ ready to scan</Tele>}
-          {matrix && !verified && <Tele tone="warn">check the notes below</Tele>}
+          {matrix && p.verified && <Tele tone="ok">✓ ready to scan</Tele>}
+          {matrix && !p.verified && <Tele tone="warn">check the notes below</Tele>}
         </div>
 
         {/* substrate selector */}
-        <div className="px-5 pt-4">
-          <span className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink-muted">
-            <Layers size={12} /> See it on…
-          </span>
-          <div className="flex flex-wrap gap-1.5">
+        <div className="px-4 pt-3">
+          <div aria-label="See it on surface" className="flex flex-wrap items-center gap-1.5">
             {SUBSTRATES.map((s) => (
               <button
                 key={s.id}
                 type="button"
-                aria-pressed={substrate === s.id}
-                onClick={() => setSubstrate(s.id)}
-                className={`flex items-center gap-1.5 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
-                  substrate === s.id
+                aria-pressed={p.substrate === s.id}
+                onClick={() => p.setSubstrate(s.id)}
+                className={`flex items-center gap-1 rounded-full border-[1.5px] py-0.5 pl-1 pr-2 text-[10px] font-extrabold transition-all ${
+                  p.substrate === s.id
                     ? "border-ink bg-ink text-bg shadow-brutal-accent"
                     : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
                 }`}
               >
-                <span className={`h-4 w-4 rounded-full border border-ink/40 ${s.cls}`} />
+                <span className={`h-3.5 w-3.5 rounded-full border border-ink/40 ${s.cls}`} />
                 {s.label}
               </button>
             ))}
@@ -371,54 +291,58 @@ export function PreviewPanel({
 
         {/* QR viewport on substrate */}
         <div
-          className={`scan-sweep relative mx-5 mt-3.5 flex items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink p-6 ${sub.cls}`}
+          className={`scan-sweep relative mx-4 mt-2.5 flex items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink p-4 ${p.sub.cls}`}
         >
-          <span className="absolute left-3 top-3 z-[2] -rotate-2 border border-ink/25 bg-surface/85 px-2 py-[3px] font-mono text-[8.5px] font-bold uppercase tracking-[0.16em] text-ink-dim">
-            on {sub.label.toLowerCase()} · {sub.finish}
+          <span className="absolute left-2.5 top-2.5 z-[2] -rotate-2 border border-ink/25 bg-surface/85 px-2 py-[2px] font-mono text-[8px] font-bold uppercase tracking-[0.16em] text-ink-dim">
+            on {p.sub.label.toLowerCase()} · {p.sub.finish}
           </span>
           {matrix ? (
-            <div className="relative w-full max-w-[300px]">
+            <div className="relative w-full max-w-[232px]">
               <div
                 key={`${payload}:${style.fg}:${style.bg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
                 className="qr-pop qr-live"
-                dangerouslySetInnerHTML={{ __html: printed }}
+                dangerouslySetInnerHTML={{ __html: p.printed }}
                 onPointerMove={onScopeMove}
                 onPointerLeave={onScopeLeave}
               />
               {lens && (
                 <div
                   className="pointer-events-none absolute z-20 h-[132px] w-[132px] overflow-hidden rounded-full border-[1.5px] border-ink shadow-brutal"
-                  style={{ left: lens.x - 66, top: lens.y - 66, background: sub.color }}
+                  style={{ left: lens.x - 66, top: lens.y - 66, background: p.sub.color }}
                   aria-hidden
                 >
                   <div
                     className="qr-live absolute"
-                    style={{ width: lens.w * LOUPE_ZOOM, left: 66 - lens.x * LOUPE_ZOOM, top: 66 - lens.y * LOUPE_ZOOM }}
-                    dangerouslySetInnerHTML={{ __html: printed }}
+                    style={{
+                      width: lens.w * LOUPE_ZOOM,
+                      left: 66 - lens.x * LOUPE_ZOOM,
+                      top: 66 - lens.y * LOUPE_ZOOM,
+                    }}
+                    dangerouslySetInnerHTML={{ __html: p.printed }}
                   />
                   <span className="absolute left-1/2 top-1/2 h-[15px] w-[1.5px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
                   <span className="absolute left-1/2 top-1/2 h-[1.5px] w-[15px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
                 </div>
               )}
               {finePointer && !lens && (
-                <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+                <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] font-mono text-[8px] font-bold uppercase tracking-[0.14em] text-ink-muted">
                   hover to magnify
                 </span>
               )}
             </div>
           ) : (
-            <div className="flex aspect-square w-full max-w-[300px] flex-col items-center justify-center gap-3 rounded-[10px] border-[1.5px] border-dashed border-ink/30 bg-surface/70 text-center backdrop-blur-[1px]">
-              <ScanLine size={28} className="text-accent2" />
+            <div className="flex aspect-square w-full max-w-[232px] flex-col items-center justify-center gap-3 rounded-[10px] border-[1.5px] border-dashed border-ink/30 bg-surface/70 text-center backdrop-blur-[1px]">
+              <ScanLine size={26} className="text-accent2" />
               {validationErrors && validationErrors.length > 0 ? (
-                <div className="flex flex-col items-center gap-1 px-8" role="alert">
+                <div className="flex flex-col items-center gap-1 px-6" role="alert">
                   {validationErrors.slice(0, 2).map((e) => (
-                    <p key={e} className="text-[13px] font-bold text-ink-dim">
+                    <p key={e} className="text-[12.5px] font-bold text-ink-dim">
                       {e}
                     </p>
                   ))}
                 </div>
               ) : (
-                <p className="px-8 text-[13px] font-bold text-ink-dim">
+                <p className="px-6 text-[12.5px] font-bold text-ink-dim">
                   {payload
                     ? "That's too much to fit! Shorten what you're sharing, or turn the Safety level down a little."
                     : "Fill in the form and your code appears here instantly."}
@@ -428,153 +352,199 @@ export function PreviewPanel({
           )}
         </div>
 
-        {/* 2×2 spec grid */}
-        {matrix && (
-          <div className="grid grid-cols-2 gap-2 px-5 pt-4">
-            <SpecCell
-              label="Size when saved"
-              value={`${style.exportPx} px`}
-              hint={`prints about ${printCm} cm wide`}
-            />
-            <SpecCell label="Each tiny square" value={`${modulePx.toFixed(1)} px`} hint="this small on a screen" />
-            <SpecCell
-              label="Stands out on"
-              value={`${subContrast.toFixed(0)}:1`}
-              tone={subContrast >= 4.5 ? "ok" : subContrast >= 3 ? "warn" : "danger"}
-              hint={subContrast >= 4.5 ? `${sub.label.toLowerCase()} ✓` : `${sub.label.toLowerCase()} — a bit faint`}
-            />
-            <SpecCell
-              label="Blank border"
-              value={`${style.margin} squares`}
-              tone={style.margin >= 4 ? "ok" : "danger"}
-              hint={style.margin >= 4 ? "plenty of space ✓" : "needs at least 4"}
-            />
+        {/* immediate auto-fix banner when decode test fails */}
+        {p.decode?.status === "fail" && onAutoFix && (
+          <div className="mx-4 mt-3 flex items-center justify-between gap-2 rounded-[10px] border border-danger/40 bg-danger/10 px-3 py-2">
+            <p className="text-[11px] font-bold text-danger">
+              It won't scan — try more Fade, or make the picture smaller
+            </p>
+            <button
+              type="button"
+              onClick={onAutoFix}
+              className="flex shrink-0 items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.04] active:scale-95"
+            >
+              <Sparkles size={11} /> Fix it for me
+            </button>
           </div>
         )}
 
-        {/* scan-safety report */}
-        {matrix && (
-          <div className="mx-5 mt-4 overflow-hidden rounded-[12px] border-[1.5px] border-line">
-            <div className="flex items-center justify-between border-b-[1.5px] border-line bg-surface2/60 px-4 py-2">
-              <span className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-ink-muted">
-                <Gauge size={12} /> Scan checks
-              </span>
-              <span
-                className={`font-mono text-[11.5px] font-bold ${
-                  totalPassed === totalChecks
-                    ? "text-ok"
-                    : totalPassed >= totalChecks / 2
-                      ? "text-warn"
-                      : "text-danger"
-                }`}
-              >
-                {totalPassed}/{totalChecks}
-              </span>
-            </div>
-            <ul className="divide-y divide-line-soft bg-surface">
-              {/* real decode test — we actually scan the rendered code back */}
-              {decode && (
-                <li className="flex items-center gap-3 bg-surface2/40 px-4 py-2">
-                  {decode.status === "testing" ? (
-                    <span className="pulse-dot h-2 w-2 shrink-0 rounded-full bg-warn" />
-                  ) : (
-                    <PassFail pass={decode.status === "pass"}>
-                      {decode.status === "pass" ? "pass" : decode.status === "error" ? "n/a" : "risk"}
-                    </PassFail>
-                  )}
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1.5 text-[12px] font-bold text-ink">
-                      <ScanLine size={12} className="text-accent2" /> We scanned it for you
-                    </p>
-                    <p className="truncate text-[11px] font-medium text-ink-muted">
-                      {decode.status === "testing"
-                        ? "Scanning your code…"
-                        : decode.status === "pass"
-                          ? `It works! A phone camera can read it ✓${decode.ms ? ` (${decode.ms}ms)` : ""}`
-                          : decode.status === "error"
-                            ? "Couldn't run the scan test in this browser"
-                            : "It won't scan — try more Fade, or make the picture smaller"}
-                    </p>
-                  </div>
-                  {decode.status === "fail" && onAutoFix && (
-                    <button
-                      type="button"
-                      onClick={onAutoFix}
-                      className="ml-auto flex shrink-0 items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.04] active:scale-95"
-                    >
-                      <Sparkles size={11} /> Fix it for me
-                    </button>
-                  )}
-                </li>
-              )}
-              {checks.map((c) => (
-                <li key={c.label} className="flex items-center gap-3 px-4 py-2">
-                  <PassFail pass={c.pass}>{c.pass ? "pass" : "risk"}</PassFail>
-                  <div className="min-w-0">
-                    <p className="text-[12px] font-bold text-ink">{c.label}</p>
-                    <p className="truncate text-[11px] font-medium text-ink-muted">{c.detail}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
-        {/* export */}
-        <div className="p-5">
-          <div className="flex flex-col gap-2.5 sm:flex-row">
-            <Pill onClick={onDownloadPng} disabled={!matrix} className="flex-1">
-              <Download size={15} /> Save image
-            </Pill>
-            <Pill variant="dark" onClick={onDownloadSvg} disabled={!matrix} className="flex-1">
-              <ImageIcon size={15} /> Save SVG
+        {/* primary export actions — always above the fold on desktop */}
+        <div className="px-4 pb-3 pt-3">
+          <div className="grid grid-cols-2 gap-2">
+            <Pill onClick={p.onDownloadPng} disabled={!matrix} className="!px-3.5 !py-2 !text-[12px]">
+              <Download size={14} /> Save image
             </Pill>
             <Pill
+              variant="dark"
+              onClick={p.onDownloadSvg}
+              disabled={!matrix}
+              className="!px-3.5 !py-2 !text-[12px]"
+            >
+              <ImageIcon size={14} /> Save SVG
+            </Pill>
+          </div>
+          <div className="mt-2 flex items-center gap-2">
+            <Pill
               variant="ghost"
-              onClick={onCopy}
+              onClick={p.onCopy}
               disabled={!matrix}
               title="Copy to clipboard"
-              className="!px-4"
+              className="flex-1 !px-3 !py-1.5 !text-[11px]"
             >
-              <Copy size={15} />
+              <Copy size={13} /> Copy
             </Pill>
-            {canShare && (
+            {p.canShare && (
               <Pill
                 variant="ghost"
-                onClick={onShare}
+                onClick={p.onShare}
                 disabled={!matrix}
                 title="Send to a friend"
-                className="!px-4"
+                className="!px-3 !py-1.5 !text-[11px]"
               >
-                <Share2 size={15} />
+                <Share2 size={13} />
               </Pill>
             )}
             <Pill
               variant="ghost"
-              onClick={() => setSheet(true)}
+              onClick={() => p.setSheet(true)}
               disabled={!matrix}
               title="Open a ready-to-print sheet"
+              className="flex-1 !px-3 !py-1.5 !text-[11px]"
             >
-              <Printer size={15} /> <span className="hidden sm:inline">Print it</span>
+              <Printer size={13} /> Print it
             </Pill>
           </div>
           {matrix && (
-            <p className="mt-2.5 flex items-center justify-between text-[10.5px] font-semibold text-ink-muted">
+            <p className="mt-2 flex items-center justify-between text-[10.5px] font-semibold text-ink-muted">
               <span>
-                Prints about <span className="font-bold text-ink-dim">{printCm} cm</span> wide
+                Prints about <span className="font-bold text-ink-dim">{p.printCm} cm</span> wide
               </span>
-              <span className={Number(printCm) < 2 ? "font-bold text-danger" : "font-bold text-ok"}>
-                {Number(printCm) < 2 ? "too small — make it bigger" : "big enough to scan ✓"}
+              <span className={Number(p.printCm) < 2 ? "font-bold text-danger" : "font-bold text-ok"}>
+                {Number(p.printCm) < 2 ? "too small — make it bigger" : "big enough to scan ✓"}
               </span>
             </p>
           )}
         </div>
+
+        {/* collapsible scan-safety report & print specs so primary exports fit cleanly in 1280x800 */}
+        {matrix && (
+          <details className="group border-t-[1.5px] border-line bg-surface2/35">
+            <summary className="flex cursor-pointer select-none items-center justify-between gap-2 px-4 py-2.5 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-ink-dim hover:text-ink">
+              <span className="flex items-center gap-1.5">
+                <Gauge size={12} className="text-accent2" /> Scan checks & specs
+              </span>
+              <span className="flex items-center gap-2">
+                <span
+                  className={`font-mono text-[11px] font-bold ${
+                    p.totalPassed === p.totalChecks
+                      ? "text-ok"
+                      : p.totalPassed >= p.totalChecks / 2
+                        ? "text-warn"
+                        : "text-danger"
+                  }`}
+                >
+                  {p.totalPassed}/{p.totalChecks}
+                </span>
+                <ChevronDown
+                  size={13}
+                  className="text-ink-muted transition-transform group-open:rotate-180"
+                />
+              </span>
+            </summary>
+
+            <div className="space-y-3 border-t border-line-soft px-4 pb-4 pt-3">
+              {/* 2×2 spec grid */}
+              <div className="grid grid-cols-2 gap-2">
+                <SpecCell
+                  label="Size when saved"
+                  value={`${style.exportPx} px`}
+                  hint={`prints about ${p.printCm} cm wide`}
+                />
+                <SpecCell
+                  label="Each tiny square"
+                  value={`${p.modulePx.toFixed(1)} px`}
+                  hint="this small on a screen"
+                />
+                <SpecCell
+                  label="Stands out on"
+                  value={`${p.subContrast.toFixed(0)}:1`}
+                  tone={p.subContrast >= 4.5 ? "ok" : p.subContrast >= 3 ? "warn" : "danger"}
+                  hint={
+                    p.subContrast >= 4.5
+                      ? `${p.sub.label.toLowerCase()} ✓`
+                      : `${p.sub.label.toLowerCase()} — a bit faint`
+                  }
+                />
+                <SpecCell
+                  label="Blank border"
+                  value={`${style.margin} squares`}
+                  tone={style.margin >= 4 ? "ok" : "danger"}
+                  hint={style.margin >= 4 ? "plenty of space ✓" : "needs at least 4"}
+                />
+              </div>
+
+              {/* scan-safety report */}
+              <div className="overflow-hidden rounded-[12px] border-[1.5px] border-line">
+                <ul className="divide-y divide-line-soft bg-surface">
+                  {/* real decode test — we actually scan the rendered code back */}
+                  {p.decode && (
+                    <li className="flex items-center gap-3 bg-surface2/40 px-3.5 py-2">
+                      {p.decode.status === "testing" ? (
+                        <span className="pulse-dot h-2 w-2 shrink-0 rounded-full bg-warn" />
+                      ) : (
+                        <PassFail pass={p.decode.status === "pass"}>
+                          {p.decode.status === "pass"
+                            ? "pass"
+                            : p.decode.status === "error"
+                              ? "n/a"
+                              : "risk"}
+                        </PassFail>
+                      )}
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-1.5 text-[12px] font-bold text-ink">
+                          <ScanLine size={12} className="text-accent2" /> We scanned it for you
+                        </p>
+                        <p className="truncate text-[11px] font-medium text-ink-muted">
+                          {p.decode.status === "testing"
+                            ? "Scanning your code…"
+                            : p.decode.status === "pass"
+                              ? `It works! A phone camera can read it ✓${p.decode.ms ? ` (${p.decode.ms}ms)` : ""}`
+                              : p.decode.status === "error"
+                                ? "Couldn't run the scan test in this browser"
+                                : "It won't scan — try more Fade, or make the picture smaller"}
+                        </p>
+                      </div>
+                      {p.decode.status === "fail" && onAutoFix && (
+                        <button
+                          type="button"
+                          onClick={onAutoFix}
+                          className="ml-auto flex shrink-0 items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.04] active:scale-95"
+                        >
+                          <Sparkles size={11} /> Fix it for me
+                        </button>
+                      )}
+                    </li>
+                  )}
+                  {p.checks.map((c) => (
+                    <li key={c.label} className="flex items-center gap-3 px-3.5 py-2">
+                      <PassFail pass={c.pass}>{c.pass ? "pass" : "risk"}</PassFail>
+                      <div className="min-w-0">
+                        <p className="text-[12px] font-bold text-ink">{c.label}</p>
+                        <p className="truncate text-[11px] font-medium text-ink-muted">{c.detail}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+          </details>
+        )}
       </IndustrialCard>
 
       {matrix && (
         <PrintSheet
-          open={sheet}
-          onOpenChange={setSheet}
+          open={p.sheet}
+          onOpenChange={p.setSheet}
           matrix={matrix}
           style={style}
           payload={payload}
