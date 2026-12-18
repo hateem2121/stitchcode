@@ -58,10 +58,12 @@ export function useLogoGrid(
 ): LogoGridState {
   const [state, setState] = useState<LogoGridState>(IDLE);
   const reqId = useRef(0);
-  const { scale, threshold, edge, bg, mode, ec, brightness, contrast, fade } = p;
+  const { scale, threshold, edge, bg, mode, ec, brightness, contrast, fade } =
+    p;
 
   const missing = !logo || !matrix;
-  const invalid = !!logo && !logo.startsWith("data:") && !logo.startsWith("http");
+  const invalid =
+    !!logo && !logo.startsWith("data:") && !logo.startsWith("http");
 
   // Render-phase resets: guarded by stable references, so they settle immediately.
   if (missing && state !== IDLE) setState(IDLE);
@@ -90,7 +92,7 @@ export function useLogoGrid(
       .then((grid) => {
         if (reqId.current !== id) return;
         const dark = gridDarkFraction(grid);
-        const areaPct = Math.round((n * n) / (m.size * m.size) * 100);
+        const areaPct = Math.round(((n * n) / (m.size * m.size)) * 100);
         setState({
           grid,
           n,
@@ -109,10 +111,25 @@ export function useLogoGrid(
         if (reqId.current === id)
           setState({
             ...IDLE,
-            warning: "Couldn't read that image file — try a different PNG or SVG.",
+            warning:
+              "Couldn't read that image file — try a different PNG or SVG.",
           });
       });
-  }, [logo, matrix, missing, invalid, scale, threshold, edge, bg, mode, ec, brightness, contrast, fade]);
+  }, [
+    logo,
+    matrix,
+    missing,
+    invalid,
+    scale,
+    threshold,
+    edge,
+    bg,
+    mode,
+    ec,
+    brightness,
+    contrast,
+    fade,
+  ]);
 
   if (missing) return IDLE;
   if (invalid) return INVALID_FORMAT;

@@ -9,7 +9,10 @@ describe("decode round-trip (render → scan)", () => {
     ["https://stitchcode.run", "H"],
     ["WIFI:T:WPA;S:factory-floor;P:warp-and-weft-2026;;", "Q"],
     ["BEGIN:VCARD\\nVERSION:3.0\\nFN:Hateem Jamshaid\\nEND:VCARD", "M"],
-    ["Hello world — StitchCode round-trip with punctuation, accents (éàü) and a longer payload to push the version up a little.", "H"],
+    [
+      "Hello world — StitchCode round-trip with punctuation, accents (éàü) and a longer payload to push the version up a little.",
+      "H",
+    ],
   ];
 
   for (const [payload, ec] of cases) {

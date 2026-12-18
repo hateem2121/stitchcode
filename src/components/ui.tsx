@@ -11,7 +11,13 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import * as RadixSelect from "@radix-ui/react-select";
 import * as RadixTooltip from "@radix-ui/react-tooltip";
-import { Check, ChevronDown, Info, AlertTriangle, CheckCircle2 } from "lucide-react";
+import {
+  Check,
+  ChevronDown,
+  Info,
+  AlertTriangle,
+  CheckCircle2,
+} from "lucide-react";
 import { isValidHex } from "../lib/qr";
 
 /* ------------------------------------------------------------------ */
@@ -23,7 +29,9 @@ interface Toast {
   kind: ToastKind;
   msg: string;
 }
-const ToastCtx = createContext<(kind: ToastKind, msg: string) => void>(() => {});
+const ToastCtx = createContext<(kind: ToastKind, msg: string) => void>(
+  () => {},
+);
 export const useToast = () => useContext(ToastCtx);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
@@ -32,7 +40,10 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const push = useCallback((kind: ToastKind, msg: string) => {
     const id = ++idRef.current;
     setToasts((t) => [...t.slice(-3), { id, kind, msg }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+    window.setTimeout(
+      () => setToasts((t) => t.filter((x) => x.id !== id)),
+      3200,
+    );
   }, []);
   return (
     <ToastCtx.Provider value={push}>
@@ -52,9 +63,15 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               transition={{ type: "spring", stiffness: 420, damping: 28 }}
               className="pointer-events-auto flex items-center gap-2.5 rounded-full border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[12.5px] font-bold text-bg shadow-brutal-accent"
             >
-              {t.kind === "success" && <CheckCircle2 size={15} className="shrink-0 text-ok" />}
-              {t.kind === "error" && <AlertTriangle size={15} className="shrink-0 text-danger" />}
-              {t.kind === "info" && <Info size={15} className="shrink-0 text-accent" />}
+              {t.kind === "success" && (
+                <CheckCircle2 size={15} className="shrink-0 text-ok" />
+              )}
+              {t.kind === "error" && (
+                <AlertTriangle size={15} className="shrink-0 text-danger" />
+              )}
+              {t.kind === "info" && (
+                <Info size={15} className="shrink-0 text-accent" />
+              )}
               <span className="truncate">{t.msg}</span>
             </motion.div>
           ))}
@@ -171,7 +188,10 @@ export function IndustrialCard({
       className={`relative overflow-hidden rounded-[14px] border-[1.5px] border-ink bg-surface shadow-brutal-sm ${className}`}
     >
       {/* top accent stripe with geometric cue */}
-      <div className="flex h-[7px] w-full items-stretch" style={{ background: stripe }}>
+      <div
+        className="flex h-[7px] w-full items-stretch"
+        style={{ background: stripe }}
+      >
         <div className="h-full w-10 bg-ink/85" />
         <div className="ml-1 h-full w-2.5 bg-ink/40" />
         <div className="ml-1 h-full w-1.5 bg-ink/25" />
@@ -216,7 +236,9 @@ const DECODE_GLYPHS = "█▓▒░▚▞▟#*+x=";
 const scramble = (s: string) =>
   s
     .split("")
-    .map((ch, i) => (ch === " " ? " " : DECODE_GLYPHS[(i * 7 + 3) % DECODE_GLYPHS.length]))
+    .map((ch, i) =>
+      ch === " " ? " " : DECODE_GLYPHS[(i * 7 + 3) % DECODE_GLYPHS.length],
+    )
     .join("");
 
 export function Decode({
@@ -257,7 +279,12 @@ export function Decode({
           const phase = Math.floor(t / 50) * 3;
           for (let i = 0; i < text.length; i++) {
             const ch = text[i];
-            s += ch === " " ? " " : i < settled ? ch : DECODE_GLYPHS[(i * 7 + phase) % DECODE_GLYPHS.length];
+            s +=
+              ch === " "
+                ? " "
+                : i < settled
+                  ? ch
+                  : DECODE_GLYPHS[(i * 7 + phase) % DECODE_GLYPHS.length];
           }
           setOut(s);
           raf = requestAnimationFrame(tick);
@@ -302,7 +329,8 @@ export function Seg<T extends string>({
     const idx = options.findIndex((o) => o.value === value);
     if (idx < 0) return;
     let next = -1;
-    if (e.key === "ArrowRight" || e.key === "ArrowDown") next = (idx + 1) % options.length;
+    if (e.key === "ArrowRight" || e.key === "ArrowDown")
+      next = (idx + 1) % options.length;
     else if (e.key === "ArrowLeft" || e.key === "ArrowUp")
       next = (idx - 1 + options.length) % options.length;
     else if (e.key === "Home") next = 0;
@@ -345,7 +373,9 @@ export function Seg<T extends string>({
                 transition={{ type: "spring", stiffness: 500, damping: 32 }}
               />
             )}
-            <span className="relative z-10 flex items-center justify-center gap-1">{o.label}</span>
+            <span className="relative z-10 flex items-center justify-center gap-1">
+              {o.label}
+            </span>
           </button>
         );
       })}
@@ -421,7 +451,9 @@ export function ColorField({
   }
   return (
     <div>
-      <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">{label}</span>
+      <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+        {label}
+      </span>
       <div className="flex items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface p-1 pl-1.5 focus-within:shadow-brutal-sm">
         <label
           className="relative h-7 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full border border-ink"
@@ -429,7 +461,13 @@ export function ColorField({
         >
           <input
             type="color"
-            value={isValidHex(value) ? (value.startsWith("#") ? value : `#${value}`) : "#000000"}
+            value={
+              isValidHex(value)
+                ? value.startsWith("#")
+                  ? value
+                  : `#${value}`
+                : "#000000"
+            }
             onChange={(e) => onChange(e.target.value)}
             className="absolute inset-0 cursor-pointer opacity-0"
             aria-label={`${label} colour picker`}
@@ -442,7 +480,16 @@ export function ColorField({
             if (isValidHex(e.target.value)) {
               /* canonicalise to #rrggbb so SVG fill / canvas fillStyle stay valid */
               const h = e.target.value.replace(/^#/, "").toLowerCase();
-              onChange(`#${h.length === 3 ? h.split("").map((c) => c + c).join("") : h}`);
+              onChange(
+                `#${
+                  h.length === 3
+                    ? h
+                        .split("")
+                        .map((c) => c + c)
+                        .join("")
+                    : h
+                }`,
+              );
             }
           }}
           onBlur={() => setText(value)}
@@ -481,8 +528,16 @@ export function SpecCell({
       <span className="font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-ink-muted">
         {label}
       </span>
-      <span className={`font-mono text-[14px] font-bold leading-tight ${valueTone}`}>{value}</span>
-      {hint && <span className="text-[10.5px] font-medium leading-snug text-ink-muted">{hint}</span>}
+      <span
+        className={`font-mono text-[14px] font-bold leading-tight ${valueTone}`}
+      >
+        {value}
+      </span>
+      {hint && (
+        <span className="text-[10.5px] font-medium leading-snug text-ink-muted">
+          {hint}
+        </span>
+      )}
     </div>
   );
 }
@@ -490,7 +545,13 @@ export function SpecCell({
 /* ------------------------------------------------------------------ */
 /* Radix tooltip                                                       */
 /* ------------------------------------------------------------------ */
-export function Tip({ text, children }: { text: string; children?: ReactNode }) {
+export function Tip({
+  text,
+  children,
+}: {
+  text: string;
+  children?: ReactNode;
+}) {
   return (
     <RadixTooltip.Provider delayDuration={120}>
       <RadixTooltip.Root>
@@ -543,7 +604,10 @@ export function SelectField<T extends string>({
         {tip && <Tip text={tip} />}
       </span>
       <RadixSelect.Root value={value} onValueChange={(v) => onChange(v as T)}>
-        <RadixSelect.Trigger aria-label={label} className="flex w-full items-center justify-between gap-2 rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-2 text-[12.5px] font-bold text-ink shadow-brutal-sm transition-shadow hover:shadow-brutal data-[state=open]:shadow-brutal">
+        <RadixSelect.Trigger
+          aria-label={label}
+          className="flex w-full items-center justify-between gap-2 rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-2 text-[12.5px] font-bold text-ink shadow-brutal-sm transition-shadow hover:shadow-brutal data-[state=open]:shadow-brutal"
+        >
           <RadixSelect.Value />
           <RadixSelect.Icon>
             <ChevronDown size={14} className="text-ink-dim" />
@@ -579,11 +643,19 @@ export function SelectField<T extends string>({
 /* ------------------------------------------------------------------ */
 /* Pass / fail chip for scan report                                    */
 /* ------------------------------------------------------------------ */
-export function PassFail({ pass, children }: { pass: boolean; children: ReactNode }) {
+export function PassFail({
+  pass,
+  children,
+}: {
+  pass: boolean;
+  children: ReactNode;
+}) {
   return (
     <span
       className={`inline-flex w-[52px] shrink-0 items-center justify-center rounded-full border px-1.5 py-[2px] font-mono text-[9px] font-bold uppercase tracking-[0.1em] ${
-        pass ? "border-ok/50 bg-ok/10 text-ok" : "border-danger/50 bg-danger/10 text-danger"
+        pass
+          ? "border-ok/50 bg-ok/10 text-ok"
+          : "border-danger/50 bg-danger/10 text-danger"
       }`}
     >
       {children}

@@ -18,6 +18,7 @@ This guide shows you how to put your app on GitHub so people can download it for
 ## Step 1: Create a GitHub Repository
 
 ### Option A: Create from GitHub Website (Easiest!)
+
 1. Go to https://github.com/new
 2. Fill in:
    - **Repository name**: `stitchcode`
@@ -27,6 +28,7 @@ This guide shows you how to put your app on GitHub so people can download it for
 3. Click **"Create repository"**
 
 ### Option B: Create from Command Line
+
 ```bash
 cd /path/to/your/stitchcode
 git remote add origin https://github.com/YOUR_USERNAME/stitchcode.git
@@ -55,6 +57,7 @@ git push -u origin main
 ```
 
 > 💡 **If you get an error about "main" vs "master":**
+>
 > ```bash
 > git branch -M main
 > git push -u origin main
@@ -75,6 +78,7 @@ npm run electron:build
 ```
 
 This creates files in the `dist-electron/` folder:
+
 - 🍎 **Mac**: `StitchCode-mac.zip`
 - 🪟 **Windows**: `StitchCode Setup.exe`
 - 🐧 **Linux**: `StitchCode.AppImage`, `StitchCode.deb`, `StitchCode.rpm`
@@ -93,13 +97,13 @@ This creates files in the `dist-electron/` folder:
 4. Fill in:
    - **Tag version**: `v1.2.0` (or whatever version you're on)
    - **Release title**: `StitchCode v1.2.0`
-   - **Description**: 
+   - **Description**:
      ```
      ## What's New
      - Professional QR Code Studio with logo stitching
      - Works completely offline
      - Available for Mac, Windows, and Linux
-     
+
      ## Installation
      - 🍎 Mac: Download the zip, extract, drag to Applications
      - 🪟 Windows: Run the installer
@@ -146,6 +150,7 @@ Let people use StitchCode in their browser too!
 4. Click **"Save"**
 
 In 1-2 minutes, your web app will be live at:
+
 ```
 https://YOUR_USERNAME.github.io/stitchcode/
 ```
@@ -164,32 +169,32 @@ name: Build & Release
 on:
   push:
     tags:
-      - 'v*'
+      - "v*"
 
 jobs:
   build:
     runs-on: ${{ matrix.os }}
-    
+
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
-    
+
     steps:
       - uses: actions/checkout@v4
-      
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '22'
-      
+          node-version: "22"
+
       - name: Install dependencies
         run: npm ci
-      
+
       - name: Build for current platform
         run: |
           npm run build
           npm run electron:build
-      
+
       - name: Upload to Release
         uses: softprops/action-gh-release@v1
         with:
@@ -199,12 +204,14 @@ jobs:
 ```
 
 ### Now whenever you tag a release:
+
 ```bash
 git tag v1.2.1
 git push origin v1.2.1
 ```
 
 GitHub will automatically:
+
 - ✅ Build for Mac, Windows, and Linux
 - ✅ Attach all files to your release
 - ✅ Email you when done!
@@ -216,16 +223,19 @@ GitHub will automatically:
 Now you can share these links:
 
 ### 📦 Download Page:
+
 ```
 https://github.com/YOUR_USERNAME/stitchcode/releases
 ```
 
 ### 🌐 Web App:
+
 ```
 https://YOUR_USERNAME.github.io/stitchcode/
 ```
 
 ### 📖 Main Repository:
+
 ```
 https://github.com/YOUR_USERNAME/stitchcode
 ```
@@ -235,21 +245,26 @@ https://github.com/YOUR_USERNAME/stitchcode
 ## 🔧 Troubleshooting
 
 ### "Permission denied" when pushing
+
 ```bash
 # Use HTTPS instead of SSH
 git remote set-url origin https://github.com/YOUR_USERNAME/stitchcode.git
 ```
 
 ### Build fails on Windows
+
 - Make sure you have Visual C++ Redistributable installed
 - Run terminal as Administrator
 
 ### Build fails on Mac
+
 - Go to System Preferences → Security & Privacy
 - Allow "Developer Tools" for Terminal
 
 ### Files too large for Git
+
 Add to `.gitignore`:
+
 ```
 node_modules/
 dist-electron/
@@ -273,9 +288,10 @@ dist-electron/
 
 ## 🎉 You Did It!
 
-Your app is now on GitHub for the world to download! 
+Your app is now on GitHub for the world to download!
 
 Next steps:
+
 - Share on social media
 - Post in relevant Reddit communities
 - Add to product hunt

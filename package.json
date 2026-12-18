@@ -22,6 +22,9 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.electron.json",
     "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "prepare": "node -e \"if (require('fs').existsSync('.git')) require('child_process').spawnSync('husky', { stdio: 'inherit', shell: true })\"",
     "electron:dev": "concurrently \"vite\" \"wait-on http://localhost:3000 && cross-env ELECTRON_RENDERER_URL=http://localhost:3000 electron .\"",
     "electron:build": "npm run build && electron-builder",
     "electron:build:win": "npm run build && electron-builder --win",
@@ -71,11 +74,15 @@
     "electron": "^44.8.0",
     "electron-builder": "^26.15.3",
     "eslint": "^10.12.0",
+    "eslint-config-prettier": "^10.2.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.7",
     "fake-indexeddb": "^6.2.5",
     "globals": "^17.13.0",
+    "husky": "^9.1.7",
     "jsdom": "^30.0.1",
+    "lint-staged": "^17.7.0",
+    "prettier": "^3.10.3",
     "qrcode": "^1.5.4",
     "tailwindcss": "^4.3.3",
     "typescript": "^5.9.3",
@@ -83,6 +90,15 @@
     "vite": "^8.3.4",
     "vitest": "^4.1.11",
     "wait-on": "^8.0.5"
+  },
+  "lint-staged": {
+    "*.{ts,tsx,js,cjs}": [
+      "eslint --max-warnings=0 --no-warn-ignored",
+      "prettier --check"
+    ],
+    "*.{json,css,md,html,yml,yaml}": [
+      "prettier --check"
+    ]
   },
   "build": {
     "appId": "com.stitchcode.app",

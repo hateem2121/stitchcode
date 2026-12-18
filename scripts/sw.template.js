@@ -29,7 +29,10 @@ self.addEventListener("install", (event) => {
     caches
       .open(CACHE)
       .then((cache) =>
-        Promise.allSettled([cache.add(new Request("./", { cache: "reload" })), cache.add(new Request("./index.html", { cache: "reload" }))]),
+        Promise.allSettled([
+          cache.add(new Request("./", { cache: "reload" })),
+          cache.add(new Request("./index.html", { cache: "reload" })),
+        ]),
       ),
   );
 });
@@ -45,7 +48,13 @@ async function pruneCaches() {
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
   const keep = new Set([VERSION, versions[versions.length - 1]]);
   await Promise.all(
-    keys.filter((k) => k.startsWith("stitchcode-") && !keep.has(k.slice("stitchcode-".length))).map((k) => caches.delete(k)),
+    keys
+      .filter(
+        (k) =>
+          k.startsWith("stitchcode-") &&
+          !keep.has(k.slice("stitchcode-".length)),
+      )
+      .map((k) => caches.delete(k)),
   );
 }
 
@@ -80,13 +89,18 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         } catch {
-          const hit = (await caches.match(request)) || (await caches.match("./index.html"));
+          const hit =
+            (await caches.match(request)) ||
+            (await caches.match("./index.html"));
           return (
             hit ||
-            new Response("Offline and no cached copy yet — connect once, then reload.", {
-              status: 503,
-              headers: { "Content-Type": "text/plain" },
-            })
+            new Response(
+              "Offline and no cached copy yet — connect once, then reload.",
+              {
+                status: 503,
+                headers: { "Content-Type": "text/plain" },
+              },
+            )
           );
         }
       })(),

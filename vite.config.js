@@ -40,7 +40,7 @@ function devCspPlugin() {
     transformIndexHtml(html) {
       return html.replace(
         /<meta http-equiv="Content-Security-Policy"[^>]*>/,
-        '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\' blob:; style-src \'self\' \'unsafe-inline\'; img-src \'self\' blob: data:; font-src \'self\'; connect-src \'self\' ws: http://localhost:* http://127.0.0.1:*; base-uri \'self\'; object-src \'none\';" />',
+        "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'self'; script-src 'self' 'unsafe-inline' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' ws: http://localhost:* http://127.0.0.1:*; base-uri 'self'; object-src 'none';\" />",
       );
     },
   };
@@ -77,10 +77,22 @@ export default defineConfig({
         // barcode-detector swap.
         advancedChunks: {
           groups: [
-            { name: "vendor-react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
-            { name: "vendor-motion", test: /node_modules[\\/](motion|framer-motion)[\\/]/ },
-            { name: "vendor-ui", test: /node_modules[\\/](@radix-ui|lucide-react|@dnd-kit)[\\/]/ },
-            { name: "vendor-qr", test: /node_modules[\\/](qrcode|dompurify|barcode-detector|zxing-wasm)[\\/]/ },
+            {
+              name: "vendor-react",
+              test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/,
+            },
+            {
+              name: "vendor-motion",
+              test: /node_modules[\\/](motion|framer-motion)[\\/]/,
+            },
+            {
+              name: "vendor-ui",
+              test: /node_modules[\\/](@radix-ui|lucide-react|@dnd-kit)[\\/]/,
+            },
+            {
+              name: "vendor-qr",
+              test: /node_modules[\\/](qrcode|dompurify|barcode-detector|zxing-wasm)[\\/]/,
+            },
           ],
         },
       },

@@ -86,7 +86,9 @@ describe("crypto vault v2", () => {
   it("migrates a v0 plaintext history list into the vault", async () => {
     localStorage.setItem(
       "stitchcode:history",
-      JSON.stringify([{ id: "old", ts: 42, payload: "https://legacy.example" }]),
+      JSON.stringify([
+        { id: "old", ts: 42, payload: "https://legacy.example" },
+      ]),
     );
     await openVault();
     expect(localStorage.getItem("stitchcode:history")).toBeNull();
@@ -141,7 +143,9 @@ describe("crypto vault v2", () => {
       await crypto.subtle.encrypt(
         { name: "AES-GCM", iv: iv as unknown as ArrayBuffer },
         key,
-        new TextEncoder().encode(JSON.stringify(history)) as unknown as ArrayBuffer,
+        new TextEncoder().encode(
+          JSON.stringify(history),
+        ) as unknown as ArrayBuffer,
       ),
     );
     const blob = new Uint8Array(16 + 12 + ct.length);

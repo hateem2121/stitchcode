@@ -13,12 +13,16 @@ describe("payloads.ts", () => {
   describe("normalizeUrl", () => {
     it("should prepend https:// to bare domains", () => {
       expect(normalizeUrl("example.com")).toBe("https://example.com");
-      expect(normalizeUrl("sub.domain.org/path?q=1")).toBe("https://sub.domain.org/path?q=1");
+      expect(normalizeUrl("sub.domain.org/path?q=1")).toBe(
+        "https://sub.domain.org/path?q=1",
+      );
     });
 
     it("should preserve valid http and https URLs", () => {
       expect(normalizeUrl("http://example.com")).toBe("http://example.com");
-      expect(normalizeUrl("https://secure.example.com/test")).toBe("https://secure.example.com/test");
+      expect(normalizeUrl("https://secure.example.com/test")).toBe(
+        "https://secure.example.com/test",
+      );
     });
 
     it("should reject dangerous protocols", () => {
@@ -46,7 +50,9 @@ describe("payloads.ts", () => {
 
     it("should build URL payload", () => {
       const f = { ...baseForm, url: "RUN-APPAREL.github.io/stitchcode" };
-      expect(buildPayload("url", f)).toBe("https://RUN-APPAREL.github.io/stitchcode");
+      expect(buildPayload("url", f)).toBe(
+        "https://RUN-APPAREL.github.io/stitchcode",
+      );
     });
 
     it("should build Text payload", () => {
@@ -57,16 +63,28 @@ describe("payloads.ts", () => {
     it("should build WiFi payload with WPA", () => {
       const f: FormState = {
         ...baseForm,
-        wifi: { ssid: "MyOffice;Net", password: 'sec"ret:123', encryption: "WPA", hidden: true },
+        wifi: {
+          ssid: "MyOffice;Net",
+          password: 'sec"ret:123',
+          encryption: "WPA",
+          hidden: true,
+        },
       };
       const result = buildPayload("wifi", f);
-      expect(result).toBe('WIFI:T:WPA;S:MyOffice\\;Net;P:sec\\"ret\\:123;H:true;;');
+      expect(result).toBe(
+        'WIFI:T:WPA;S:MyOffice\\;Net;P:sec\\"ret\\:123;H:true;;',
+      );
     });
 
     it("should build WiFi payload with nopass", () => {
       const f: FormState = {
         ...baseForm,
-        wifi: { ssid: "OpenWiFi", password: "", encryption: "nopass", hidden: false },
+        wifi: {
+          ssid: "OpenWiFi",
+          password: "",
+          encryption: "nopass",
+          hidden: false,
+        },
       };
       const result = buildPayload("wifi", f);
       expect(result).toBe("WIFI:T:nopass;S:OpenWiFi;;");
@@ -100,10 +118,16 @@ describe("payloads.ts", () => {
     it("should build Email payload", () => {
       const f: FormState = {
         ...baseForm,
-        email: { to: "support@stitchcode.com", subject: "Help Needed", body: "Please check this." },
+        email: {
+          to: "support@stitchcode.com",
+          subject: "Help Needed",
+          body: "Please check this.",
+        },
       };
       const result = buildPayload("email", f);
-      expect(result).toBe("mailto:support@stitchcode.com?subject=Help%20Needed&body=Please%20check%20this.");
+      expect(result).toBe(
+        "mailto:support@stitchcode.com?subject=Help%20Needed&body=Please%20check%20this.",
+      );
     });
 
     it("should build SMS payload (raw message, de-facto SMSTO convention)", () => {
@@ -125,7 +149,9 @@ describe("payloads.ts", () => {
     const baseForm: FormState = { ...DEFAULT_FORMS };
 
     it("should validate empty URL", () => {
-      expect(validate("url", { ...baseForm, url: "" })).toEqual(["Enter a destination URL"]);
+      expect(validate("url", { ...baseForm, url: "" })).toEqual([
+        "Enter a destination URL",
+      ]);
     });
 
     it("should validate URL with spaces as invalid", () => {
@@ -135,14 +161,18 @@ describe("payloads.ts", () => {
     });
 
     it("should reject non-http schemes", () => {
-      expect(validate("url", { ...baseForm, url: "javascript:alert(1)" })).toEqual([
-        "URLs start with http:// or https://",
-      ]);
+      expect(
+        validate("url", { ...baseForm, url: "javascript:alert(1)" }),
+      ).toEqual(["URLs start with http:// or https://"]);
     });
 
     it("should accept localhost and single-label hosts", () => {
-      expect(validate("url", { ...baseForm, url: "http://localhost:3000" })).toEqual([]);
-      expect(validate("url", { ...baseForm, url: "http://intranet/printqueue" })).toEqual([]);
+      expect(
+        validate("url", { ...baseForm, url: "http://localhost:3000" }),
+      ).toEqual([]);
+      expect(
+        validate("url", { ...baseForm, url: "http://intranet/printqueue" }),
+      ).toEqual([]);
     });
 
     it("checks capacity against the SELECTED EC level", () => {
@@ -154,11 +184,15 @@ describe("payloads.ts", () => {
     });
 
     it("should validate valid URL", () => {
-      expect(validate("url", { ...baseForm, url: "https://example.com" })).toEqual([]);
+      expect(
+        validate("url", { ...baseForm, url: "https://example.com" }),
+      ).toEqual([]);
     });
 
     it("should validate empty text", () => {
-      expect(validate("text", { ...baseForm, text: "" })).toEqual(["Type something to encode"]);
+      expect(validate("text", { ...baseForm, text: "" })).toEqual([
+        "Type something to encode",
+      ]);
     });
 
     it("should validate missing WiFi password when encrypted", () => {
@@ -184,18 +218,39 @@ describe("payloads.ts", () => {
     const baseForm: FormState = { ...DEFAULT_FORMS };
 
     it("should summarize each payload type", () => {
-      expect(summarize("url", { ...baseForm, url: "example.com" })).toBe("https://example.com");
-      expect(summarize("text", { ...baseForm, text: "Sample text" })).toBe("Sample text");
-      expect(summarize("wifi", { ...baseForm, wifi: { ...baseForm.wifi, ssid: "HomeNet" } })).toBe("HomeNet");
+      expect(summarize("url", { ...baseForm, url: "example.com" })).toBe(
+        "https://example.com",
+      );
+      expect(summarize("text", { ...baseForm, text: "Sample text" })).toBe(
+        "Sample text",
+      );
+      expect(
+        summarize("wifi", {
+          ...baseForm,
+          wifi: { ...baseForm.wifi, ssid: "HomeNet" },
+        }),
+      ).toBe("HomeNet");
       expect(
         summarize("vcard", {
           ...baseForm,
           vcard: { ...baseForm.vcard, firstName: "Alice", lastName: "Smith" },
         }),
       ).toBe("Alice Smith");
-      expect(summarize("email", { ...baseForm, email: { ...baseForm.email, to: "a@b.com" } })).toBe("a@b.com");
-      expect(summarize("sms", { ...baseForm, sms: { ...baseForm.sms, number: "1234567" } })).toBe("1234567");
-      expect(summarize("phone", { ...baseForm, phone: "+123456" })).toBe("+123456");
+      expect(
+        summarize("email", {
+          ...baseForm,
+          email: { ...baseForm.email, to: "a@b.com" },
+        }),
+      ).toBe("a@b.com");
+      expect(
+        summarize("sms", {
+          ...baseForm,
+          sms: { ...baseForm.sms, number: "1234567" },
+        }),
+      ).toBe("1234567");
+      expect(summarize("phone", { ...baseForm, phone: "+123456" })).toBe(
+        "+123456",
+      );
     });
   });
 });

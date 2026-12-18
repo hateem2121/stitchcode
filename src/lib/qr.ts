@@ -49,7 +49,11 @@ export interface QRRenderOptions {
  * Stitch mode erases nothing and needs no cap. Regions are nudged to an odd
  * width so they sit dead-centre.
  */
-export function logoRegionModules(codeSize: number, scale: number, safetyMax?: number): number {
+export function logoRegionModules(
+  codeSize: number,
+  scale: number,
+  safetyMax?: number,
+): number {
   // Hard ceiling: stay clear of the finder + separator areas (8 modules)
   const maxSafeSize = Math.max(5, codeSize - 16);
   let n = Math.max(5, Math.min(Math.round(codeSize * scale), maxSafeSize));
@@ -143,7 +147,10 @@ export async function logoToGrid(
   const lum = new Float32Array(N * N);
   for (let i = 0; i < N * N; i++) {
     let l =
-      (0.2126 * data[i * 4] + 0.7152 * data[i * 4 + 1] + 0.0722 * data[i * 4 + 2]) / 255;
+      (0.2126 * data[i * 4] +
+        0.7152 * data[i * 4 + 1] +
+        0.0722 * data[i * 4 + 2]) /
+      255;
     /* brightness first, then contrast about the midpoint (same order as CSS filters) */
     l = (l * brightness - 0.5) * contrast + 0.5;
     /* then wash toward the stock colour so the modules stay dominant */
@@ -206,10 +213,30 @@ export const EC_INFO: Record<
   ECLevel,
   { label: string; recovery: string; capacity: string; pct: number }
 > = {
-  L: { label: "Low", recovery: "≈ 7% damage", capacity: "100% capacity", pct: 100 },
-  M: { label: "Medium", recovery: "≈ 15% damage", capacity: "≈ 79% capacity", pct: 79 },
-  Q: { label: "High", recovery: "≈ 25% damage", capacity: "≈ 58% capacity", pct: 58 },
-  H: { label: "Max", recovery: "≈ 30% damage", capacity: "≈ 43% capacity", pct: 43 },
+  L: {
+    label: "Low",
+    recovery: "≈ 7% damage",
+    capacity: "100% capacity",
+    pct: 100,
+  },
+  M: {
+    label: "Medium",
+    recovery: "≈ 15% damage",
+    capacity: "≈ 79% capacity",
+    pct: 79,
+  },
+  Q: {
+    label: "High",
+    recovery: "≈ 25% damage",
+    capacity: "≈ 58% capacity",
+    pct: 58,
+  },
+  H: {
+    label: "Max",
+    recovery: "≈ 30% damage",
+    capacity: "≈ 43% capacity",
+    pct: 43,
+  },
 };
 
 /* ------------------------------------------------------------------ */
@@ -245,7 +272,8 @@ export function createMatrix(text: string, ec: ECLevel): QRMatrix {
   };
 }
 
-export const byteLength = (text: string): number => new TextEncoder().encode(text).length;
+export const byteLength = (text: string): number =>
+  new TextEncoder().encode(text).length;
 
 /** Advisory inlay-area thresholds (display guidance only — the hard limit is
  *  the per-Reed-Solomon-block gate in qrSafety.ts). Shared so the style panel
@@ -320,9 +348,7 @@ export function alignmentCenters(version: number): Array<[number, number]> {
 export function inFinderRegion(x: number, y: number, size: number): boolean {
   /* 7×7 finder plus its 1-module light separator ring */
   return (
-    (x < 8 && y < 8) ||
-    (x >= size - 8 && y < 8) ||
-    (x < 8 && y >= size - 8)
+    (x < 8 && y < 8) || (x >= size - 8 && y < 8) || (x < 8 && y >= size - 8)
   );
 }
 
@@ -331,7 +357,9 @@ function inAlignmentRegion(
   y: number,
   centers: Array<[number, number]>,
 ): boolean {
-  return centers.some(([cx, cy]) => Math.abs(x - cx) <= 2 && Math.abs(y - cy) <= 2);
+  return centers.some(
+    ([cx, cy]) => Math.abs(x - cx) <= 2 && Math.abs(y - cy) <= 2,
+  );
 }
 
 /**
@@ -388,7 +416,11 @@ const f = (n: number) => (Math.round(n * 1000) / 1000).toString();
 
 /** Escape dynamic string content for SVG attributes (fg/bg colours etc.). */
 const esc = (s: string) =>
-  s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
 
 function finderSVG(ox: number, oy: number, o: QRRenderOptions): string {
   const r = o.cornerStyle === "rounded";
@@ -524,7 +556,7 @@ export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
   const centers = alignmentCenters(m.version);
   const total = m.size + o.margin * 2;
   const crisp = o.dotStyle === "square" ? ` shape-rendering="crispEdges"` : "";
-  
+
   let body = `<rect width="${total}" height="${total}" fill="${esc(o.bg)}"/>`;
 
   for (let y = 0; y < m.size; y++) {
@@ -665,7 +697,12 @@ export async function renderCanvas(
             const my = ox + Math.floor(j / res);
             if (isFunctional(mx, my, m.size, centers)) continue;
             ctx.fillStyle = o.logoGrid[j * N + i] === 1 ? o.fg : o.bg;
-            ctx.fillRect((ox + i / res + o.margin) * s, (ox + j / res + o.margin) * s, w, w);
+            ctx.fillRect(
+              (ox + i / res + o.margin) * s,
+              (ox + j / res + o.margin) * s,
+              w,
+              w,
+            );
           }
         }
         for (let y = ox; y < ox + n; y++) {
@@ -686,7 +723,14 @@ export async function renderCanvas(
                 ctx.arc(X + s / 2, Y + s / 2, s * 0.27, 0, Math.PI * 2);
                 ctx.fill();
               } else if (o.dotStyle === "rounded") {
-                rr(ctx, X + s * 0.21, Y + s * 0.21, s * 0.58, s * 0.58, s * 0.17);
+                rr(
+                  ctx,
+                  X + s * 0.21,
+                  Y + s * 0.21,
+                  s * 0.58,
+                  s * 0.58,
+                  s * 0.17,
+                );
                 ctx.fill();
               } else {
                 ctx.fillRect(X + s * 0.19, Y + s * 0.19, s * 0.62, s * 0.62);
@@ -707,7 +751,12 @@ export async function renderCanvas(
             if (isFunctional(x, y, m.size, centers)) continue;
             const dark = o.logoGrid[j * region + i] === 1;
             ctx.fillStyle = dark ? o.fg : o.bg;
-            ctx.fillRect((x + o.margin) * s, (y + o.margin) * s, s + 0.5, s + 0.5);
+            ctx.fillRect(
+              (x + o.margin) * s,
+              (y + o.margin) * s,
+              s + 0.5,
+              s + 0.5,
+            );
           }
         }
       }
@@ -723,7 +772,11 @@ export async function renderCanvas(
 
 export function hexToRgb(hex: string): [number, number, number] {
   let h = hex.replace("#", "").trim();
-  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+  if (h.length === 3)
+    h = h
+      .split("")
+      .map((c) => c + c)
+      .join("");
   const n = parseInt(h, 16);
   if (Number.isNaN(n) || h.length !== 6) return [0, 0, 0];
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -740,7 +793,9 @@ function channelLum(c: number): number {
 
 export function luminance(hex: string): number {
   const [r, g, b] = hexToRgb(hex);
-  return 0.2126 * channelLum(r) + 0.7152 * channelLum(g) + 0.0722 * channelLum(b);
+  return (
+    0.2126 * channelLum(r) + 0.7152 * channelLum(g) + 0.0722 * channelLum(b)
+  );
 }
 
 export function contrastRatio(a: string, b: string): number {
@@ -767,6 +822,9 @@ export function downloadBlob(blob: Blob, filename: string) {
 
 export function canvasToBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   return new Promise((resolve, reject) => {
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("PNG encode failed"))), "image/png");
+    canvas.toBlob(
+      (b) => (b ? resolve(b) : reject(new Error("PNG encode failed"))),
+      "image/png",
+    );
   });
 }

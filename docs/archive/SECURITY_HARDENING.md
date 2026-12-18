@@ -3,6 +3,7 @@
 # Security Hardening Report - Stitchcode QR Studio
 
 ## Date: August 17, 2026
+
 ## Status: ✅ All Critical & High Vulnerabilities Resolved
 
 ---
@@ -20,6 +21,7 @@ A comprehensive security audit and remediation has been completed on the Stitchc
 **Issue:** CSP allowed `'unsafe-inline'` scripts, weakening XSS protection.
 
 **Fix Applied:**
+
 - Removed `'unsafe-inline'` from `script-src` directive
 - Added `worker-src 'self' blob:` for service worker support
 - Added `object-src 'none'` to prevent plugin-based attacks
@@ -28,17 +30,18 @@ A comprehensive security audit and remediation has been completed on the Stitchc
 **Location:** `/workspace/index.html:14`
 
 **New CSP:**
+
 ```
-default-src 'self'; 
-script-src 'self' blob:; 
-style-src 'self' 'unsafe-inline'; 
-img-src 'self' blob: data:; 
-font-src 'self'; 
-connect-src 'self'; 
-frame-ancestors 'none'; 
-base-uri 'self'; 
-form-action 'self'; 
-worker-src 'self' blob:; 
+default-src 'self';
+script-src 'self' blob:;
+style-src 'self' 'unsafe-inline';
+img-src 'self' blob: data:;
+font-src 'self';
+connect-src 'self';
+frame-ancestors 'none';
+base-uri 'self';
+form-action 'self';
+worker-src 'self' blob:;
 object-src 'none';
 ```
 
@@ -49,6 +52,7 @@ object-src 'none';
 **Issue:** Sensitive data (WiFi passwords, phone numbers, emails, vCard data) stored unencrypted in browser localStorage.
 
 **Fix Applied:**
+
 - Created new encryption module (`/workspace/src/lib/crypto.ts`)
 - Implemented AES-256-GCM authenticated encryption
 - Used PBKDF2-SHA256 key derivation with 350,000 iterations (OWASP 2026 standard)
@@ -58,10 +62,12 @@ object-src 'none';
 - All history items now encrypted before storage
 
 **Files Modified:**
+
 - `/workspace/src/lib/crypto.ts` (new file)
 - `/workspace/src/App.tsx` (history load/save operations)
 
 **Security Properties:**
+
 - Confidentiality: AES-256-GCM encryption
 - Integrity: GCM authentication tag prevents tampering
 - Key Derivation: PBKDF2 with high iteration count
@@ -74,14 +80,16 @@ object-src 'none';
 **Issue:** No maximum payload size validation could enable DoS or create non-scannable QR codes.
 
 **Fix Applied:**
+
 - Added ISO/IEC 18004:2015 compliant capacity limits
 - Validates all payload types before encoding
 - Provides user-friendly error messages
 - Prevents creation of oversized QR codes
 
 **Capacity Limits Implemented:**
+
 - Level L: 2,953 bytes
-- Level M: 2,331 bytes  
+- Level M: 2,331 bytes
 - Level Q: 1,725 bytes
 - Level H: 1,273 bytes
 
@@ -94,6 +102,7 @@ object-src 'none';
 **Issue:** Service worker caches resources without integrity validation.
 
 **Current Mitigation:**
+
 - App is 100% offline-first (no external dependencies)
 - Cache versioning ensures fresh deployments
 - All assets are self-hosted with hash-based filenames
@@ -110,12 +119,14 @@ object-src 'none';
 **Issue:** Multiple uses of `dangerouslySetInnerHTML` in React components.
 
 **Assessment:**
+
 - All current uses are SAFE - only rendering internally-generated SVG
 - SVG renderer properly escapes all dynamic content
 - No user-controlled HTML is ever injected
 - Defense-in-depth: CSP prevents script injection even if SVG were compromised
 
 **Locations Reviewed:**
+
 - `/workspace/src/App.tsx:86,385,458`
 - `/workspace/src/components/PreviewPanel.tsx:316,329,560`
 - `/workspace/src/components/Sections.tsx:303`
@@ -129,6 +140,7 @@ object-src 'none';
 **Issue:** Preload script exposes platform and version information.
 
 **Assessment:**
+
 - Only exposes non-sensitive environment info (platform name, versions)
 - Required for legitimate cross-platform functionality
 - Does not expose system paths, usernames, or sensitive data
@@ -143,23 +155,28 @@ object-src 'none';
 ## Security Strengths Verified
 
 ✅ **Secure Electron Configuration**
+
 - `nodeIntegration: false`
 - `contextIsolation: true`
 
 ✅ **Strong Input Validation**
+
 - Protocol validation (http/https only)
 - Email header injection prevention
 - Control character sanitization
 
 ✅ **No Dangerous Patterns**
+
 - No `eval()`, `Function()`, or `document.write()` usage
 - No external CDN dependencies
 - Offline-first architecture minimizes attack surface
 
 ✅ **Email Header Injection Prevention**
+
 - Newline characters stripped from email headers
 
 ✅ **SVG Output Escaping**
+
 - All dynamic SVG content properly escaped
 
 ---
@@ -188,6 +205,7 @@ object-src 'none';
 ## Compliance
 
 This hardening effort aligns with:
+
 - OWASP Top 10 (2026 edition)
 - CWE/SANS Top 25 Most Dangerous Software Errors
 - NIST Cybersecurity Framework

@@ -12,9 +12,17 @@
  * Fuses (runAsNode/nodeCliInspect off, ASAR integrity) are flipped by
  * electron-builder's `electronFuses` config in package.json.
  */
-const { app, BrowserWindow, Menu, net, protocol, session, shell } = require('electron');
-const path = require('path');
-const { pathToFileURL } = require('node:url');
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  net,
+  protocol,
+  session,
+  shell,
+} = require("electron");
+const path = require("path");
+const { pathToFileURL } = require("node:url");
 
 /* electron:dev sets this (cross-env) — the packaged app loads the build */
 const DEV_URL = process.env.ELECTRON_RENDERER_URL;
@@ -36,39 +44,40 @@ const CSP =
  */
 function isAppUrl(url) {
   if (DEV_URL) return url.startsWith(DEV_URL);
-  return url.startsWith('app://');
+  return url.startsWith("app://");
 }
 
 function minimalMenu() {
   /* macOS needs a basic app menu for copy/paste/quit to behave; no View
      menu means no "Toggle Developer Tools" in packaged builds */
-  const isMac = process.platform === 'darwin';
-  const template = /** @type {import('electron').MenuItemConstructorOptions[]} */ ([
-    ...(isMac
-      ? [
-          {
-            label: app.name,
-            submenu: [
-              { role: 'about' },
-              { type: 'separator' },
-              { role: 'hide' },
-              { role: 'hideOthers' },
-              { type: 'separator' },
-              { role: 'quit' },
-            ],
-          },
-        ]
-      : []),
-    {
-      label: 'Edit',
-      submenu: [
-        { role: 'cut' },
-        { role: 'copy' },
-        { role: 'paste' },
-        { role: 'selectAll' },
-      ],
-    },
-  ]);
+  const isMac = process.platform === "darwin";
+  const template =
+    /** @type {import('electron').MenuItemConstructorOptions[]} */ ([
+      ...(isMac
+        ? [
+            {
+              label: app.name,
+              submenu: [
+                { role: "about" },
+                { type: "separator" },
+                { role: "hide" },
+                { role: "hideOthers" },
+                { type: "separator" },
+                { role: "quit" },
+              ],
+            },
+          ]
+        : []),
+      {
+        label: "Edit",
+        submenu: [
+          { role: "cut" },
+          { role: "copy" },
+          { role: "paste" },
+          { role: "selectAll" },
+        ],
+      },
+    ]);
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
 
@@ -77,16 +86,16 @@ function createWindow() {
     width: 1200,
     height: 800,
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
+      preload: path.join(__dirname, "preload.js"),
       nodeIntegration: false,
       contextIsolation: true,
       webSecurity: true,
       allowRunningInsecureContent: false,
       spellcheck: false,
     },
-    icon: path.join(__dirname, '../public/icons/icon.png'),
-    titleBarStyle: 'hiddenInset',
-    backgroundColor: '#ffffff',
+    icon: path.join(__dirname, "../public/icons/icon.png"),
+    titleBarStyle: "hiddenInset",
+    backgroundColor: "#ffffff",
   });
 
   /* No child windows. External https links open in the system browser. */
@@ -94,13 +103,13 @@ function createWindow() {
     if (/^https:\/\//i.test(details.url)) {
       shell.openExternal(details.url).catch(() => {});
     }
-    return { action: 'deny' };
+    return { action: "deny" };
   });
 
   if (DEV_URL) {
     win.loadURL(DEV_URL);
   } else {
-    win.loadURL('app://local/index.html');
+    win.loadURL("app://local/index.html");
   }
 }
 
@@ -110,16 +119,21 @@ function createWindow() {
    An app:// origin also gets proper same-origin semantics for the CSP. */
 protocol.registerSchemesAsPrivileged([
   {
-    scheme: 'app',
-    privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true },
+    scheme: "app",
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      corsEnabled: true,
+    },
   },
 ]);
 
-app.on('web-contents-created', (_event, contents) => {
-  contents.on('will-navigate', (event, url) => {
+app.on("web-contents-created", (_event, contents) => {
+  contents.on("will-navigate", (event, url) => {
     if (!isAppUrl(url)) event.preventDefault();
   });
-  contents.on('will-attach-webview', (event) => {
+  contents.on("will-attach-webview", (event) => {
     event.preventDefault();
   });
 });
@@ -132,10 +146,12 @@ app.whenReady().then(() => {
     (_webContents, _permission, callback) => callback(false),
   );
 
-  protocol.handle('app', (request) => {
+  protocol.handle("app", (request) => {
     const url = new URL(request.url);
-    const p = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-    const filePath = path.join(__dirname, '../dist', p);
+    const p = decodeURIComponent(
+      url.pathname === "/" ? "/index.html" : url.pathname,
+    );
+    const filePath = path.join(__dirname, "../dist", p);
     return net.fetch(pathToFileURL(filePath).toString());
   });
 
@@ -143,23 +159,23 @@ app.whenReady().then(() => {
     callback({
       responseHeaders: {
         ...details.responseHeaders,
-        'Content-Security-Policy': [CSP],
-        'X-Content-Type-Options': ['nosniff'],
-        'X-Frame-Options': ['DENY'],
-        'Referrer-Policy': ['strict-origin-when-cross-origin'],
+        "Content-Security-Policy": [CSP],
+        "X-Content-Type-Options": ["nosniff"],
+        "X-Frame-Options": ["DENY"],
+        "Referrer-Policy": ["strict-origin-when-cross-origin"],
       },
     });
   });
 
   createWindow();
 
-  app.on('activate', () => {
+  app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
 });
 
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') {
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") {
     app.quit();
   }
 });

@@ -27,6 +27,7 @@
 ### Task 1: Repository Canonicalization & Identity Standardisation
 
 **Files:**
+
 - Modify: `package.json:1-12`
 - Modify: `index.html:15-35`
 - Modify: `.github/workflows/docker.yml:25-35`
@@ -38,6 +39,7 @@
 - Modify: `docs/PRODUCTION_CHECKLIST.md:1-40`
 
 **Interfaces:**
+
 - Produces: Uniform `RUN-APPAREL/stitchcode` repository paths, `ghcr.io/run-apparel/stitchcode` docker image tags, and `https://RUN-APPAREL.github.io/stitchcode/` URLs across the codebase.
 
 - [ ] **Step 1: Update package.json repository & homepage metadata**
@@ -45,35 +47,38 @@
 - [ ] **Step 3: Update GitHub Actions docker.yml and docker-compose.yml image paths**
 - [ ] **Step 4: Synchronize all documentation and markdown links**
 - [ ] **Step 5: Verify build with updated metadata**
-  Run: `npm run build`
-  Expected: Clean build with code 0
+      Run: `npm run build`
+      Expected: Clean build with code 0
 
 ---
 
 ### Task 2: Automated Testing Infrastructure (Vitest & Testing Library)
 
 **Files:**
+
 - Modify: `package.json:13-25, 43-57`
 - Create: `vitest.config.ts`
 - Create: `src/test/setup.ts`
 
 **Interfaces:**
+
 - Produces: `npm test` and `npm run test:run` commands powered by Vitest, jsdom, and `@testing-library/jest-dom`.
 
 - [ ] **Step 1: Install Vitest and test utilities**
-  Run: `npm install -D vitest @testing-library/react @testing-library/jest-dom @testing-library/user-event jsdom @types/jsdom`
+      Run: `npm install -D vitest @testing-library/react @testing-library/jest-dom @testing-library/user-event jsdom @types/jsdom`
 - [ ] **Step 2: Create test setup file `src/test/setup.ts`**
 - [ ] **Step 3: Create `vitest.config.ts` with jsdom environment and test aliases**
 - [ ] **Step 4: Update `package.json` scripts to add `test` and `test:run`**
 - [ ] **Step 5: Verify test runner executes**
-  Run: `npm run test:run`
-  Expected: Vitest initializes cleanly
+      Run: `npm run test:run`
+      Expected: Vitest initializes cleanly
 
 ---
 
 ### Task 3: Core Engine Unit Tests (Payloads, Crypto, QR Math, Logo Grid)
 
 **Files:**
+
 - Create: `src/lib/payloads.test.ts`
 - Create: `src/lib/crypto.test.ts`
 - Create: `src/lib/qr.test.ts`
@@ -81,6 +86,7 @@
 - Create: `src/lib/useLogoGrid.test.ts`
 
 **Interfaces:**
+
 - Consumes: `buildPayload`, `summarize` from `src/lib/payloads.ts`
 - Consumes: `secureStorageSet`, `secureStorageGet`, `encrypt`, `decrypt` from `src/lib/crypto.ts`
 - Consumes: `createMatrix`, `renderSVG`, `contrastRatio`, `luminance`, `logoRegionModules` from `src/lib/qr.ts`
@@ -92,19 +98,21 @@
 - [ ] **Step 3: Write and verify `src/lib/qr.test.ts` (matrix math, contrast calculations, SVG sanitization)**
 - [ ] **Step 4: Write and verify `src/lib/decode.test.ts` (round-trip decode tests)**
 - [ ] **Step 5: Run full test suite and confirm 100% pass**
-  Run: `npm run test:run`
-  Expected: All unit test suites pass
+      Run: `npm run test:run`
+      Expected: All unit test suites pass
 
 ---
 
 ### Task 4: UI & Auto-Fix Component Tests and Logic Hardening
 
 **Files:**
+
 - Modify: `src/App.tsx:640-670`
 - Create: `src/App.test.tsx`
 - Create: `src/components/PreviewPanel.test.tsx`
 
 **Interfaces:**
+
 - Consumes: `autoFix` logic in `src/App.tsx`
 - Produces: Enhanced `autoFix` handling contrast ratio restoration, EC boost (`H`/`Q`), and logo safe-scaling with user feedback.
 
@@ -112,19 +120,21 @@
 - [ ] **Step 2: Implement full intelligent AutoFix in `src/App.tsx` to handle contrast, EC elevation, and logo boundaries**
 - [ ] **Step 3: Write smoke tests for `PreviewPanel` and `ContentForms`**
 - [ ] **Step 4: Run test suite to verify AutoFix and UI tests pass**
-  Run: `npm run test:run`
-  Expected: All tests pass
+      Run: `npm run test:run`
+      Expected: All tests pass
 
 ---
 
 ### Task 5: Multi-Platform Release Pipeline & CI Integration
 
 **Files:**
+
 - Modify: `package.json:58-90`
 - Modify: `.github/workflows/ci.yml:30-45`
 - Modify: `.github/workflows/release.yml:30-80`
 
 **Interfaces:**
+
 - Produces: Synchronized electron packaging matrix:
   - macOS: `dmg`, `zip`
   - Windows: `nsis` (exe)
@@ -135,25 +145,27 @@
 - [ ] **Step 2: Update `.github/workflows/release.yml` artifact upload paths to match generated binaries**
 - [ ] **Step 3: Update `.github/workflows/ci.yml` to run `npm test` alongside typecheck and build**
 - [ ] **Step 4: Verify local electron build configuration**
-  Run: `npm run typecheck && npm run build`
-  Expected: Success with code 0
+      Run: `npm run typecheck && npm run build`
+      Expected: Success with code 0
 
 ---
 
 ### Task 6: Bundle Optimization & Final Production Verification
 
 **Files:**
+
 - Modify: `vite.config.js:15-26`
 - Modify: `public/sw.js:10-16`
 
 **Interfaces:**
+
 - Produces: Optimized vendor chunking in `dist/assets/` avoiding single monolithic chunk warnings.
 
 - [ ] **Step 1: Add Rollup manualChunks configuration to `vite.config.js`**
 - [ ] **Step 2: Run production build and inspect chunk distribution**
-  Run: `npm run build`
-  Expected: No chunks exceed warning threshold, separate clean vendor bundles.
+      Run: `npm run build`
+      Expected: No chunks exceed warning threshold, separate clean vendor bundles.
 - [ ] **Step 3: Update Service Worker version to v1.2.0**
 - [ ] **Step 4: Run full verification checklist: typecheck, build, and test**
-  Run: `npm run typecheck && npm test:run && npm run build`
-  Expected: 100% PASS across all steps.
+      Run: `npm run typecheck && npm test:run && npm run build`
+      Expected: 100% PASS across all steps.

@@ -29,7 +29,15 @@ const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
   phone: Phone,
 };
 
-const ORDER: QRType[] = ["url", "text", "wifi", "vcard", "email", "sms", "phone"];
+const ORDER: QRType[] = [
+  "url",
+  "text",
+  "wifi",
+  "vcard",
+  "email",
+  "sms",
+  "phone",
+];
 
 /* one-tap starters — friendly payloads a beginner can load instantly */
 const IDEAS: Array<{
@@ -86,7 +94,12 @@ const IDEAS: Array<{
     type: "wifi",
     apply: (f) => ({
       ...f,
-      wifi: { ssid: "Home-Sweet-Home", password: "biscuit42", encryption: "WPA", hidden: false },
+      wifi: {
+        ssid: "Home-Sweet-Home",
+        password: "biscuit42",
+        encryption: "WPA",
+        hidden: false,
+      },
     }),
   },
   {
@@ -191,14 +204,20 @@ export function ContentForms({
                   onClick={() => loadIdea(idea)}
                   className="group inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-2.5 py-1 text-[10.5px] font-extrabold text-ink-dim transition-all hover:-translate-y-0.5 hover:border-ink hover:text-ink hover:shadow-brutal-sm active:translate-y-0 active:scale-95"
                 >
-                  <Ico size={12} className="text-accent2 transition-transform group-hover:scale-125" />
+                  <Ico
+                    size={12}
+                    className="text-accent2 transition-transform group-hover:scale-125"
+                  />
                   {idea.label}
                 </button>
               );
             })}
           </div>
 
-          <Tabs.Content value={type} className="space-y-3.5 focus-visible:outline-none">
+          <Tabs.Content
+            value={type}
+            className="space-y-3.5 focus-visible:outline-none"
+          >
             {type === "url" && (
               <>
                 <TextInput
@@ -209,7 +228,9 @@ export function ContentForms({
                   tip="Don't worry about the https:// part — we add it for you."
                 />
                 {forms.url && !/^https:\/\//i.test(forms.url.trim()) && (
-                  <Note tone="warn">Plain HTTP — most phones will flag this as insecure.</Note>
+                  <Note tone="warn">
+                    Plain HTTP — most phones will flag this as insecure.
+                  </Note>
                 )}
               </>
             )}
@@ -229,18 +250,27 @@ export function ContentForms({
                 <TextInput
                   label="Network name (SSID)"
                   value={forms.wifi.ssid}
-                  onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, ssid: v } }))}
+                  onChange={(v) =>
+                    patch((f) => ({ ...f, wifi: { ...f.wifi, ssid: v } }))
+                  }
                   placeholder="Studio-Guest"
                 />
                 <div className="grid grid-cols-2 gap-3">
                   <SegEnc
                     value={forms.wifi.encryption}
-                    onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, encryption: v } }))}
+                    onChange={(v) =>
+                      patch((f) => ({
+                        ...f,
+                        wifi: { ...f.wifi, encryption: v },
+                      }))
+                    }
                   />
                   <TextInput
                     label="Password"
                     value={forms.wifi.password}
-                    onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, password: v } }))}
+                    onChange={(v) =>
+                      patch((f) => ({ ...f, wifi: { ...f.wifi, password: v } }))
+                    }
                     placeholder="••••••••"
                     disabled={forms.wifi.encryption === "nopass"}
                   />
@@ -250,7 +280,10 @@ export function ContentForms({
                     type="checkbox"
                     checked={forms.wifi.hidden}
                     onChange={(e) =>
-                      patch((f) => ({ ...f, wifi: { ...f.wifi, hidden: e.target.checked } }))
+                      patch((f) => ({
+                        ...f,
+                        wifi: { ...f.wifi, hidden: e.target.checked },
+                      }))
                     }
                     className="h-4 w-4 accent-[var(--t-accent)]"
                   />
@@ -265,46 +298,66 @@ export function ContentForms({
                   <TextInput
                     label="First name"
                     value={forms.vcard.firstName}
-                    onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, firstName: v } }))}
+                    onChange={(v) =>
+                      patch((f) => ({
+                        ...f,
+                        vcard: { ...f.vcard, firstName: v },
+                      }))
+                    }
                     placeholder="Ada"
                   />
                   <TextInput
                     label="Last name"
                     value={forms.vcard.lastName}
-                    onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, lastName: v } }))}
+                    onChange={(v) =>
+                      patch((f) => ({
+                        ...f,
+                        vcard: { ...f.vcard, lastName: v },
+                      }))
+                    }
                     placeholder="Lovelace"
                   />
                 </div>
                 <TextInput
                   label="Organisation"
                   value={forms.vcard.org}
-                  onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, org: v } }))}
+                  onChange={(v) =>
+                    patch((f) => ({ ...f, vcard: { ...f.vcard, org: v } }))
+                  }
                   placeholder="Analytical Engines Ltd"
                 />
                 <TextInput
                   label="Job title"
                   value={forms.vcard.title}
-                  onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, title: v } }))}
+                  onChange={(v) =>
+                    patch((f) => ({ ...f, vcard: { ...f.vcard, title: v } }))
+                  }
                   placeholder="Chief Algorithm Officer"
                 />
                 <div className="grid grid-cols-2 gap-3">
                   <TextInput
                     label="Phone"
                     value={forms.vcard.phone}
-                    onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, phone: v } }))}
+                    onChange={(v) =>
+                      patch((f) => ({ ...f, vcard: { ...f.vcard, phone: v } }))
+                    }
                     placeholder="+44 20 7946 0000"
                   />
                   <TextInput
                     label="Email"
                     value={forms.vcard.email}
-                    onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, email: v } }))}
+                    onChange={(v) =>
+                      patch((f) => ({ ...f, vcard: { ...f.vcard, email: v } }))
+                    }
                     placeholder="ada@engines.co"
                   />
                 </div>
                 <TextInput
                   label="Website"
                   value={forms.vcard.website}
-                  onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, website: v } }))}
+                  onChange={(v) =>
+                    patch((f) => ({ ...f, vcard: { ...f.vcard, website: v } }))
+                  }
                   placeholder="https://engines.co"
                 />
               </>
@@ -315,19 +368,25 @@ export function ContentForms({
                 <TextInput
                   label="To"
                   value={forms.email.to}
-                  onChange={(v) => patch((f) => ({ ...f, email: { ...f.email, to: v } }))}
+                  onChange={(v) =>
+                    patch((f) => ({ ...f, email: { ...f.email, to: v } }))
+                  }
                   placeholder="hello@studio.co"
                 />
                 <TextInput
                   label="Subject"
                   value={forms.email.subject}
-                  onChange={(v) => patch((f) => ({ ...f, email: { ...f.email, subject: v } }))}
+                  onChange={(v) =>
+                    patch((f) => ({ ...f, email: { ...f.email, subject: v } }))
+                  }
                   placeholder="Print quote request"
                 />
                 <TextArea
                   label="Body"
                   value={forms.email.body}
-                  onChange={(v) => patch((f) => ({ ...f, email: { ...f.email, body: v } }))}
+                  onChange={(v) =>
+                    patch((f) => ({ ...f, email: { ...f.email, body: v } }))
+                  }
                   placeholder="Pre-filled message…"
                   rows={3}
                 />
@@ -339,13 +398,17 @@ export function ContentForms({
                 <TextInput
                   label="Phone number"
                   value={forms.sms.number}
-                  onChange={(v) => patch((f) => ({ ...f, sms: { ...f.sms, number: v } }))}
+                  onChange={(v) =>
+                    patch((f) => ({ ...f, sms: { ...f.sms, number: v } }))
+                  }
                   placeholder="+44 7700 900123"
                 />
                 <TextArea
                   label="Message"
                   value={forms.sms.message}
-                  onChange={(v) => patch((f) => ({ ...f, sms: { ...f.sms, message: v } }))}
+                  onChange={(v) =>
+                    patch((f) => ({ ...f, sms: { ...f.sms, message: v } }))
+                  }
                   placeholder="Hi! Here's the link we discussed…"
                   rows={3}
                 />
@@ -423,7 +486,10 @@ function TextArea({
   const id = useId();
   return (
     <div>
-      <label htmlFor={id} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+      <label
+        htmlFor={id}
+        className="mb-1.5 block text-[12px] font-bold text-ink-dim"
+      >
         {label}
       </label>
       <textarea
@@ -452,7 +518,9 @@ function SegEnc({
   ];
   return (
     <div>
-      <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Security</span>
+      <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+        Security
+      </span>
       <div className="inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1">
         {opts.map((o) => (
           <button
@@ -461,7 +529,9 @@ function SegEnc({
             aria-pressed={value === o.value}
             onClick={() => onChange(o.value)}
             className={`flex-1 rounded-full px-1 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.03em] transition-colors ${
-              value === o.value ? "bg-ink text-bg" : "text-ink-dim hover:text-ink"
+              value === o.value
+                ? "bg-ink text-bg"
+                : "text-ink-dim hover:text-ink"
             }`}
           >
             {o.label}
@@ -472,11 +542,19 @@ function SegEnc({
   );
 }
 
-function Note({ children, tone }: { children: React.ReactNode; tone: "warn" | "danger" }) {
+function Note({
+  children,
+  tone,
+}: {
+  children: React.ReactNode;
+  tone: "warn" | "danger";
+}) {
   return (
     <p
       className={`flex items-center gap-2 rounded-[10px] border px-3 py-2 text-[11.5px] font-bold ${
-        tone === "warn" ? "border-warn/50 bg-warn/10 text-warn" : "border-danger/50 bg-danger/10 text-danger"
+        tone === "warn"
+          ? "border-warn/50 bg-warn/10 text-warn"
+          : "border-danger/50 bg-danger/10 text-danger"
       }`}
     >
       {children}

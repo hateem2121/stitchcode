@@ -1,4 +1,10 @@
-import type { ECLevel, DotStyle, CornerStyle, QRRenderOptions, LogoEdge } from "./qr";
+import type {
+  ECLevel,
+  DotStyle,
+  CornerStyle,
+  QRRenderOptions,
+  LogoEdge,
+} from "./qr";
 
 /**
  * Style state shared between the StylePanel, PreviewPanel and history —

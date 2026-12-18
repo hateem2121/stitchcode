@@ -1,6 +1,15 @@
 import { useMemo, useState } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { Plus, ShieldCheck, Ruler, Contrast, Aperture, Printer, BookOpen, Microscope } from "lucide-react";
+import {
+  Plus,
+  ShieldCheck,
+  Ruler,
+  Contrast,
+  Aperture,
+  Printer,
+  BookOpen,
+  Microscope,
+} from "lucide-react";
 import { Reveal, Tele, Decode } from "./ui";
 import DOMPurify from "dompurify";
 import { createMatrix, renderSVG } from "../lib/qr";
@@ -43,10 +52,15 @@ const RULES = [
 
 export function Checklist() {
   return (
-    <section id="checklist" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-20 sm:px-8">
+    <section
+      id="checklist"
+      className="mx-auto max-w-6xl scroll-mt-24 px-5 py-20 sm:px-8"
+    >
       <Reveal className="mb-10 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <Tele tone="accent" className="mb-3">six golden rules</Tele>
+          <Tele tone="accent" className="mb-3">
+            six golden rules
+          </Tele>
           <h2 className="font-display text-[clamp(28px,4vw,44px)] font-black leading-[1.02] tracking-tight text-ink">
             Six rules that keep
             <br />
@@ -62,20 +76,50 @@ export function Checklist() {
           aria-hidden
         >
           <defs>
-            <path id="stamp-arc" d="M 50,50 m -36,0 a 36,36 0 1,1 72,0 a 36,36 0 1,1 -72,0" />
+            <path
+              id="stamp-arc"
+              d="M 50,50 m -36,0 a 36,36 0 1,1 72,0 a 36,36 0 1,1 -72,0"
+            />
           </defs>
-          <circle cx="50" cy="50" r="47" fill="none" stroke="currentColor" strokeWidth="2" strokeDasharray="2.5 3.5" />
-          <text fontSize="8.4" fontWeight="700" letterSpacing="1.7" fill="currentColor" className="font-mono">
-            <textPath href="#stamp-arc">SCAN-SAFE · STAYS PRIVATE · PRINT-READY ·</textPath>
+          <circle
+            cx="50"
+            cy="50"
+            r="47"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeDasharray="2.5 3.5"
+          />
+          <text
+            fontSize="8.4"
+            fontWeight="700"
+            letterSpacing="1.7"
+            fill="currentColor"
+            className="font-mono"
+          >
+            <textPath href="#stamp-arc">
+              SCAN-SAFE · STAYS PRIVATE · PRINT-READY ·
+            </textPath>
           </text>
-          <rect x="45.5" y="45.5" width="9" height="9" fill="currentColor" transform="rotate(45 50 50)" />
+          <rect
+            x="45.5"
+            y="45.5"
+            width="9"
+            height="9"
+            fill="currentColor"
+            transform="rotate(45 50 50)"
+          />
         </svg>
         <p className="max-w-[300px] text-[13.5px] font-semibold leading-relaxed text-ink-dim">
-          Distilled from the print standard and a decade of failed labels — the same checks Stitchcode runs live while you build.
+          Distilled from the print standard and a decade of failed labels — the
+          same checks Stitchcode runs live while you build.
         </p>
       </Reveal>
 
-      <Reveal stagger className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:pb-8 [&>*:nth-child(even)]:lg:mt-8">
+      <Reveal
+        stagger
+        className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 lg:pb-8 [&>*:nth-child(even)]:lg:mt-8"
+      >
         {RULES.map((r, i) => (
           <article
             key={r.title}
@@ -86,10 +130,16 @@ export function Checklist() {
               <span className="flex h-10 w-10 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-accent/15 text-accent2">
                 <r.icon size={19} />
               </span>
-              <span className="font-mono text-[26px] font-bold leading-none text-line">{String(i + 1).padStart(2, "0")}</span>
+              <span className="font-mono text-[26px] font-bold leading-none text-line">
+                {String(i + 1).padStart(2, "0")}
+              </span>
             </div>
-            <h3 className="mb-2 text-[15px] font-black tracking-tight text-ink">{r.title}</h3>
-            <p className="text-[12.5px] font-medium leading-relaxed text-ink-dim">{r.body}</p>
+            <h3 className="mb-2 text-[15px] font-black tracking-tight text-ink">
+              {r.title}
+            </h3>
+            <p className="text-[12.5px] font-medium leading-relaxed text-ink-dim">
+              {r.body}
+            </p>
           </article>
         ))}
       </Reveal>
@@ -126,9 +176,14 @@ const FAQS = [
 export function FAQ() {
   const [open, setOpen] = useState<number | null>(0);
   return (
-    <section id="faq" className="mx-auto max-w-3xl scroll-mt-24 px-5 pb-24 sm:px-8">
+    <section
+      id="faq"
+      className="mx-auto max-w-3xl scroll-mt-24 px-5 pb-24 sm:px-8"
+    >
       <Reveal className="mb-8 text-center">
-        <Tele tone="accent" className="mb-3">straight answers</Tele>
+        <Tele tone="accent" className="mb-3">
+          straight answers
+        </Tele>
         <h2 className="font-display text-[clamp(26px,3.4vw,38px)] font-black tracking-tight text-ink">
           <Decode text="Before you ask the internet." />
         </h2>
@@ -140,7 +195,9 @@ export function FAQ() {
             <div
               key={f.q}
               className={`overflow-hidden rounded-[12px] border-[1.5px] transition-shadow ${
-                isOpen ? "border-ink bg-surface shadow-brutal" : "border-line bg-surface/70"
+                isOpen
+                  ? "border-ink bg-surface shadow-brutal"
+                  : "border-line bg-surface/70"
               }`}
             >
               <h3 className="m-0">
@@ -151,16 +208,20 @@ export function FAQ() {
                   onClick={() => setOpen(isOpen ? null : i)}
                   className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
                 >
-                  <span className="text-[14px] font-black tracking-tight text-ink">{f.q}</span>
-                <motion.span
-                  animate={{ rotate: isOpen ? 45 : 0 }}
-                  transition={{ type: "spring", stiffness: 400, damping: 25 }}
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-[1.5px] ${
-                    isOpen ? "border-ink bg-accent text-accent-ink" : "border-line text-ink-dim"
-                  }`}
-                >
-                  <Plus size={14} />
-                </motion.span>
+                  <span className="text-[14px] font-black tracking-tight text-ink">
+                    {f.q}
+                  </span>
+                  <motion.span
+                    animate={{ rotate: isOpen ? 45 : 0 }}
+                    transition={{ type: "spring", stiffness: 400, damping: 25 }}
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-[1.5px] ${
+                      isOpen
+                        ? "border-ink bg-accent text-accent-ink"
+                        : "border-line text-ink-dim"
+                    }`}
+                  >
+                    <Plus size={14} />
+                  </motion.span>
                 </button>
               </h3>
               <AnimatePresence initial={false}>
@@ -174,7 +235,9 @@ export function FAQ() {
                     transition={{ type: "spring", stiffness: 300, damping: 30 }}
                     className="overflow-hidden"
                   >
-                    <p className="px-5 pb-5 text-[13px] font-medium leading-relaxed text-ink-dim">{f.a}</p>
+                    <p className="px-5 pb-5 text-[13px] font-medium leading-relaxed text-ink-dim">
+                      {f.a}
+                    </p>
                   </motion.div>
                 )}
               </AnimatePresence>
@@ -224,7 +287,13 @@ export function Anatomy() {
       },
       560,
     );
-    return { svg: DOMPurify.sanitize(svgStr, { USE_PROFILES: { svg: true, svgFilters: true } }), version: m.version, size: m.size };
+    return {
+      svg: DOMPurify.sanitize(svgStr, {
+        USE_PROFILES: { svg: true, svgFilters: true },
+      }),
+      version: m.version,
+      size: m.size,
+    };
   }, []);
 
   /* every coordinate derives from the real module count, so it's exact */
@@ -272,7 +341,12 @@ export function Anatomy() {
         name: "The message",
         body: "Every other square is your link or message, chopped up and scrambled into dark and light. This is the part a picture is allowed to borrow when you stitch one in.",
         dot: { x: p(3 + size * 0.3), y: p(3 + size * 0.7) },
-        region: { left: p(3 + size * 0.16), top: p(3 + size * 0.55), w: p(size * 0.27), h: p(size * 0.3) },
+        region: {
+          left: p(3 + size * 0.16),
+          top: p(3 + size * 0.55),
+          w: p(size * 0.27),
+          h: p(size * 0.3),
+        },
       },
       {
         id: "quiet",
@@ -287,7 +361,10 @@ export function Anatomy() {
   const part = parts.find((x) => x.id === active) ?? parts[0];
 
   return (
-    <section id="anatomy" className="mx-auto max-w-6xl scroll-mt-24 px-5 pb-20 sm:px-8">
+    <section
+      id="anatomy"
+      className="mx-auto max-w-6xl scroll-mt-24 px-5 pb-20 sm:px-8"
+    >
       <Reveal className="mb-8 flex flex-col items-start gap-4 md:flex-row md:items-end md:justify-between">
         <div>
           <Tele tone="accent" className="mb-3">
@@ -298,8 +375,8 @@ export function Anatomy() {
           </h2>
         </div>
         <p className="max-w-[320px] text-[13.5px] font-semibold leading-relaxed text-ink-dim">
-          This is a real code — every part below is in exactly the right place. Tap the dots to
-          see what each one does.
+          This is a real code — every part below is in exactly the right place.
+          Tap the dots to see what each one does.
         </p>
       </Reveal>
 
@@ -308,7 +385,10 @@ export function Anatomy() {
         <Reveal>
           <div className="relative rounded-[16px] border-[1.5px] border-ink bg-white p-6 shadow-brutal">
             <div className="relative">
-              <div className="qr-live" dangerouslySetInnerHTML={{ __html: svg }} />
+              <div
+                className="qr-live"
+                dangerouslySetInnerHTML={{ __html: svg }}
+              />
 
               {/* highlight region for the active part */}
               <AnimatePresence mode="wait">
@@ -327,7 +407,11 @@ export function Anatomy() {
                       initial={{ opacity: 0, scale: 0.6 }}
                       animate={{ opacity: 1, scale: 1 }}
                       exit={{ opacity: 0, scale: 0.6 }}
-                      transition={{ type: "spring", stiffness: 400, damping: 25 }}
+                      transition={{
+                        type: "spring",
+                        stiffness: 400,
+                        damping: 25,
+                      }}
                       className="pointer-events-none absolute rounded-[4px] border-[2.5px] border-accent2 bg-accent2/25"
                       style={{
                         left: `${part.region.left * 100}%`,
@@ -355,7 +439,10 @@ export function Anatomy() {
                         ? "scale-125 border-ink bg-accent shadow-brutal-sm"
                         : "border-bg bg-ink hover:scale-110 hover:bg-accent2"
                     }`}
-                    style={{ left: `${pt.dot.x * 100}%`, top: `${pt.dot.y * 100}%` }}
+                    style={{
+                      left: `${pt.dot.x * 100}%`,
+                      top: `${pt.dot.y * 100}%`,
+                    }}
                   >
                     <span
                       className={`absolute inset-[3px] rounded-full ${on ? "bg-accent-ink" : "bg-bg"}`}
@@ -378,7 +465,9 @@ export function Anatomy() {
               <div
                 key={pt.id}
                 className={`rounded-[12px] border-[1.5px] transition-all ${
-                  on ? "border-ink bg-surface shadow-brutal" : "border-line bg-surface/60 hover:border-ink/60"
+                  on
+                    ? "border-ink bg-surface shadow-brutal"
+                    : "border-line bg-surface/60 hover:border-ink/60"
                 }`}
               >
                 <button
@@ -388,12 +477,16 @@ export function Anatomy() {
                 >
                   <span
                     className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-[1.5px] font-display text-[13px] font-black transition-colors ${
-                      on ? "border-ink bg-accent text-accent-ink" : "border-line text-ink-dim"
+                      on
+                        ? "border-ink bg-accent text-accent-ink"
+                        : "border-line text-ink-dim"
                     }`}
                   >
                     {i + 1}
                   </span>
-                  <span className={`text-[14.5px] font-black tracking-tight ${on ? "text-ink" : "text-ink-dim"}`}>
+                  <span
+                    className={`text-[14.5px] font-black tracking-tight ${on ? "text-ink" : "text-ink-dim"}`}
+                  >
                     {pt.name}
                   </span>
                 </button>
@@ -403,7 +496,11 @@ export function Anatomy() {
                       initial={{ height: 0, opacity: 0 }}
                       animate={{ height: "auto", opacity: 1 }}
                       exit={{ height: 0, opacity: 0 }}
-                      transition={{ type: "spring", stiffness: 300, damping: 30 }}
+                      transition={{
+                        type: "spring",
+                        stiffness: 300,
+                        damping: 30,
+                      }}
                       className="overflow-hidden"
                     >
                       <p className="px-4 pb-4 pl-[58px] text-[13px] font-medium leading-relaxed text-ink-dim">

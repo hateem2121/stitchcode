@@ -1,6 +1,15 @@
 import { describe, it, expect } from "vitest";
-import { createMatrix, isFunctional, alignmentCenters, type ECLevel } from "./qr";
-import { assessInlaySafety, maxSafeInlayN, WORST_BLOCK_BUDGET_PCT } from "./qrSafety";
+import {
+  createMatrix,
+  isFunctional,
+  alignmentCenters,
+  type ECLevel,
+} from "./qr";
+import {
+  assessInlaySafety,
+  maxSafeInlayN,
+  WORST_BLOCK_BUDGET_PCT,
+} from "./qrSafety";
 import { decodeQR } from "./decode";
 import { matrixToImageData } from "../test/raster";
 
@@ -33,7 +42,10 @@ describe("qrSafety per-block gate", () => {
   });
 
   it("worst-block damage is monotonic in region size", () => {
-    const m = createMatrix("https://stitchcode.run/runway-catalogue?batch=17", "H");
+    const m = createMatrix(
+      "https://stitchcode.run/runway-catalogue?batch=17",
+      "H",
+    );
     let prev = -1;
     for (let n = 5; n <= 21; n += 2) {
       const pct = assessInlaySafety(m, "H", n).worstBlockPct;
@@ -64,7 +76,10 @@ describe("qrSafety per-block gate", () => {
     ["https://stitchcode.run", "Q"],
     ["https://stitchcode.run", "H"],
     ["WIFI:T:WPA;S:factory-floor;P:warp-and-weft-2026;;", "H"],
-    ["Hello world — StitchCode round-trip with punctuation, accents (éàü) and a longer payload to push the version up a little.", "Q"],
+    [
+      "Hello world — StitchCode round-trip with punctuation, accents (éàü) and a longer payload to push the version up a little.",
+      "Q",
+    ],
   ];
 
   for (const [payload, ec] of cases) {
@@ -85,7 +100,8 @@ describe("qrSafety per-block gate", () => {
   }
 
   it("higher EC levels afford strictly larger safe regions", () => {
-    const payload = "https://stitchcode.run/collections/winter-26?utm_source=hangtag";
+    const payload =
+      "https://stitchcode.run/collections/winter-26?utm_source=hangtag";
     const m = createMatrix(payload, "M");
     const l = maxSafeInlayN(m, "L");
     const h = maxSafeInlayN(m, "H");

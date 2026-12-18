@@ -24,6 +24,7 @@ serve-dist: build
 	@command -v npx >/dev/null && npx --yes serve -l 4173 dist || python3 -m http.server 4173 --directory dist
 
 check:
+	npm run format:check
 	npm run lint
 	npm run typecheck
 	npm run test:run

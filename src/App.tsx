@@ -1,6 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, MotionConfig, animate } from "motion/react";
-import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
+import {
+  QrCode,
+  WifiOff,
+  History,
+  Trash2,
+  RotateCcw,
+  ArrowDown,
+  ScanLine,
+  Shuffle,
+  Lock,
+} from "lucide-react";
 import DOMPurify from "dompurify";
 DOMPurify.sanitize(""); // Initialize DOMPurify with window context
 import {
@@ -11,10 +21,30 @@ import {
   type ThemeId,
 } from "./lib/themes";
 import type { QRType, FormState } from "./lib/payloads";
-import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
-import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance } from "./lib/qr";
+import {
+  DEFAULT_FORMS,
+  buildPayload,
+  summarize,
+  validate,
+} from "./lib/payloads";
+import {
+  createMatrix,
+  renderSVG,
+  logoToGrid,
+  logoRegionModules,
+  type QRMatrix,
+  luminance,
+} from "./lib/qr";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
-import { ToastProvider, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
+import {
+  ToastProvider,
+  Reveal,
+  Pill,
+  Tele,
+  Tip,
+  Decode,
+  useToast,
+} from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
@@ -51,9 +81,13 @@ const HISTORY_MAX = 8;
 /** Identity of a build for autosave dedupe — includes a logo fingerprint
  *  (length + head/tail) so swapping the picture with identical settings still
  *  saves, without stringifying a multi-megabyte data URL on every keystroke. */
-function historySignature(item: Pick<HistoryItem, "payload" | "style">): string {
+function historySignature(
+  item: Pick<HistoryItem, "payload" | "style">,
+): string {
   const { logo, ...rest } = item.style;
-  const logoSig = logo ? `${logo.length}:${logo.slice(0, 64)}:${logo.slice(-32)}` : "";
+  const logoSig = logo
+    ? `${logo.length}:${logo.slice(0, 64)}:${logo.slice(-32)}`
+    : "";
   return JSON.stringify({ p: item.payload, s: rest, logo: logoSig });
 }
 
@@ -89,12 +123,19 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
         if (st.logo) {
           const n = logoRegionModules(m.size, st.logoScale);
           const res = st.logoMode === "stitch" ? 3 : 1;
-          const grid = await logoToGrid(st.logo, n, st.logoThreshold, st.bg, st.logoEdge, {
-            res,
-            brightness: st.logoBrightness,
-            contrast: st.logoContrast,
-            fade: st.logoFade,
-          });
+          const grid = await logoToGrid(
+            st.logo,
+            n,
+            st.logoThreshold,
+            st.bg,
+            st.logoEdge,
+            {
+              res,
+              brightness: st.logoBrightness,
+              contrast: st.logoContrast,
+              fade: st.logoFade,
+            },
+          );
           if (!live) return;
           opts = {
             ...opts,
@@ -115,8 +156,15 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
     };
   }, [item]);
   // Sanitize SVG output with DOMPurify for defense-in-depth
-  const sanitizedThumb = DOMPurify.sanitize(thumb, { USE_PROFILES: { svg: true, svgFilters: true } });
-  return <div className="qr-live" dangerouslySetInnerHTML={{ __html: sanitizedThumb }} />;
+  const sanitizedThumb = DOMPurify.sanitize(thumb, {
+    USE_PROFILES: { svg: true, svgFilters: true },
+  });
+  return (
+    <div
+      className="qr-live"
+      dangerouslySetInnerHTML={{ __html: sanitizedThumb }}
+    />
+  );
 }
 
 /**
@@ -157,26 +205,32 @@ export default function App() {
   return (
     <ToastProvider>
       <MotionConfig reducedMotion="user">
-      <div className="app-shell relative min-h-screen bg-bg text-ink">
-        {/* ambient layers */}
-        <div className="bg-blueprint pointer-events-none fixed inset-0 z-0" aria-hidden />
-        <div className="bg-noise pointer-events-none fixed inset-0 z-0 opacity-60" aria-hidden />
-        <div
-          className="pointer-events-none fixed -top-40 left-1/2 z-0 h-[560px] w-[900px] -translate-x-1/2 rounded-full opacity-[0.16] blur-[110px]"
-          style={{ background: "var(--t-accent)" }}
-          aria-hidden
-        />
+        <div className="app-shell relative min-h-screen bg-bg text-ink">
+          {/* ambient layers */}
+          <div
+            className="bg-blueprint pointer-events-none fixed inset-0 z-0"
+            aria-hidden
+          />
+          <div
+            className="bg-noise pointer-events-none fixed inset-0 z-0 opacity-60"
+            aria-hidden
+          />
+          <div
+            className="pointer-events-none fixed -top-40 left-1/2 z-0 h-[560px] w-[900px] -translate-x-1/2 rounded-full opacity-[0.16] blur-[110px]"
+            style={{ background: "var(--t-accent)" }}
+            aria-hidden
+          />
 
-        <div className="relative z-10">
-          <Header theme={theme} onTheme={switchTheme} />
-          <Opener />
-          <Workbench />
-          <Checklist />
-          <Anatomy />
-          <FAQ />
-          <Footer />
+          <div className="relative z-10">
+            <Header theme={theme} onTheme={switchTheme} />
+            <Opener />
+            <Workbench />
+            <Checklist />
+            <Anatomy />
+            <FAQ />
+            <Footer />
+          </div>
         </div>
-      </div>
       </MotionConfig>
     </ToastProvider>
   );
@@ -185,7 +239,13 @@ export default function App() {
 /* ------------------------------------------------------------------ */
 /* Header with quick-theme selector                                    */
 /* ------------------------------------------------------------------ */
-function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => void }) {
+function Header({
+  theme,
+  onTheme,
+}: {
+  theme: ThemeId;
+  onTheme: (t: ThemeId) => void;
+}) {
   const [progress, setProgress] = useState(0);
   useEffect(() => {
     let raf = 0;
@@ -252,7 +312,9 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                   whileTap={{ scale: 0.9 }}
                   transition={{ type: "spring", stiffness: 500, damping: 24 }}
                   className={`relative h-6 w-6 overflow-hidden rounded-full border-[1.5px] ${
-                    theme === t.id ? "border-ink ring-2 ring-accent ring-offset-1 ring-offset-bg" : "border-ink/40"
+                    theme === t.id
+                      ? "border-ink ring-2 ring-accent ring-offset-1 ring-offset-bg"
+                      : "border-ink/40"
                   }`}
                   style={{
                     background: `linear-gradient(135deg, ${t.bg} 0 50%, ${t.accent} 50% 100%)`,
@@ -260,7 +322,10 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                 >
                   {theme === t.id && (
                     <span className="absolute inset-0 flex items-center justify-center">
-                      <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.ink }} />
+                      <span
+                        className="h-1.5 w-1.5 rounded-full"
+                        style={{ background: t.ink }}
+                      />
                     </span>
                   )}
                 </motion.button>
@@ -296,7 +361,15 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
 /* ------------------------------------------------------------------ */
 /* Opener — characteristic of the subject                              */
 /* ------------------------------------------------------------------ */
-function Stat({ n, label, delay }: { n: number; label: string; delay: number }) {
+function Stat({
+  n,
+  label,
+  delay,
+}: {
+  n: number;
+  label: string;
+  delay: number;
+}) {
   const [reduced] = useState(
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
   );
@@ -328,16 +401,39 @@ function Stat({ n, label, delay }: { n: number; label: string; delay: number }) 
  * hero shows the actual signature effect: a stitched two-colour weave.
  */
 const SPECIMEN_PRESETS = [
-  { id: "plain", label: "Plain", payload: "https://stitchcode.run", scale: 0, on: false },
-  { id: "woven", label: "Woven", payload: "https://stitchcode.run", scale: 0.5, on: true },
-  { id: "full", label: "Full", payload: "https://stitchcode.run", scale: 1, on: true },
+  {
+    id: "plain",
+    label: "Plain",
+    payload: "https://stitchcode.run",
+    scale: 0,
+    on: false,
+  },
+  {
+    id: "woven",
+    label: "Woven",
+    payload: "https://stitchcode.run",
+    scale: 0.5,
+    on: true,
+  },
+  {
+    id: "full",
+    label: "Full",
+    payload: "https://stitchcode.run",
+    scale: 1,
+    on: true,
+  },
 ];
 
 /**
  * Renders a specimen through the real pipeline — optionally with the bundled
  * mark stitched in — so the opener demonstrates the product's signature look.
  */
-function useStitchedSVG(payload: string, scale: number, stitched: boolean, px = 420): string {
+function useStitchedSVG(
+  payload: string,
+  scale: number,
+  stitched: boolean,
+  px = 420,
+): string {
   const [svg, setSvg] = useState("");
   // Reset during render (not in the effect) when any input changes, so the
   // stale specimen never flashes while the new one rasterises.
@@ -358,17 +454,31 @@ function useStitchedSVG(payload: string, scale: number, stitched: boolean, px = 
           return;
         }
         const n = logoRegionModules(m.size, scale);
-        const grid = await logoToGrid(SAMPLE_LOGO_URL, n, 0.5, "#ffffff", "dither", {
-          res: 3,
-          brightness: 1.6,
-          contrast: 1.2,
-          fade: 0.15,
-        });
+        const grid = await logoToGrid(
+          SAMPLE_LOGO_URL,
+          n,
+          0.5,
+          "#ffffff",
+          "dither",
+          {
+            res: 3,
+            brightness: 1.6,
+            contrast: 1.2,
+            fade: 0.15,
+          },
+        );
         if (!live) return;
         setSvg(
           renderSVG(
             m,
-            { ...base, logoGrid: grid, logoN: n, logoRes: 3, logoMode: "stitch", logoScale: scale },
+            {
+              ...base,
+              logoGrid: grid,
+              logoN: n,
+              logoRes: 3,
+              logoMode: "stitch",
+              logoScale: scale,
+            },
             px,
           ),
         );
@@ -386,7 +496,8 @@ function useStitchedSVG(payload: string, scale: number, stitched: boolean, px = 
 function Opener() {
   const [spec, setSpec] = useState<string>("woven");
   const cardRef = useRef<HTMLDivElement>(null);
-  const preset = SPECIMEN_PRESETS.find((p) => p.id === spec) ?? SPECIMEN_PRESETS[1];
+  const preset =
+    SPECIMEN_PRESETS.find((p) => p.id === spec) ?? SPECIMEN_PRESETS[1];
 
   const sampleSVG = useStitchedSVG(preset.payload, preset.scale, preset.on);
   const watermarkSVG = useStitchedSVG(
@@ -397,8 +508,12 @@ function Opener() {
   );
 
   // Sanitize SVG outputs with DOMPurify for defense-in-depth
-  const sample = DOMPurify.sanitize(sampleSVG, { USE_PROFILES: { svg: true, svgFilters: true } });
-  const watermark = DOMPurify.sanitize(watermarkSVG, { USE_PROFILES: { svg: true, svgFilters: true } });
+  const sample = DOMPurify.sanitize(sampleSVG, {
+    USE_PROFILES: { svg: true, svgFilters: true },
+  });
+  const watermark = DOMPurify.sanitize(watermarkSVG, {
+    USE_PROFILES: { svg: true, svgFilters: true },
+  });
 
   /* tactile pointer-tilt on the specimen card — listener scoped to the card
      itself (a window-wide handler forced layout work on every mouse move,
@@ -406,7 +521,8 @@ function Opener() {
      pointerenter instead of re-measured per event */
   useEffect(() => {
     const card = cardRef.current;
-    if (!card || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!card || window.matchMedia("(prefers-reduced-motion: reduce)").matches)
+      return;
     let raf = 0;
     let r: DOMRect | null = null;
     const onEnter = () => {
@@ -444,7 +560,10 @@ function Opener() {
         aria-hidden
         className="pointer-events-none absolute -right-28 -top-16 hidden w-[460px] opacity-[0.055] lg:block"
       >
-        <div className="qr-live animate-drift" dangerouslySetInnerHTML={{ __html: watermark }} />
+        <div
+          className="qr-live animate-drift"
+          dangerouslySetInnerHTML={{ __html: watermark }}
+        />
       </div>
       <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-16 pt-14 sm:px-8 lg:grid-cols-[1.15fr_0.85fr] lg:pt-20">
         <Reveal>
@@ -461,7 +580,12 @@ function Opener() {
               <motion.span
                 initial={{ scaleX: 0 }}
                 animate={{ scaleX: 1 }}
-                transition={{ delay: 0.45, type: "spring", stiffness: 120, damping: 20 }}
+                transition={{
+                  delay: 0.45,
+                  type: "spring",
+                  stiffness: 120,
+                  damping: 20,
+                }}
                 className="absolute inset-x-0 bottom-[0.08em] z-0 h-[0.28em] origin-left bg-accent"
                 style={{ transform: "skewX(-8deg)" }}
               />
@@ -470,17 +594,27 @@ function Opener() {
             every time.
           </h1>
           <p className="mt-6 max-w-[440px] text-[15px] font-semibold leading-relaxed text-ink-dim">
-            Stitchcode builds your QR codes right on this page — no servers, no waiting. You can
-            even stitch your own picture inside the code, and it checks every single one with a
-            real scanner before you print it.
+            Stitchcode builds your QR codes right on this page — no servers, no
+            waiting. You can even stitch your own picture inside the code, and
+            it checks every single one with a real scanner before you print it.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3.5">
-            <Pill onClick={() => document.getElementById("studio")?.scrollIntoView({ behavior: "smooth" })}>
+            <Pill
+              onClick={() =>
+                document
+                  .getElementById("studio")
+                  ?.scrollIntoView({ behavior: "smooth" })
+              }
+            >
               Open the studio <ArrowDown size={14} />
             </Pill>
             <Pill
               variant="ghost"
-              onClick={() => document.getElementById("checklist")?.scrollIntoView({ behavior: "smooth" })}
+              onClick={() =>
+                document
+                  .getElementById("checklist")
+                  ?.scrollIntoView({ behavior: "smooth" })
+              }
             >
               <ScanLine size={14} /> See the tips
             </Pill>
@@ -510,7 +644,9 @@ function Opener() {
                 <span className="flex items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-neutral-400">
                   <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-[#2e7d32]" />
                   encoding ·{" "}
-                  {SPECIMEN_PRESETS.find((p) => p.id === spec)?.label.toLowerCase() ?? "link"}
+                  {SPECIMEN_PRESETS.find(
+                    (p) => p.id === spec,
+                  )?.label.toLowerCase() ?? "link"}
                 </span>
                 <span className="h-2.5 w-2.5 rotate-45 bg-accent" />
               </div>
@@ -621,7 +757,10 @@ function Workbench() {
     if (ok) {
       setHasPassphrase(true);
       setPassInput("");
-      toast("success", "History protected — remember that passphrase, it can't be recovered");
+      toast(
+        "success",
+        "History protected — remember that passphrase, it can't be recovered",
+      );
     } else {
       toast("error", "Couldn't set the passphrase — try again");
     }
@@ -630,9 +769,12 @@ function Workbench() {
   const onRemovePassphrase = async () => {
     await removePassphrase();
     setHasPassphrase(false);
-    toast("info", "Passphrase removed — history is back to device-only obfuscation");
+    toast(
+      "info",
+      "Passphrase removed — history is back to device-only obfuscation",
+    );
   };
-  
+
   const saveTimer = useRef<number | null>(null);
 
   const payload = useMemo(() => buildPayload(type, forms), [type, forms]);
@@ -655,21 +797,21 @@ function Workbench() {
   }, [payload, style.ec]);
 
   /* rasterise the uploaded mark into a module grid for the merge */
-  const { grid: logoGrid, n: logoN, warning: logoWarning } = useLogoGrid(
-    style.logo,
-    matrix,
-    {
-      scale: style.logoScale,
-      threshold: style.logoThreshold,
-      edge: style.logoEdge,
-      bg: style.bg,
-      mode: style.logoMode,
-      ec: style.ec,
-      brightness: style.logoBrightness,
-      contrast: style.logoContrast,
-      fade: style.logoFade,
-    },
-  );
+  const {
+    grid: logoGrid,
+    n: logoN,
+    warning: logoWarning,
+  } = useLogoGrid(style.logo, matrix, {
+    scale: style.logoScale,
+    threshold: style.logoThreshold,
+    edge: style.logoEdge,
+    bg: style.bg,
+    mode: style.logoMode,
+    ec: style.ec,
+    brightness: style.logoBrightness,
+    contrast: style.logoContrast,
+    fade: style.logoFade,
+  });
 
   /* how much of the code the merged mark currently replaces */
   const mergePct =
@@ -714,7 +856,10 @@ function Workbench() {
       } catch {
         /* quota exceeded — keep the newest half and retry once */
         try {
-          await vaultSet("history", history.slice(0, Math.ceil(HISTORY_MAX / 2)));
+          await vaultSet(
+            "history",
+            history.slice(0, Math.ceil(HISTORY_MAX / 2)),
+          );
         } catch {
           toast("error", "Couldn't save history — browser storage is full");
         }
@@ -744,7 +889,12 @@ function Workbench() {
     toast("info", "History cleared");
   };
 
-  const filenameBase = `stitchcode-${type}-${summarize(type, forms).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24) || "code"}`;
+  const filenameBase = `stitchcode-${type}-${
+    summarize(type, forms)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .slice(0, 24) || "code"
+  }`;
 
   /* one-tap rescue: push the picture settings toward the research-backed
      safe zone (stronger fade + brighter exposure; smaller inlay footprint)
@@ -755,80 +905,93 @@ function Workbench() {
         logoFade: Math.max(s.logoFade, 0.4),
         logoBrightness: Math.max(s.logoBrightness, 1.5),
         logoContrast: Math.max(s.logoContrast, 1.3),
-        logoScale: s.logoMode === "inlay" && s.logoScale > 0.4 ? 0.4 : s.logoScale,
+        logoScale:
+          s.logoMode === "inlay" && s.logoScale > 0.4 ? 0.4 : s.logoScale,
       };
-      
+
       // If using inlay mode without H error correction, switch to H
       if (s.logoMode === "inlay" && s.ec !== "H") {
         fixes.ec = "H";
       }
-      
+
       // Ensure minimum margin for scan reliability
       if (s.margin < 4) {
         fixes.margin = 4;
       }
-      
+
       // Improve foreground/background contrast if it's poor
       const fgLum = luminance(s.fg);
       const bgLum = luminance(s.bg);
-      const contrast = (Math.max(fgLum, bgLum) + 0.05) / (Math.min(fgLum, bgLum) + 0.05);
+      const contrast =
+        (Math.max(fgLum, bgLum) + 0.05) / (Math.min(fgLum, bgLum) + 0.05);
       if (contrast < 4.5) {
         // Default to dark on light if contrast is poor
         fixes.fg = "#1c1c1a";
         fixes.bg = "#ffffff";
       }
-      
+
       // Ensure polarity is correct (dark on light)
       if (fgLum >= bgLum) {
         fixes.fg = "#1c1c1a";
         fixes.bg = "#ffffff";
       }
-      
+
       return { ...s, ...fixes };
     });
     toast("info", "We nudged the picture settings — checking again…");
   };
 
   return (
-    <section id="studio" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-16 sm:px-8">
+    <section
+      id="studio"
+      className="mx-auto max-w-6xl scroll-mt-24 px-5 py-16 sm:px-8"
+    >
       <Reveal className="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div>
-          <Tele tone="accent" className="mb-3">the studio</Tele>
+          <Tele tone="accent" className="mb-3">
+            the studio
+          </Tele>
           <h2 className="font-display text-[clamp(26px,3.6vw,40px)] font-black leading-[1.02] tracking-tight text-ink">
             <Decode text="Pick, style, print." />
           </h2>
         </div>
         <p className="max-w-[300px] text-[13px] font-semibold leading-relaxed text-ink-dim">
-          Everything you change re-encodes in real time. The proof panel re-runs every safety check on each keystroke.
+          Everything you change re-encodes in real time. The proof panel re-runs
+          every safety check on each keystroke.
         </p>
       </Reveal>
 
       <div className="space-y-6">
         <Reveal>
-          <ContentForms type={type} setType={setType} forms={forms} patch={setForms} />
+          <ContentForms
+            type={type}
+            setType={setType}
+            forms={forms}
+            patch={setForms}
+          />
         </Reveal>
         {/* on desktop the live proof sits side-by-side with the style settings */}
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <Reveal>
-          <StylePanel
-            style={style}
-            setStyle={setStyle}
-            mergePct={mergePct}
-            logoWarning={logoWarning}
-          />
-        </Reveal>
-        <Reveal>
-          <PreviewPanel
-            payload={payload}
-            matrix={matrix}
-            style={style}
-            filenameBase={filenameBase}
-            logoGrid={logoGrid}
-            logoN={logoN}
-            validationErrors={validationErrors}
-            onAutoFix={autoFix}
-          />
-        </Reveal>
+          <Reveal>
+            <StylePanel
+              style={style}
+              setStyle={setStyle}
+              mergePct={mergePct}
+              logoWarning={logoWarning}
+            />
+          </Reveal>
+          <Reveal>
+            <PreviewPanel
+              payload={payload}
+              matrix={matrix}
+              style={style}
+              filenameBase={filenameBase}
+              logoGrid={logoGrid}
+              logoN={logoN}
+              validationErrors={validationErrors}
+              onAutoFix={autoFix}
+            />
+          </Reveal>
         </div>
       </div>
 
@@ -837,11 +1000,12 @@ function Workbench() {
         <Reveal className="mt-10">
           <div className="rounded-[12px] border-[1.5px] border-ink bg-surface p-5 shadow-brutal-sm">
             <h3 className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink">
-              <Lock size={16} className="text-accent2" /> Your saved builds are locked
+              <Lock size={16} className="text-accent2" /> Your saved builds are
+              locked
             </h3>
             <p className="mt-1.5 max-w-xl text-[12px] font-medium leading-relaxed text-ink-muted">
-              They're encrypted with your passphrase — enter it to see and restore them. You can
-              also keep making codes without unlocking.
+              They're encrypted with your passphrase — enter it to see and
+              restore them. You can also keep making codes without unlocking.
             </p>
             <form
               className="mt-3.5 flex flex-wrap items-center gap-2"
@@ -883,7 +1047,11 @@ function Workbench() {
                 {history.length}
               </span>
             </h3>
-            <Pill variant="ghost" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={clearAll}>
+            <Pill
+              variant="ghost"
+              className="!px-3.5 !py-1.5 !text-[10.5px]"
+              onClick={clearAll}
+            >
               <Trash2 size={12} /> Clear all
             </Pill>
           </div>
@@ -949,15 +1117,17 @@ function Workbench() {
             <p className="text-[12px] font-medium leading-relaxed text-ink-muted">
               {hasPassphrase ? (
                 <>
-                  Saved builds are encrypted with your passphrase — without it they can't be read,
-                  on this device or any other. It cannot be recovered or reset; if you forget it,
-                  the locked history is gone for good.
+                  Saved builds are encrypted with your passphrase — without it
+                  they can't be read, on this device or any other. It cannot be
+                  recovered or reset; if you forget it, the locked history is
+                  gone for good.
                 </>
               ) : (
                 <>
-                  Right now saved builds are only <em>obfuscated</em> on this device — anyone with
-                  access to this browser profile could read them. A passphrase encrypts them for
-                  real (AES-256-GCM, PBKDF2 600k). It cannot be recovered if forgotten.
+                  Right now saved builds are only <em>obfuscated</em> on this
+                  device — anyone with access to this browser profile could read
+                  them. A passphrase encrypts them for real (AES-256-GCM, PBKDF2
+                  600k). It cannot be recovered if forgotten.
                 </>
               )}
             </p>
@@ -1005,12 +1175,18 @@ function Workbench() {
 /* ------------------------------------------------------------------ */
 /* Footer                                                              */
 /* ------------------------------------------------------------------ */
-const MODULE_STRIP = Array.from({ length: 120 }, (_, i) => ((i * 2654435761) % 97) < 45);
+const MODULE_STRIP = Array.from(
+  { length: 120 },
+  (_, i) => (i * 2654435761) % 97 < 45,
+);
 
 function Footer() {
   return (
     <footer className="border-t-[1.5px] border-ink bg-ink text-bg">
-      <div aria-hidden className="flex h-3 items-stretch gap-[3px] overflow-hidden border-b border-bg/15 px-3 py-[3px]">
+      <div
+        aria-hidden
+        className="flex h-3 items-stretch gap-[3px] overflow-hidden border-b border-bg/15 px-3 py-[3px]"
+      >
         {MODULE_STRIP.map((b, i) => (
           <span key={i} className={`w-[6px] shrink-0 ${b ? "bg-bg/60" : ""}`} />
         ))}
@@ -1031,7 +1207,10 @@ function Footer() {
         </div>
         <p className="max-w-[380px] text-[12.5px] font-semibold leading-relaxed text-bg/70">
           Everything is generated right in your browser.
-          <span className="text-accent"> Nothing you create ever leaves this device.</span>
+          <span className="text-accent">
+            {" "}
+            Nothing you create ever leaves this device.
+          </span>
         </p>
         <div className="flex gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-bg/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-bg/85">

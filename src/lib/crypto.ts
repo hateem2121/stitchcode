@@ -64,17 +64,24 @@ function b64ToBytes(b64: string): Uint8Array {
 }
 
 async function aesKey(raw: Uint8Array): Promise<CryptoKey> {
-  return crypto.subtle.importKey("raw", raw as unknown as ArrayBuffer, ENC, false, [
-    "encrypt",
-    "decrypt",
-  ]);
+  return crypto.subtle.importKey(
+    "raw",
+    raw as unknown as ArrayBuffer,
+    ENC,
+    false,
+    ["encrypt", "decrypt"],
+  );
 }
 
 /** AES-GCM encrypt → base64(iv | ciphertext+tag) */
 async function seal(key: CryptoKey, plain: Uint8Array): Promise<string> {
   const iv = crypto.getRandomValues(new Uint8Array(IV_LEN));
   const ct = new Uint8Array(
-    await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain as unknown as ArrayBuffer),
+    await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      key,
+      plain as unknown as ArrayBuffer,
+    ),
   );
   const out = new Uint8Array(iv.length + ct.length);
   out.set(iv, 0);
@@ -98,7 +105,10 @@ async function unseal(key: CryptoKey, packed: string): Promise<Uint8Array> {
 /** passphrase → wrapping key: PBKDF2(600k) → HKDF-SHA256 (domain-separated).
  *  HKDF keys can't be derived directly from PBKDF2 (not in the spec's allowed
  *  derivedKeyAlgorithm set) — go through raw bits instead. */
-async function passphraseToKek(pass: string, salt: Uint8Array): Promise<CryptoKey> {
+async function passphraseToKek(
+  pass: string,
+  salt: Uint8Array,
+): Promise<CryptoKey> {
   const material = await crypto.subtle.importKey(
     "raw",
     new TextEncoder().encode(pass) as unknown as ArrayBuffer,
@@ -116,7 +126,13 @@ async function passphraseToKek(pass: string, salt: Uint8Array): Promise<CryptoKe
     material,
     256,
   );
-  const intermediate = await crypto.subtle.importKey("raw", bits, "HKDF", false, ["deriveKey"]);
+  const intermediate = await crypto.subtle.importKey(
+    "raw",
+    bits,
+    "HKDF",
+    false,
+    ["deriveKey"],
+  );
   return crypto.subtle.deriveKey(
     {
       name: "HKDF",
@@ -282,7 +298,10 @@ async function legacyBlobPassword(): Promise<string> {
 }
 
 /** Decrypt a v1 blob: b64(salt16 | iv12 | ct), PBKDF2(password, salt, 350k). */
-async function legacyDecrypt(blobB64: string, password: string): Promise<string> {
+async function legacyDecrypt(
+  blobB64: string,
+  password: string,
+): Promise<string> {
   const raw = b64ToBytes(blobB64);
   const salt = raw.slice(0, 16);
   const iv = raw.slice(16, 28);
@@ -333,7 +352,9 @@ async function migrateLegacy(): Promise<unknown[] | null> {
   const encV1 = localStorage.getItem(`${LEGACY_ENC_PREFIX}stitchcode:history`);
   if (encV1) {
     try {
-      const parsed = JSON.parse(await legacyDecrypt(encV1, await legacyBlobPassword()));
+      const parsed = JSON.parse(
+        await legacyDecrypt(encV1, await legacyBlobPassword()),
+      );
       if (isHistoryArray(parsed)) {
         localStorage.removeItem(`${LEGACY_ENC_PREFIX}stitchcode:history`);
         return parsed;
@@ -370,7 +391,8 @@ export async function openVault(): Promise<VaultStatus> {
     if (!meta || meta.v !== 2 || !meta.wrap) {
       const legacy = await migrateLegacy();
       await createDeviceVault();
-      if (legacy) await idbPut("history", await sealValue(JSON.stringify(legacy)));
+      if (legacy)
+        await idbPut("history", await sealValue(JSON.stringify(legacy)));
       return vaultState;
     }
     wrapMode = meta.wrap.mode;
@@ -448,7 +470,10 @@ export async function setPassphrase(pass: string): Promise<boolean> {
   const salt = crypto.getRandomValues(new Uint8Array(16));
   const kek = await passphraseToKek(pass, salt);
   const wrappedDek = await seal(kek, sessionDekRaw);
-  const verifier = await seal(kek, new TextEncoder().encode("stitchcode-verifier"));
+  const verifier = await seal(
+    kek,
+    new TextEncoder().encode("stitchcode-verifier"),
+  );
   const meta: MetaRecord = {
     v: 2,
     wrap: {

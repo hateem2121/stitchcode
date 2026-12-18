@@ -19,13 +19,13 @@ flowchart LR
 
 ## Jump right in
 
-| If you want to… | Read |
-|---|---|
-| Build your first code in one minute | [Getting Started](./Getting-Started) |
-| See what happens inside the studio | [How It Works](./How-It-Works) |
-| Fix something that's acting up | [Troubleshooting](./Troubleshooting) |
-| Make codes beautiful *and* scannable | [Themes & Tricks](./Themes-and-Tricks) |
-| Understand security & privacy | [Security & Privacy](./Security-and-Privacy) |
+| If you want to…                      | Read                                         |
+| ------------------------------------ | -------------------------------------------- |
+| Build your first code in one minute  | [Getting Started](./Getting-Started)         |
+| See what happens inside the studio   | [How It Works](./How-It-Works)               |
+| Fix something that's acting up       | [Troubleshooting](./Troubleshooting)         |
+| Make codes beautiful _and_ scannable | [Themes & Tricks](./Themes-and-Tricks)       |
+| Understand security & privacy        | [Security & Privacy](./Security-and-Privacy) |
 
 ## For wiki maintainers
 

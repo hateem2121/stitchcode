@@ -12,7 +12,12 @@ describe("ContentForms component", () => {
   it("renders URL form and inputs", () => {
     render(
       <ToastProvider>
-        <ContentForms type="url" setType={setType} forms={forms} patch={patch} />
+        <ContentForms
+          type="url"
+          setType={setType}
+          forms={forms}
+          patch={patch}
+        />
       </ToastProvider>,
     );
     expect(screen.getByPlaceholderText("your-site.com")).toBeInTheDocument();
@@ -21,18 +26,30 @@ describe("ContentForms component", () => {
   it("updates URL value on change", () => {
     render(
       <ToastProvider>
-        <ContentForms type="url" setType={setType} forms={forms} patch={patch} />
+        <ContentForms
+          type="url"
+          setType={setType}
+          forms={forms}
+          patch={patch}
+        />
       </ToastProvider>,
     );
     const input = screen.getByPlaceholderText("your-site.com");
-    fireEvent.change(input, { target: { value: "RUN-APPAREL.github.io/stitchcode" } });
+    fireEvent.change(input, {
+      target: { value: "RUN-APPAREL.github.io/stitchcode" },
+    });
     expect(patch).toHaveBeenCalled();
   });
 
   it("renders WiFi form with SSID and password fields", () => {
     render(
       <ToastProvider>
-        <ContentForms type="wifi" setType={setType} forms={forms} patch={patch} />
+        <ContentForms
+          type="wifi"
+          setType={setType}
+          forms={forms}
+          patch={patch}
+        />
       </ToastProvider>,
     );
     expect(screen.getByPlaceholderText("Studio-Guest")).toBeInTheDocument();
@@ -41,7 +58,12 @@ describe("ContentForms component", () => {
   it("renders Email form with recipient field", () => {
     render(
       <ToastProvider>
-        <ContentForms type="email" setType={setType} forms={forms} patch={patch} />
+        <ContentForms
+          type="email"
+          setType={setType}
+          forms={forms}
+          patch={patch}
+        />
       </ToastProvider>,
     );
     expect(screen.getByPlaceholderText("hello@studio.co")).toBeInTheDocument();

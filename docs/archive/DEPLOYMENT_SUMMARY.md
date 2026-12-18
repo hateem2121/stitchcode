@@ -5,22 +5,24 @@
 ## ✅ What's Been Done
 
 ### 1. Fixed Electron App Build Issue
+
 - **Problem**: App crashed with "require is not defined" error
 - **Solution**: Renamed `electron/main.js` to `electron/main.cjs`
 - **Updated**: `package.json` to point to the new file
 
 ### 2. Updated All Documentation
 
-| File | What Changed |
-|------|--------------|
-| **README.md** | Added clear quick-start options with direct links |
-| **DOWNLOAD.md** | Complete download instructions for Mac, Windows, Linux with actual GitHub release links |
-| **CHANGELOG.md** | Added v1.2.0 release notes with all new features |
-| **GITHUB_DEPLOYMENT_GUIDE.md** | NEW: Step-by-step guide to publish on GitHub (written for beginners) |
-| **QUICK_START.md** | NEW: Super simple guide for 5th graders |
-| **SECURITY_AUDIT_2026.md** | Already shows 10/10 security rating |
+| File                           | What Changed                                                                            |
+| ------------------------------ | --------------------------------------------------------------------------------------- |
+| **README.md**                  | Added clear quick-start options with direct links                                       |
+| **DOWNLOAD.md**                | Complete download instructions for Mac, Windows, Linux with actual GitHub release links |
+| **CHANGELOG.md**               | Added v1.2.0 release notes with all new features                                        |
+| **GITHUB_DEPLOYMENT_GUIDE.md** | NEW: Step-by-step guide to publish on GitHub (written for beginners)                    |
+| **QUICK_START.md**             | NEW: Super simple guide for 5th graders                                                 |
+| **SECURITY_AUDIT_2026.md**     | Already shows 10/10 security rating                                                     |
 
 ### 3. Created Automated Build Workflow
+
 - **File**: `.github/workflows/release.yml`
 - **What it does**: Automatically builds apps for Mac, Windows, and Linux when you create a release tag
 - **How to use**: Just tag a version like `v1.2.0` and push!
@@ -30,12 +32,14 @@
 ## 🚀 How to Put Your App on GitHub (Quick Version)
 
 ### Step 1: Create Repository
+
 1. Go to https://github.com/new
 2. Name it `stitchcode`
 3. Make it Public
 4. Click "Create repository"
 
 ### Step 2: Upload Your Code
+
 ```bash
 cd stitchcode
 git init
@@ -46,12 +50,14 @@ git push -u origin main
 ```
 
 ### Step 3: Build the Apps
+
 ```bash
 npm install
 npm run electron:build
 ```
 
 Wait 5-10 minutes. You'll find the files in `dist-electron/`:
+
 - `StitchCode-mac.zip` (for Mac)
 - `StitchCode Setup.exe` (for Windows)
 - `StitchCode.AppImage` (for Linux)
@@ -59,6 +65,7 @@ Wait 5-10 minutes. You'll find the files in `dist-electron/`:
 - `StitchCode.rpm` (for Fedora/RHEL)
 
 ### Step 4: Create Release on GitHub
+
 1. Go to your repo → Releases → Draft a new release
 2. Tag version: `v1.2.0`
 3. Title: "StitchCode v1.2.0"
@@ -66,6 +73,7 @@ Wait 5-10 minutes. You'll find the files in `dist-electron/`:
 5. Click "Publish release"
 
 ### Step 5: Update Download Links
+
 Edit `DOWNLOAD.md` and replace `RUN-APPAREL` with YOUR username in all the download links.
 
 ---
@@ -76,7 +84,7 @@ Before publishing, make sure you have these files:
 
 - ✅ `README.md` - Main project description
 - ✅ `DOWNLOAD.md` - Where people get the apps
-- ✅ `QUICK_START.md` - Simple guide for beginners  
+- ✅ `QUICK_START.md` - Simple guide for beginners
 - ✅ `GITHUB_DEPLOYMENT_GUIDE.md` - How to publish (for you)
 - ✅ `CHANGELOG.md` - What's new in each version
 - ✅ `SECURITY.md` - Security policy
@@ -89,11 +97,11 @@ Before publishing, make sure you have these files:
 
 Your app will be available at:
 
-| What | Link |
-|------|------|
-| **Code** | `https://github.com/YOUR_USERNAME/stitchcode` |
+| What          | Link                                                   |
+| ------------- | ------------------------------------------------------ |
+| **Code**      | `https://github.com/YOUR_USERNAME/stitchcode`          |
 | **Downloads** | `https://github.com/YOUR_USERNAME/stitchcode/releases` |
-| **Web App** | `https://YOUR_USERNAME.github.io/stitchcode/` |
+| **Web App**   | `https://YOUR_USERNAME.github.io/stitchcode/`          |
 
 ---
 

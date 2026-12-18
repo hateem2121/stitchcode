@@ -5,6 +5,7 @@
 ## Summary of Changes Made
 
 ### ✅ Consolidated Electron Workflows
+
 - **Merged** `build-electron.yml` into `release.yml`
 - The old `release.yml` was a simpler version that built on each platform and uploaded directly
 - The old `build-electron.yml` had better practices: artifact separation, proper matrix strategy, and a dedicated release job
@@ -19,13 +20,13 @@
 
 ## Current Workflow Architecture (5 workflows)
 
-| Workflow | Purpose | Triggers | Status |
-|----------|---------|----------|--------|
-| `ci.yml` | Typecheck & build validation | Push to main, PRs | ✅ Optimal |
-| `codeql.yml` | Security scanning | Push to main, PRs, weekly schedule | ✅ Optimal |
-| `docker.yml` | Docker image publishing | Releases, manual | ✅ Optimal |
-| `pages.yml` | GitHub Pages deployment | Push to main, manual | ✅ Optimal |
-| `release.yml` | Electron app builds & releases | Version tags, manual | ✅ Consolidated |
+| Workflow      | Purpose                        | Triggers                           | Status          |
+| ------------- | ------------------------------ | ---------------------------------- | --------------- |
+| `ci.yml`      | Typecheck & build validation   | Push to main, PRs                  | ✅ Optimal      |
+| `codeql.yml`  | Security scanning              | Push to main, PRs, weekly schedule | ✅ Optimal      |
+| `docker.yml`  | Docker image publishing        | Releases, manual                   | ✅ Optimal      |
+| `pages.yml`   | GitHub Pages deployment        | Push to main, manual               | ✅ Optimal      |
+| `release.yml` | Electron app builds & releases | Version tags, manual               | ✅ Consolidated |
 
 ---
 
@@ -34,6 +35,7 @@
 Based on industry best practices for projects like yours (React + TypeScript + Electron + Docker), consider adding:
 
 ### 1. 🔄 Dependency Updates (Dependabot + Auto-merge)
+
 **File**: `.github/dependabot.yml` (not a workflow, but essential)
 
 ```yaml
@@ -59,6 +61,7 @@ updates:
 ```
 
 **Benefits**:
+
 - Automated security patches
 - Reduced maintenance burden
 - Keeps dependencies current
@@ -66,6 +69,7 @@ updates:
 ---
 
 ### 2. 🧪 End-to-End (E2E) Testing
+
 **When to add**: When you have critical user flows to validate
 
 **File**: `.github/workflows/e2e.yml`
@@ -84,21 +88,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      
+
       - uses: actions/setup-node@v5
         with:
-          node-version: '22'
-          cache: 'npm'
-      
+          node-version: "22"
+          cache: "npm"
+
       - run: npm ci
-      
+
       # Install Playwright browsers if using Playwright
       - name: Install Playwright browsers
         run: npx playwright install --with-deps chromium
-      
+
       - name: Run E2E tests
         run: npm run test:e2e
-      
+
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -107,6 +111,7 @@ jobs:
 ```
 
 **Benefits**:
+
 - Catches regressions before they reach users
 - Validates critical user journeys
 - Required for high-confidence deployments
@@ -116,6 +121,7 @@ jobs:
 ---
 
 ### 3. 📊 Performance Budget Monitoring
+
 **When to add**: When bundle size or performance is a concern
 
 **File**: `.github/workflows/performance.yml`
@@ -132,17 +138,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      
+
       - uses: actions/setup-node@v5
         with:
-          node-version: '22'
-          cache: 'npm'
-      
+          node-version: "22"
+          cache: "npm"
+
       - run: npm ci
-      
+
       - name: Build and analyze bundle
         run: npm run build -- --mode=production
-      
+
       - name: Report bundle size
         uses: preactjs/compressed-size-action@v2
         with:
@@ -151,6 +157,7 @@ jobs:
 ```
 
 **Benefits**:
+
 - Prevents bundle bloat
 - Tracks performance trends
 - Early warning system for performance regressions
@@ -158,6 +165,7 @@ jobs:
 ---
 
 ### 4. 🏷️ Automatic Release Notes
+
 **When to add**: If you want conventional commits to auto-generate changelogs
 
 **File**: Already partially implemented in `release.yml` with `generate_release_notes: true`
@@ -182,11 +190,11 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ secrets.GITHUB_TOKEN }}
-      
+
       - uses: actions/setup-node@v5
         with:
-          node-version: '22'
-      
+          node-version: "22"
+
       - name: Semantic Release
         uses: cycjimmy/semantic-release-action@v4
         with:
@@ -200,6 +208,7 @@ jobs:
 ```
 
 **Benefits**:
+
 - Automated semantic versioning
 - Consistent release process
 - Auto-generated changelogs
@@ -207,6 +216,7 @@ jobs:
 ---
 
 ### 5. 🔒 Secret Scanning & Supply Chain Security
+
 **When to add**: For enhanced security (especially important for Electron apps)
 
 **File**: `.github/workflows/security-audit.yml`
@@ -220,7 +230,7 @@ on:
       - package.json
       - package-lock.json
   schedule:
-    - cron: '0 8 * * 1'  # Every Monday at 8 AM
+    - cron: "0 8 * * 1" # Every Monday at 8 AM
   workflow_dispatch:
 
 jobs:
@@ -228,17 +238,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      
+
       - uses: actions/setup-node@v5
         with:
-          node-version: '22'
-          cache: 'npm'
-      
+          node-version: "22"
+          cache: "npm"
+
       - run: npm ci
-      
+
       - name: Run npm audit
         run: npm audit --audit-level=moderate
-      
+
       - name: Run Snyk to check for vulnerabilities
         uses: snyk/actions/node@master
         env:
@@ -247,6 +257,7 @@ jobs:
 ```
 
 **Benefits**:
+
 - Proactive vulnerability detection
 - Supply chain security
 - Compliance requirements
@@ -254,6 +265,7 @@ jobs:
 ---
 
 ### 6. 📱 Electron-Specific: Notarization & Code Signing
+
 **When to add**: Before distributing Electron apps publicly
 
 Already partially implemented in your `release.yml` with `CSC_IDENTITY_AUTO_DISCOVERY: 'false'`.
@@ -295,22 +307,23 @@ Already partially implemented in your `release.yml` with `CSC_IDENTITY_AUTO_DISC
 
 ### 📋 Recommendations Priority
 
-| Priority | Action | Effort | Impact |
-|----------|--------|--------|--------|
-| 🔴 High | Add Dependabot configuration | Low | High |
-| 🔴 High | Enable secret scanning (GitHub feature) | None | High |
-| 🟡 Medium | Add E2E testing workflow | Medium | High |
-| 🟡 Medium | Implement bundle size monitoring | Low | Medium |
-| 🟢 Low | Add automatic semantic releases | Medium | Medium |
-| 🟢 Low | Enhanced notarization for macOS | Medium | Low (until distribution) |
+| Priority  | Action                                  | Effort | Impact                   |
+| --------- | --------------------------------------- | ------ | ------------------------ |
+| 🔴 High   | Add Dependabot configuration            | Low    | High                     |
+| 🔴 High   | Enable secret scanning (GitHub feature) | None   | High                     |
+| 🟡 Medium | Add E2E testing workflow                | Medium | High                     |
+| 🟡 Medium | Implement bundle size monitoring        | Low    | Medium                   |
+| 🟢 Low    | Add automatic semantic releases         | Medium | Medium                   |
+| 🟢 Low    | Enhanced notarization for macOS         | Medium | Low (until distribution) |
 
 ---
 
 ## Final Recommendation
 
-**Your current setup is excellent**. The consolidation of Electron workflows was the right move. 
+**Your current setup is excellent**. The consolidation of Electron workflows was the right move.
 
 **Next steps** (in order):
+
 1. ✅ **Done**: Consolidate Electron workflows
 2. **Add Dependabot** (`.github/dependabot.yml`) - 10 min setup, huge time saver
 3. **Enable GitHub's built-in secret scanning** - Settings → Security → Enable

@@ -11,7 +11,10 @@ import {
 describe("qr.ts", () => {
   describe("createMatrix", () => {
     it("should generate a valid QRMatrix for simple payload", () => {
-      const matrix = createMatrix("https://RUN-APPAREL.github.io/stitchcode", "M");
+      const matrix = createMatrix(
+        "https://RUN-APPAREL.github.io/stitchcode",
+        "M",
+      );
       expect(matrix).toBeDefined();
       expect(matrix.version).toBeGreaterThanOrEqual(1);
       expect(matrix.size).toBeGreaterThanOrEqual(21); // Version 1 is 21x21
@@ -21,7 +24,10 @@ describe("qr.ts", () => {
 
     it("should generate higher version matrix for longer payloads", () => {
       const shortMatrix = createMatrix("short", "L");
-      const longMatrix = createMatrix("https://example.com/very/long/url/path/with/parameters?query=1234567890&data=abcdef", "L");
+      const longMatrix = createMatrix(
+        "https://example.com/very/long/url/path/with/parameters?query=1234567890&data=abcdef",
+        "L",
+      );
       expect(longMatrix.size).toBeGreaterThanOrEqual(shortMatrix.size);
     });
   });

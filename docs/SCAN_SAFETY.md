@@ -20,14 +20,14 @@ The empty border is called the **quiet zone**. Cameras need at least
         cameras get confused 😵                       scans fast ⚡
 ```
 
-**In the studio:** the *Blank border* slider. Below 4, a warning appears.
+**In the studio:** the _Blank border_ slider. Below 4, a warning appears.
 
 ---
 
 ## Rule 2 · Dark code, light paper
 
 Cameras are trained to look for **dark marks on light ground** — like ink on
-paper. The studio measures this as a *contrast number*.
+paper. The studio measures this as a _contrast number_.
 
 ```
    ✅ strong (≥ 4.5 : 1)      ⚠️ weak (3–4.5)      ❌ too faint (< 3)
@@ -39,7 +39,7 @@ paper. The studio measures this as a *contrast number*.
      every phone               some phones           barely any
 ```
 
-**In the studio:** the *Stands out on* cell turns green, amber or red for the
+**In the studio:** the _Stands out on_ cell turns green, amber or red for the
 paper or fabric you picked.
 
 ---
@@ -75,7 +75,7 @@ decides how much damage the code survives.
   level H   survives ▓▓▓▓▓▓▓▓░░  ≈ 30%  (posters, stickers, pictures)
 ```
 
-**In the studio:** the *Safety level* box. Adding a picture? Go to **H/Max**.
+**In the studio:** the _Safety level_ box. Adding a picture? Go to **H/Max**.
 
 ---
 
@@ -110,7 +110,7 @@ Screens lie. The only true test is the actual print:
                     →  🎉 all four pass? ship it!
 ```
 
-**In the studio:** the *Print it* button creates a crop-marked sheet with a
+**In the studio:** the _Print it_ button creates a crop-marked sheet with a
 built-in 2 cm mini-code for exactly this test.
 
 ---
@@ -119,14 +119,14 @@ built-in 2 cm mini-code for exactly this test.
 
 Every check above appears live in the **Scan checks** list:
 
-| Row | ✅ means | ⚠️ means |
-|---|---|---|
-| Clear border | ≥ 4 squares | too thin |
-| Contrast | ≥ 4.5 : 1 | faint colours |
-| Colour direction | dark on light | inverted (risky) |
-| Your picture | within safe area | too big for Inlay |
-| How busy it is | sparse enough | print it large |
-| We scanned it for you | a real decoder read it back | needs rescue |
+| Row                   | ✅ means                    | ⚠️ means          |
+| --------------------- | --------------------------- | ----------------- |
+| Clear border          | ≥ 4 squares                 | too thin          |
+| Contrast              | ≥ 4.5 : 1                   | faint colours     |
+| Colour direction      | dark on light               | inverted (risky)  |
+| Your picture          | within safe area            | too big for Inlay |
+| How busy it is        | sparse enough               | print it large    |
+| We scanned it for you | a real decoder read it back | needs rescue      |
 
 When every row is green, the code earns its **✓ ready to scan** badge — and
 only then should it meet a printer.

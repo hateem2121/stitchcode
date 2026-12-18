@@ -5,9 +5,18 @@ import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 // jsdom has no IndexedDB implementation — tests use fake-indexeddb.
 if (typeof window !== "undefined" && !("indexedDB" in window)) {
   const factory = new IDBFactory();
-  Object.defineProperty(window, "indexedDB", { value: factory, configurable: true });
-  Object.defineProperty(globalThis, "indexedDB", { value: factory, configurable: true });
-  Object.defineProperty(globalThis, "IDBKeyRange", { value: IDBKeyRange, configurable: true });
+  Object.defineProperty(window, "indexedDB", {
+    value: factory,
+    configurable: true,
+  });
+  Object.defineProperty(globalThis, "indexedDB", {
+    value: factory,
+    configurable: true,
+  });
+  Object.defineProperty(globalThis, "IDBKeyRange", {
+    value: IDBKeyRange,
+    configurable: true,
+  });
 }
 
 // Node ≥22 exposes an experimental `localStorage` global that is present but
@@ -25,8 +34,14 @@ if (typeof window !== "undefined" && !window.localStorage) {
     removeItem: (k) => void store.delete(k),
     setItem: (k, v) => void store.set(k, String(v)),
   };
-  Object.defineProperty(window, "localStorage", { value: storage, configurable: true });
-  Object.defineProperty(globalThis, "localStorage", { value: storage, configurable: true });
+  Object.defineProperty(window, "localStorage", {
+    value: storage,
+    configurable: true,
+  });
+  Object.defineProperty(globalThis, "localStorage", {
+    value: storage,
+    configurable: true,
+  });
 }
 
 // Polyfill matchMedia for jsdom
@@ -98,8 +113,14 @@ if (typeof window !== "undefined" && typeof window.ImageData === "undefined") {
     }
   }
   const Ctor = PolyfillImageData as unknown as typeof ImageData;
-  Object.defineProperty(window, "ImageData", { value: Ctor, configurable: true });
-  Object.defineProperty(globalThis, "ImageData", { value: Ctor, configurable: true });
+  Object.defineProperty(window, "ImageData", {
+    value: Ctor,
+    configurable: true,
+  });
+  Object.defineProperty(globalThis, "ImageData", {
+    value: Ctor,
+    configurable: true,
+  });
 }
 
 // Mock HTMLCanvasElement context for rendering logic in jsdom

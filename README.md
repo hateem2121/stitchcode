@@ -2,7 +2,7 @@
 
 [![RUN STITCHCODE — QR code studio banner](https://raw.githubusercontent.com/RUN-APPAREL/stitchcode/main/docs/assets/banner.svg)](https://run-apparel.github.io/stitchcode/)
 
-A friendly QR code studio that stitches your picture *into* the code — and
+A friendly QR code studio that stitches your picture _into_ the code — and
 checks that it really scans. No servers, no accounts, and nothing you type
 ever leaves the device.
 
@@ -20,7 +20,7 @@ ever leaves the device.
 QR code in about one minute. It runs **entirely inside the browser**: there is no
 server, no account, and nothing typed ever leaves the device.
 
-Its signature trick is the **Stitch**: a picture is woven *under* the code's
+Its signature trick is the **Stitch**: a picture is woven _under_ the code's
 dots instead of pasted on top, so the code stays 100% readable.
 
 ```
@@ -42,13 +42,13 @@ decoder** before it lets anyone print it.
 
 Pick the path that fits — no coding needed for the first two:
 
-| # | Path | Who it is for | What to do |
-|---|------|---------------|------------|
-| 🌐 | **Use it online** | Everyone | Open the GitHub Pages link (shown on the right of the repo) |
-| 📲 | **Install it** | Everyone | Open the Pages link once → use your browser's **"Install app"** — it then works with no internet at all |
-| 📦 | **Run the app file** | Helpers | Download the latest **Release** zip, unzip it, then run `npx serve .` (or `python3 -m http.server`) in that folder and open the link it prints |
-| 🐳 | **Run with Docker** | Helpers | `docker run -p 8080:80 ghcr.io/run-apparel/stitchcode` → open `localhost:8080` |
-| 🛠️ | **Build from source** | Curious makers | Follow the three commands below |
+| #   | Path                  | Who it is for  | What to do                                                                                                                                     |
+| --- | --------------------- | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| 🌐  | **Use it online**     | Everyone       | Open the GitHub Pages link (shown on the right of the repo)                                                                                    |
+| 📲  | **Install it**        | Everyone       | Open the Pages link once → use your browser's **"Install app"** — it then works with no internet at all                                        |
+| 📦  | **Run the app file**  | Helpers        | Download the latest **Release** zip, unzip it, then run `npx serve .` (or `python3 -m http.server`) in that folder and open the link it prints |
+| 🐳  | **Run with Docker**   | Helpers        | `docker run -p 8080:80 ghcr.io/run-apparel/stitchcode` → open `localhost:8080`                                                                 |
+| 🛠️  | **Build from source** | Curious makers | Follow the three commands below                                                                                                                |
 
 > 💡 **Why can't I just double-click `index.html`?** Modern web apps are built
 > from many small files that browsers refuse to load straight from a folder for
@@ -92,19 +92,19 @@ flowchart LR
   style F fill:#ffe9b8,stroke:#7a4a00,stroke-width:2px
 ```
 
-| Feature | What it means in plain words |
-|---|---|
-| **7 ways to share** | Links, messages, Wi-Fi, contact cards, e-mail, texts, phone numbers |
-| **Stitch a picture in** | A photo or logo becomes part of the code — from a tiny badge to 100% full-bleed |
-| **Three art styles** | Photo-soft (dither), comic-screen (halftone), or razor-crisp |
-| **Five colour themes** | Whole studio re-skins instantly; choice is remembered on the device |
-| **Paper & fabric previews** | See the code on paper, kraft, knit, cotton or nylon before printing |
-| **Print-shop magnifier** | Hover the proof to inspect single dots, like a loupe |
-| **Scan-safety report** | Border, contrast, colours and density are checked while typing |
-| **Real decode test** | The app scans the code back itself and reports ✓ or ✗ |
-| **Print proof sheet** | Crop-marked, true-size sheet with a 2 cm minimum check |
-| **Saved builds** | History lives only on the device — close the tab, come back, it's there |
-| **Works offline** | Zero network calls once loaded; fonts and scanner travel with the app |
+| Feature                     | What it means in plain words                                                    |
+| --------------------------- | ------------------------------------------------------------------------------- |
+| **7 ways to share**         | Links, messages, Wi-Fi, contact cards, e-mail, texts, phone numbers             |
+| **Stitch a picture in**     | A photo or logo becomes part of the code — from a tiny badge to 100% full-bleed |
+| **Three art styles**        | Photo-soft (dither), comic-screen (halftone), or razor-crisp                    |
+| **Five colour themes**      | Whole studio re-skins instantly; choice is remembered on the device             |
+| **Paper & fabric previews** | See the code on paper, kraft, knit, cotton or nylon before printing             |
+| **Print-shop magnifier**    | Hover the proof to inspect single dots, like a loupe                            |
+| **Scan-safety report**      | Border, contrast, colours and density are checked while typing                  |
+| **Real decode test**        | The app scans the code back itself and reports ✓ or ✗                           |
+| **Print proof sheet**       | Crop-marked, true-size sheet with a 2 cm minimum check                          |
+| **Saved builds**            | History lives only on the device — close the tab, come back, it's there         |
+| **Works offline**           | Zero network calls once loaded; fonts and scanner travel with the app           |
 
 ---
 
@@ -151,11 +151,11 @@ sequenceDiagram
   ■ ■ ■ ■ ■ ■ ■  .  ▓ □ ▓ ▓ ▓  .  ▓ □ ▓ □ ▓
 ```
 
-| Part | Plain name | What happens to it when stitching |
-|---|---|---|
-| `■` corners | Corner squares | Untouched — cameras look for these first |
-| `▓` lines | Counting lines | Untouched — they measure the grid |
-| `◉` target | Straighten dot | Untouched — fixes bent or angled codes |
+| Part        | Plain name       | What happens to it when stitching         |
+| ----------- | ---------------- | ----------------------------------------- |
+| `■` corners | Corner squares   | Untouched — cameras look for these first  |
+| `▓` lines   | Counting lines   | Untouched — they measure the grid         |
+| `◉` target  | Straighten dot   | Untouched — fixes bent or angled codes    |
 | `· · P · ·` | **Your picture** | Lives here — only plain message dots move |
 
 > Cameras can't guess these special squares if they change, so the studio
@@ -168,13 +168,13 @@ sequenceDiagram
 
 The studio enforces these live — but they are worth knowing by heart:
 
-| # | Rule | The picture version |
-|---|------|---------------------|
-| 1 | Leave a clear border (≥ 4 squares) | `▢▢▢▢▢▢▢▢▢▢`<br>`▢ ▓▓▓▓▓▓▓▓ ▢`<br>`▢ ▓▓▓▓▓▓▓▓ ▢`<br>`▢▢▢▢▢▢▢▢▢▢` |
-| 2 | Dark code on light paper | ✅ `▓▓` on `░░` &nbsp;·&nbsp; ❌ `░░` on `▓▓` |
-| 3 | Print at least 2 cm wide | `▓▓▓▓▓▓▓▓` ≈ a thumb tip |
-| 4 | Turn safety up for print | Level H survives sticky fingers |
-| 5 | Always test the real print | Two phones, one dim room |
+| #   | Rule                               | The picture version                                              |
+| --- | ---------------------------------- | ---------------------------------------------------------------- |
+| 1   | Leave a clear border (≥ 4 squares) | `▢▢▢▢▢▢▢▢▢▢`<br>`▢ ▓▓▓▓▓▓▓▓ ▢`<br>`▢ ▓▓▓▓▓▓▓▓ ▢`<br>`▢▢▢▢▢▢▢▢▢▢` |
+| 2   | Dark code on light paper           | ✅ `▓▓` on `░░` &nbsp;·&nbsp; ❌ `░░` on `▓▓`                    |
+| 3   | Print at least 2 cm wide           | `▓▓▓▓▓▓▓▓` ≈ a thumb tip                                         |
+| 4   | Turn safety up for print           | Level H survives sticky fingers                                  |
+| 5   | Always test the real print         | Two phones, one dim room                                         |
 
 The full, illustrated guide lives in
 **[docs/SCAN_SAFETY.md](./docs/SCAN_SAFETY.md)**.
@@ -185,13 +185,13 @@ The full, illustrated guide lives in
 
 One click re-skins the whole studio. The choice is remembered on the device.
 
-| Theme | Paper | Ink | Signal | Swatch |
-|---|---|---|---|---|
-| **Comelea Alpine** *(default)* | `#F0EEDF` | `#1C1C1A` | `#FE492A` | 🟥⬛🟨 |
-| **Teal Wave & Lagoon** | `#D9FAF4` | `#0F2A2A` | `#00BFA6` | 🟩⬛⬜ |
-| **Fresh Mint & Pine Shadow** | `#DFF8EB` | `#132A22` | `#19C37D` | 🟩⬛⬜ |
-| **Spring Chartreuse** | `#F6F7ED` | `#001F3F` | `#DBE64C` | 🟨🟦⬜ |
-| **Midnight Cinnabar** | `#FAF5F5` | `#191815` | `#E84528` | 🟥⬛⬜ |
+| Theme                          | Paper     | Ink       | Signal    | Swatch |
+| ------------------------------ | --------- | --------- | --------- | ------ |
+| **Comelea Alpine** _(default)_ | `#F0EEDF` | `#1C1C1A` | `#FE492A` | 🟥⬛🟨 |
+| **Teal Wave & Lagoon**         | `#D9FAF4` | `#0F2A2A` | `#00BFA6` | 🟩⬛⬜ |
+| **Fresh Mint & Pine Shadow**   | `#DFF8EB` | `#132A22` | `#19C37D` | 🟩⬛⬜ |
+| **Spring Chartreuse**          | `#F6F7ED` | `#001F3F` | `#DBE64C` | 🟨🟦⬜ |
+| **Midnight Cinnabar**          | `#FAF5F5` | `#191815` | `#E84528` | 🟥⬛⬜ |
 
 Theme builders: the full token map is in **[docs/THEMING.md](./docs/THEMING.md)**.
 
@@ -253,14 +253,14 @@ flowchart LR
 
 ## For makers
 
-| Want to… | Go here |
-|---|---|
-| Help improve the studio | [CONTRIBUTING.md](./CONTRIBUTING.md) |
-| Understand every part | [docs/HOW_IT_WORKS.md](./docs/HOW_IT_WORKS.md) |
-| Host it yourself | [docs/SELF_HOSTING.md](./docs/SELF_HOSTING.md) |
-| Ship it to production | [docs/PRODUCTION_CHECKLIST.md](./docs/PRODUCTION_CHECKLIST.md) |
-| Read the wiki | [the wiki](https://github.com/RUN-APPAREL/stitchcode/wiki) |
-| See what changed when | [CHANGELOG.md](./CHANGELOG.md) |
+| Want to…                | Go here                                                        |
+| ----------------------- | -------------------------------------------------------------- |
+| Help improve the studio | [CONTRIBUTING.md](./CONTRIBUTING.md)                           |
+| Understand every part   | [docs/HOW_IT_WORKS.md](./docs/HOW_IT_WORKS.md)                 |
+| Host it yourself        | [docs/SELF_HOSTING.md](./docs/SELF_HOSTING.md)                 |
+| Ship it to production   | [docs/PRODUCTION_CHECKLIST.md](./docs/PRODUCTION_CHECKLIST.md) |
+| Read the wiki           | [the wiki](https://github.com/RUN-APPAREL/stitchcode/wiki)     |
+| See what changed when   | [CHANGELOG.md](./CHANGELOG.md)                                 |
 
 The robots already know what to do: pushing to `main` runs the checks,
 publishes the Pages site, and tagging `v1.2.3` builds a Release **and** a

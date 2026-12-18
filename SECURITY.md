@@ -36,10 +36,10 @@ Signing upgrade paths: [docs/RELEASE_SIGNING.md](./docs/RELEASE_SIGNING.md).
 
 ## Supported versions
 
-| Version | Supported |
-| ------- | --------- |
+| Version | Supported                    |
+| ------- | ---------------------------- |
 | 1.x     | ✅ — receives security fixes |
-| < 1.0   | ❌ — too old, please update |
+| < 1.0   | ❌ — too old, please update  |
 
 ## Reporting a vulnerability
 
@@ -56,12 +56,12 @@ direct messages and ask for a secure channel.
 
 ### What happens next
 
-| Step | Timeframe |
-|---|---|
-| "We received it" reply | within **48 hours** |
-| First assessment | within **7 days** |
-| Fix & release (if confirmed) | as fast as safely possible |
-| Public credit | in the release notes, if the reporter wants it |
+| Step                         | Timeframe                                      |
+| ---------------------------- | ---------------------------------------------- |
+| "We received it" reply       | within **48 hours**                            |
+| First assessment             | within **7 days**                              |
+| Fix & release (if confirmed) | as fast as safely possible                     |
+| Public credit                | in the release notes, if the reporter wants it |
 
 ## Scope notes
 

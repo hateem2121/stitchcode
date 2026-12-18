@@ -3,6 +3,7 @@
 ## For 5th Graders (and everyone else!)
 
 ### Option 1: Use It Right Now! ⚡
+
 1. Open your web browser
 2. Go to: **https://RUN-APPAREL.github.io/stitchcode/**
 3. Start making QR codes! ✨
@@ -14,18 +15,21 @@
 ### Option 2: Download the App 💾
 
 #### For Mac:
+
 1. Download the `.dmg` (or `-mac.zip`) from the [Releases page](https://github.com/RUN-APPAREL/stitchcode/releases/latest) — see DOWNLOAD.md for details
 2. Double-click to unzip it
 3. Drag `StitchCode.app` to Applications
 4. Open it from Applications folder
 
 #### For Windows:
+
 1. Download the `.exe` installer from the [Releases page](https://github.com/RUN-APPAREL/stitchcode/releases/latest)
 2. Double-click to run it
 3. Click "Next" a few times
 4. Find it in Start Menu
 
 #### For Linux:
+
 1. Download the `.AppImage` from the [Releases page](https://github.com/RUN-APPAREL/stitchcode/releases/latest)
 2. Right-click → Properties → Permissions → Check "Allow as program"
 3. Double-click to run!
@@ -34,15 +38,15 @@
 
 ### What Can You Make?
 
-| Type | What It Does |
-|------|--------------|
-| 🔗 Link | Opens a website when scanned |
-| 📝 Text | Shows a message when scanned |
-| 📶 WiFi | Lets people join your WiFi easily |
-| 👤 Contact Card | Shares your phone number and info |
-| 📧 Email | Opens an email ready to send |
-| 💬 Message | Opens texting app with your message |
-| ☎️ Phone Number | Calls a number when scanned |
+| Type            | What It Does                        |
+| --------------- | ----------------------------------- |
+| 🔗 Link         | Opens a website when scanned        |
+| 📝 Text         | Shows a message when scanned        |
+| 📶 WiFi         | Lets people join your WiFi easily   |
+| 👤 Contact Card | Shares your phone number and info   |
+| 📧 Email        | Opens an email ready to send        |
+| 💬 Message      | Opens texting app with your message |
+| ☎️ Phone Number | Calls a number when scanned         |
 
 ---
 

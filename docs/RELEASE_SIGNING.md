@@ -40,11 +40,11 @@ macOS **auto-update** (electron-updater) additionally requires signed builds
 
 ## Windows — options for open source
 
-| Option | Cost | Notes |
-|---|---|---|
-| [SignPath Foundation](https://signpath.org) | free for qualifying OSS | Authenticode (OV); apply at signpath.io — the standard OSS route |
-| Azure Artifact Signing (formerly Trusted Signing) | ~$9.99/mo | Individual accounts must be US-based; orgs from more countries; electron-builder supports it natively via `azureSignOptions` |
-| Certum Open Source cert | ~$150+ | Off-the-shelf; no hardware token |
+| Option                                            | Cost                    | Notes                                                                                                                        |
+| ------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| [SignPath Foundation](https://signpath.org)       | free for qualifying OSS | Authenticode (OV); apply at signpath.io — the standard OSS route                                                             |
+| Azure Artifact Signing (formerly Trusted Signing) | ~$9.99/mo               | Individual accounts must be US-based; orgs from more countries; electron-builder supports it natively via `azureSignOptions` |
+| Certum Open Source cert                           | ~$150+                  | Off-the-shelf; no hardware token                                                                                             |
 
 With any of these, add the secrets and the matching `win` config
 (e.g. `signingHashAlgorithms`, `rfc3161TimeStampServer`), then drop the

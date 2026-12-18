@@ -11,6 +11,7 @@ gh attestation verify <downloaded-file> -R RUN-APPAREL/stitchcode
 ➡️ **[Latest release](https://github.com/RUN-APPAREL/stitchcode/releases/latest)**
 
 ### 🍎 macOS (Apple Silicon)
+
 - **Formats**: DMG installer and ZIP (both `arm64`)
 - **Install**: open the DMG → drag `StitchCode.app` to Applications →
   right-click → **Open** the first time (the app is not yet notarized —
@@ -18,12 +19,14 @@ gh attestation verify <downloaded-file> -R RUN-APPAREL/stitchcode
 - **Requires**: macOS 13 or later (Electron 44 platform floor)
 
 ### 🪟 Windows
+
 - **Format**: NSIS installer (`.exe`, x64)
 - **Install**: run the installer → follow the wizard
 - SmartScreen may warn on unsigned binaries: **More info → Run anyway**
 - **Requires**: Windows 10 or later
 
 ### 🐧 Linux
+
 - **Formats**: AppImage (recommended) and `.deb` — no RPM target is built
 - **Install**:
   ```bash
@@ -52,6 +55,7 @@ Windows `*.exe`, Linux `*.AppImage` + `*.deb`.
 ## 🌐 Web App (No Installation Required)
 
 Use StitchCode directly in your browser:
+
 1. Visit: https://run-apparel.github.io/stitchcode/
 2. Install as PWA (Progressive Web App):
    - **Chrome**: Click install icon in address bar
@@ -81,31 +85,35 @@ The web app works completely offline after the first load!
 
 ## 💻 System Requirements
 
-| Platform | Minimum |
-|---|---|
-| macOS | macOS 13+ (Electron 44), Apple Silicon or Intel |
-| Windows | Windows 10+, x64 |
-| Linux | 64-bit distro, glibc 2.28+ |
-| All | ~200 MB free disk space |
+| Platform | Minimum                                         |
+| -------- | ----------------------------------------------- |
+| macOS    | macOS 13+ (Electron 44), Apple Silicon or Intel |
+| Windows  | Windows 10+, x64                                |
+| Linux    | 64-bit distro, glibc 2.28+                      |
+| All      | ~200 MB free disk space                         |
 
 ---
 
 ## 🔧 Troubleshooting
 
 ### macOS: "App can't be opened"
+
 Right-click the app → Open → Click "Open" in the dialog (or
 `xattr -dr com.apple.quarantine StitchCode.app`).
 
 ### Windows: SmartScreen warning
+
 Click "More info" → "Run anyway".
 
 ### Linux: AppImage won't execute
+
 ```bash
 chmod +x StitchCode-*.AppImage
 ./StitchCode-*.AppImage
 ```
 
 ### General Issues
+
 - Make sure you have Node.js 22+ installed
 - Clear npm cache: `npm cache clean --force`
 - Reinstall dependencies: `rm -rf node_modules && npm ci`

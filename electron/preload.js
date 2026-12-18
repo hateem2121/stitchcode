@@ -1,8 +1,8 @@
-const { contextBridge } = require('electron');
+const { contextBridge } = require("electron");
 
 // Expose protected methods that allow the renderer process to use
 // specific Electron APIs without exposing the entire API
-contextBridge.exposeInMainWorld('electronAPI', {
+contextBridge.exposeInMainWorld("electronAPI", {
   platform: process.platform,
   versions: {
     node: process.versions.node,

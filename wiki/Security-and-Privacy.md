@@ -9,7 +9,7 @@ RUN STITCHCODE is built with security and privacy as core principles — not aft
 ✅ **Nothing leaves your device** — no servers, no accounts, no tracking  
 ✅ **Everything runs offline** — once loaded, zero network calls  
 ✅ **Sensitive data encrypted** — WiFi passwords, contacts, messages protected  
-✅ **Open source** — code you can inspect, audit, and trust  
+✅ **Open source** — code you can inspect, audit, and trust
 
 ---
 
@@ -23,7 +23,7 @@ flowchart LR
   B --> C[Device Only]
   C --> D[No Network]
   D --> E[Safe ✓]
-  
+
   style A fill:#eef2fb,stroke:#16336f,stroke-width:2px
   style B fill:#eaf6ee,stroke:#132a22,stroke-width:2px
   style C fill:#fff6f0,stroke:#c22e12,stroke-width:2px
@@ -37,15 +37,15 @@ flowchart LR
 
 ## What Gets Protected?
 
-| Data Type | Protection | Why It Matters |
-|-----------|------------|----------------|
-| 🔗 URLs | Encrypted | Prevents history leakage |
-| 📶 WiFi Passwords | AES-256-GCM | Critical credential protection |
-| 👤 Contact Cards | Encrypted | Personal information safety |
-| 📞 Phone Numbers | Encrypted | Privacy preservation |
-| ✉️ Email Addresses | Encrypted | Prevents spam targeting |
-| 💬 Messages | Encrypted | Confidential communication |
-| 🎨 Theme Choice | Plaintext | Non-sensitive preference |
+| Data Type          | Protection  | Why It Matters                 |
+| ------------------ | ----------- | ------------------------------ |
+| 🔗 URLs            | Encrypted   | Prevents history leakage       |
+| 📶 WiFi Passwords  | AES-256-GCM | Critical credential protection |
+| 👤 Contact Cards   | Encrypted   | Personal information safety    |
+| 📞 Phone Numbers   | Encrypted   | Privacy preservation           |
+| ✉️ Email Addresses | Encrypted   | Prevents spam targeting        |
+| 💬 Messages        | Encrypted   | Confidential communication     |
+| 🎨 Theme Choice    | Plaintext   | Non-sensitive preference       |
 
 ---
 
@@ -65,14 +65,14 @@ flowchart LR
 
 ### Technical Details
 
-| Parameter | Value | Standard |
-|-----------|-------|----------|
-| Algorithm | AES-GCM | NIST SP 800-38D |
-| Key Size | 256 bits | Military-grade |
-| Key Derivation | PBKDF2-SHA256 | NIST SP 800-132 |
-| Iterations | 350,000 | OWASP 2026 |
-| Salt | 16 bytes random | Per encryption |
-| IV | 12 bytes random | Per encryption |
+| Parameter      | Value           | Standard        |
+| -------------- | --------------- | --------------- |
+| Algorithm      | AES-GCM         | NIST SP 800-38D |
+| Key Size       | 256 bits        | Military-grade  |
+| Key Derivation | PBKDF2-SHA256   | NIST SP 800-132 |
+| Iterations     | 350,000         | OWASP 2026      |
+| Salt           | 16 bytes random | Per encryption  |
+| IV             | 12 bytes random | Per encryption  |
 
 [Read technical deep-dive](https://github.com/RUN-APPAREL/stitchcode/blob/main/docs/SECURITY_BEST_PRACTICES.md)
 
@@ -94,6 +94,7 @@ object-src 'none'           → No plugins (Flash, Silverlight, etc.)
 ```
 
 This prevents:
+
 - ❌ Cross-site scripting (XSS) attacks
 - ❌ Malicious script injection
 - ❌ Clickjacking attempts
@@ -105,13 +106,13 @@ This prevents:
 
 Every piece of data is checked before use:
 
-| Input Type | Validation | Purpose |
-|------------|------------|---------|
-| URLs | Protocol whitelist (http/https only) | Blocks `javascript:`, `data:`, `vbscript:` |
-| Email | Header sanitization | Prevents newline injection attacks |
-| File Uploads | MIME type + magic number check | Ensures real images only |
-| QR Payloads | ISO/IEC 18004 size limits | Prevents DoS, ensures scannability |
-| Control Characters | Stripped | Prevents encoding confusion |
+| Input Type         | Validation                           | Purpose                                    |
+| ------------------ | ------------------------------------ | ------------------------------------------ |
+| URLs               | Protocol whitelist (http/https only) | Blocks `javascript:`, `data:`, `vbscript:` |
+| Email              | Header sanitization                  | Prevents newline injection attacks         |
+| File Uploads       | MIME type + magic number check       | Ensures real images only                   |
+| QR Payloads        | ISO/IEC 18004 size limits            | Prevents DoS, ensures scannability         |
+| Control Characters | Stripped                             | Prevents encoding confusion                |
 
 ---
 
@@ -139,7 +140,7 @@ flowchart TD
   D --> E
   E --> F[Never sent anywhere]
   F --> G[Deleted when you clear browser data]
-  
+
   style C fill:#d4edda,stroke:#155724,stroke-width:2px
   style F fill:#d4edda,stroke:#155724,stroke-width:2px
 ```
@@ -169,12 +170,12 @@ The app is designed to work without internet:
 
 When installed as a desktop app:
 
-| Setting | Value | Protection |
-|---------|-------|------------|
-| nodeIntegration | false | Prevents Node.js access from web content |
-| contextIsolation | true | Isolates preload script from renderer |
-| CSP | Enforced via headers | Same strict rules as web version |
-| Preload API | Minimal exposure | Only essential functions exposed |
+| Setting          | Value                | Protection                               |
+| ---------------- | -------------------- | ---------------------------------------- |
+| nodeIntegration  | false                | Prevents Node.js access from web content |
+| contextIsolation | true                 | Isolates preload script from renderer    |
+| CSP              | Enforced via headers | Same strict rules as web version         |
+| Preload API      | Minimal exposure     | Only essential functions exposed         |
 
 [View Electron security details](https://github.com/RUN-APPAREL/stitchcode/blob/main/electron/preload.js)
 
@@ -198,13 +199,13 @@ A code that doesn't scan is a security issue (wasted resources, failed campaigns
 
 This implementation meets:
 
-| Standard | Level | Status |
-|----------|-------|--------|
-| OWASP Top 10 (2026) | All categories | ✅ Compliant |
-| OWASP ASVS 4.0 | Level 1 | ✅ Achieved |
-| GDPR Article 25 | Data Protection by Design | ✅ Compliant |
-| NIST Cybersecurity Framework | Identify, Protect, Detect | ✅ Aligned |
-| CWE/SANS Top 25 | Relevant weaknesses | ✅ Mitigated |
+| Standard                     | Level                     | Status       |
+| ---------------------------- | ------------------------- | ------------ |
+| OWASP Top 10 (2026)          | All categories            | ✅ Compliant |
+| OWASP ASVS 4.0               | Level 1                   | ✅ Achieved  |
+| GDPR Article 25              | Data Protection by Design | ✅ Compliant |
+| NIST Cybersecurity Framework | Identify, Protect, Detect | ✅ Aligned   |
+| CWE/SANS Top 25              | Relevant weaknesses       | ✅ Mitigated |
 
 ---
 
@@ -219,12 +220,12 @@ Found something concerning? Please report it responsibly:
 
 ### Response Timeline
 
-| Step | Timeframe |
-|------|-----------|
-| Acknowledgment | Within 48 hours |
-| Initial Assessment | Within 7 days |
-| Fix & Release | As fast as safely possible |
-| Public Credit | In release notes (if you want) |
+| Step               | Timeframe                      |
+| ------------------ | ------------------------------ |
+| Acknowledgment     | Within 48 hours                |
+| Initial Assessment | Within 7 days                  |
+| Fix & Release      | As fast as safely possible     |
+| Public Credit      | In release notes (if you want) |
 
 [Full security policy](https://github.com/RUN-APPAREL/stitchcode/blob/main/SECURITY.md)
 
@@ -255,18 +256,23 @@ If hosting the app yourself:
 ## Frequently Asked Questions
 
 ### Q: Can someone steal my WiFi password from the app?
+
 **A:** No. WiFi passwords are encrypted with AES-256-GCM before being stored. Even if someone accesses your browser's localStorage, they'd see only ciphertext.
 
 ### Q: Does the app send my data anywhere?
+
 **A:** Never. Zero network requests are made after the initial load. Your data never leaves your device.
 
 ### Q: What happens if I clear my browser data?
+
 **A:** Your saved history will be deleted. This is why the app offers PNG/SVG exports — keep those as backups!
 
 ### Q: Can the app be used maliciously?
+
 **A:** Like any QR tool, it could generate codes pointing to bad sites. However, the app itself doesn't host or transmit anything malicious. Always verify QR codes before scanning!
 
 ### Q: Is the encryption key stored somewhere?
+
 **A:** The key is derived from your browser's stable properties + random salt. It's never stored — it's regenerated each session. This means encrypted data is tied to your specific browser/device.
 
 ---

@@ -4,7 +4,8 @@
 
 import type { ECLevel } from "./qr";
 
-export type QRType = "url" | "text" | "wifi" | "vcard" | "email" | "sms" | "phone";
+export type QRType =
+  "url" | "text" | "wifi" | "vcard" | "email" | "sms" | "phone";
 
 export const QR_TYPE_META: Record<QRType, { label: string; short: string }> = {
   url: { label: "Website link", short: "Link" },
@@ -79,7 +80,10 @@ function wifiEscape(v: string): string {
 }
 
 function vcardEscape(v: string): string {
-  return v.replace(/\\/g, "\\\\").replace(/\n/g, "\\n").replace(/([;,])/g, "\\$1");
+  return v
+    .replace(/\\/g, "\\\\")
+    .replace(/\n/g, "\\n")
+    .replace(/([;,])/g, "\\$1");
 }
 
 export function normalizeUrl(raw: string): string {
@@ -131,7 +135,8 @@ export function buildPayload(type: QRType, f: FormState): string {
       ];
       if (v.org) lines.push(`ORG:${vcardEscape(v.org)}`);
       if (v.title) lines.push(`TITLE:${vcardEscape(v.title)}`);
-      if (v.phone) lines.push(`TEL;TYPE=CELL:${v.phone.replace(/[^\d+]/g, "")}`);
+      if (v.phone)
+        lines.push(`TEL;TYPE=CELL:${v.phone.replace(/[^\d+]/g, "")}`);
       if (v.email) lines.push(`EMAIL:${vcardEscape(v.email.trim())}`);
       if (v.website) {
         const u = normalizeUrl(v.website);
@@ -145,8 +150,12 @@ export function buildPayload(type: QRType, f: FormState): string {
       // Sanitize recipient to prevent header injection
       const safeTo = e.to.trim().replace(/[\r\n]/g, "");
       const qs: string[] = [];
-      if (e.subject) qs.push(`subject=${encodeURIComponent(e.subject.replace(/[\r\n]/g, ""))}`);
-      if (e.body) qs.push(`body=${encodeURIComponent(e.body.replace(/[\r\n]/g, ""))}`);
+      if (e.subject)
+        qs.push(
+          `subject=${encodeURIComponent(e.subject.replace(/[\r\n]/g, ""))}`,
+        );
+      if (e.body)
+        qs.push(`body=${encodeURIComponent(e.body.replace(/[\r\n]/g, ""))}`);
       return `mailto:${safeTo}${qs.length ? `?${qs.join("&")}` : ""}`;
     }
     case "sms":
@@ -176,7 +185,11 @@ const MAX_PAYLOAD_BYTES: Record<ECLevel, number> = {
  *  Capacity is checked against the SELECTED error-correction level — a
  *  payload that fits at L may not fit at H, and the preview must say so
  *  instead of silently failing to render. */
-export function validate(type: QRType, f: FormState, ec: ECLevel = "L"): string[] {
+export function validate(
+  type: QRType,
+  f: FormState,
+  ec: ECLevel = "L",
+): string[] {
   switch (type) {
     case "url": {
       if (!f.url.trim()) return ["Enter a destination URL"];
@@ -235,7 +248,8 @@ export function validate(type: QRType, f: FormState, ec: ECLevel = "L"): string[
     }
     case "email": {
       if (!f.email.to.trim()) return ["Recipient address is required"];
-      if (!EMAIL_RE.test(f.email.to.trim())) return ["Recipient isn't a valid email"];
+      if (!EMAIL_RE.test(f.email.to.trim()))
+        return ["Recipient isn't a valid email"];
 
       const testPayload = buildPayload("email", f);
       const bytes = new TextEncoder().encode(testPayload).length;
@@ -294,7 +308,9 @@ export function summarize(type: QRType, f: FormState): string {
     case "wifi":
       return f.wifi.ssid || "—";
     case "vcard":
-      return [f.vcard.firstName, f.vcard.lastName].filter(Boolean).join(" ") || "—";
+      return (
+        [f.vcard.firstName, f.vcard.lastName].filter(Boolean).join(" ") || "—"
+      );
     case "email":
       return f.email.to || "—";
     case "sms":

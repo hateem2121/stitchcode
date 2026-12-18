@@ -14,6 +14,7 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 A production-readiness release: every layer audited, modernized, and re-verified.
 
 ### ⚠️ Corrections to earlier claims (errata for 1.2.3)
+
 - "History pruning to last 50 items" — the code pruned to **8**. 1.3.0 keeps 8
   as the documented limit (`HISTORY_MAX`).
 - "File upload validation with MIME type and magic number checking" — there was
@@ -23,6 +24,7 @@ A production-readiness release: every layer audited, modernized, and re-verified
   at the time; see the rewritten SECURITY.md for the honest posture.
 
 ### Fixed — core correctness
+
 - Logo stitching no longer silently stops: the rasterizer cache ignored logo
   and matrix changes when slider settings were identical (remove → re-upload a
   different picture never rendered; longer payloads mis-sized the logo region)
@@ -40,6 +42,7 @@ A production-readiness release: every layer audited, modernized, and re-verified
   single-label hosts accepted, short phone numbers (911) allowed
 
 ### Added
+
 - **Per-Reed-Solomon-block logo safety gate** — inlay regions are measured
   against the worst RS block's actual correction budget (gate: <70%), not the
   unsafe "≤30% area" folklore; proven by round-trip tests that force-erase
@@ -61,6 +64,7 @@ A production-readiness release: every layer audited, modernized, and re-verified
   attested build provenance, unprivileged digest-pinned Docker image
 
 ### Changed
+
 - React 19.3 + React Compiler v1; Vite 8 (Rolldown); Electron 44;
   Tailwind 4.3 — build ~3× faster
 - Saved history moved to IndexedDB (encrypted), lifting the ~5 MB
@@ -72,6 +76,7 @@ A production-readiness release: every layer audited, modernized, and re-verified
 - macOS inlay is forced to EC level H on mode switch (was only on upload)
 
 ### Security
+
 - The v1 "encryption" (key derived from public browser fingerprint values) is
   replaced by the layered vault above — it also could not survive a browser
   update without silently wiping saved history
@@ -88,11 +93,13 @@ A production-readiness release: every layer audited, modernized, and re-verified
 ## [1.2.3] — 2026-08-19
 
 ### Fixed
+
 - Fixed Electron macOS distribution artifact generation and packaging path in CI/CD release workflow
 - Fixed matrix build cancellation by configuring non-blocking fail-fast behavior across platforms
 - Corrected `.gitignore` rules syntax and excluded build output directories
 
 ### Added
+
 - Multi-format macOS distribution packaging supporting both `.dmg` installer and `.zip` archive
 
 [1.2.3]: https://github.com/RUN-APPAREL/stitchcode/releases/tag/v1.2.3
@@ -100,6 +107,7 @@ A production-readiness release: every layer audited, modernized, and re-verified
 ## [1.2.0] — 2026-08-18
 
 ### Added
+
 - Desktop applications for macOS, Windows, and Linux using Electron
 - Automated build workflows for GitHub Releases
 - Enhanced security audit documentation (10/10 rating achieved)
@@ -110,12 +118,14 @@ A production-readiness release: every layer audited, modernized, and re-verified
 - Comprehensive download guide (GITHUB_DEPLOYMENT_GUIDE.md)
 
 ### Changed
+
 - Renamed electron/main.js to electron/main.cjs for ES module compatibility
 - Updated DOWNLOAD.md with actual release links and installation instructions
 - Enhanced README.md with clearer quick-start options
 - Improved error messages for invalid file uploads
 
 ### Security
+
 - All security vulnerabilities from SECURITY_AUDIT_2026.md remediated
 - Content Security Policy enforced at Electron session level
 - SVG output sanitization with entity escaping
@@ -129,10 +139,11 @@ A production-readiness release: every layer audited, modernized, and re-verified
 ## [1.0.0] — 2026-08-17
 
 ### Added
+
 - The studio: seven ways to share (Link, Text, Wi-Fi, Card, E-mail, Message, Phone)
   with live validation and friendly field tips.
 - **Stitch** logo technique — a picture is dithered into a fine halftone and the
-  complete code (dark *and* light dots) is repainted on top, so nothing is ever
+  complete code (dark _and_ light dots) is repainted on top, so nothing is ever
   erased and any safety level works, up to a full-bleed 100% "photo QR".
 - **Inlay** logo technique — the picture becomes real modules that replace data;
   level H restores what is lost, and functional patterns are never touched.
@@ -155,6 +166,7 @@ A production-readiness release: every layer audited, modernized, and re-verified
   conduct, security policy, CI, Pages deployment, releases, and Docker images.
 
 ### Security
+
 - Functional QR patterns (finders, separators, alignment, timing, format rings,
   version blocks, dark module) are preserved by every merge, so no merge can
   destroy uncorrectable data.

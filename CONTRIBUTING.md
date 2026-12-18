@@ -48,7 +48,10 @@ npm install
 npm run dev
 
 # 4 · Make the change, then check everything still works
+npm run format:check
+npm run lint
 npm run typecheck
+npm run test:run
 npm run build
 
 # 5 · Share it
@@ -62,13 +65,13 @@ git push origin fix-border-warning
 
 ## Good first jobs
 
-| Badge on the issue | What it means |
-|---|---|
+| Badge on the issue | What it means                                     |
+| ------------------ | ------------------------------------------------- |
 | `good first issue` | A gentle start — perfect for a first pull request |
-| `help wanted` | The maintainers would love a hand here |
-| `docs` | Writing or drawing, no code needed |
-| `bug` | Something is broken |
-| `idea` | Something new to build |
+| `help wanted`      | The maintainers would love a hand here            |
+| `docs`             | Writing or drawing, no code needed                |
+| `bug`              | Something is broken                               |
+| `idea`             | Something new to build                            |
 
 Browse them under the **Issues** tab.
 
@@ -93,21 +96,28 @@ chore: update the build robots
 Every pull request is checked automatically by the CI robot:
 
 ```
+✅ format      — code and docs follow the same clean style
+✅ lint        — ESLint checks for common mistakes
 ✅ typecheck   — the code speaks correct TypeScript
+✅ test        — unit and integration tests pass
 ✅ build       — the whole studio assembles cleanly
 ✅ offline     — no new network calls allowed
 ✅ scannable   — sample codes must still decode
 ```
 
-Before pushing, run the first two yourself:
+Before pushing, run the local checks yourself (the pre-commit hook also checks
+staged files automatically when you commit):
 
 ```bash
-npm run typecheck && npm run build
+npm run format:check && npm run lint && npm run typecheck && npm run test:run && npm run build
 ```
 
-> On Linux / macOS the **Makefile** wraps these: `make check` runs both,
-> `make dev` starts the studio, and `make serve-dist` builds and opens the
-> portable version.
+Need to fix formatting automatically? Run `npm run format`.
+
+> On Linux / macOS the **Makefile** wraps these: `make check` runs formatting,
+> linting, typechecking, tests, and the portable build (`npm run build -- --base=./`)
+> in one command. `make dev` starts the studio, and `make serve-dist` builds and
+> opens the portable version.
 
 ---
 

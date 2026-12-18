@@ -1,7 +1,7 @@
 # ✅ Production Readiness Checklist
 
 A visual, tick-off-able list for whoever ships RUN STITCHCODE to the world.
-Everything below is already wired — this is the *verification* pass.
+Everything below is already wired — this is the _verification_ pass.
 
 ---
 
@@ -31,6 +31,7 @@ flowchart LR
       `docs/assets/banner.svg` (a 1280×420 PNG export works best)
 
 > **Forking under a different name?** One command re-points everything:
+>
 > ```bash
 > grep -rl "RUN-APPAREL" . --exclude-dir=node_modules | xargs sed -i "s/RUN-APPAREL/YOUR-HANDLE/g"
 > ```
@@ -44,18 +45,18 @@ flowchart LR
 
 ## Phase 3 · Smoke-test the live studio
 
-| # | Test | Pass when… |
-|---|------|-----------|
-| 1 | Load the Pages URL | studio renders, fonts load (offline bundle) |
-| 2 | Build a code, watch the checks | all rows green, "✓ ready to scan" |
-| 3 | **Decode test** says "It works!" | a real decoder read it back |
-| 4 | Download PNG + SVG | files save & re-scan |
-| 5 | Print proof → browser print dialog | only the paper prints |
-| 6 | Switch all 5 themes + shuffle | recolours instantly, choice persists on reload |
-| 7 | Drop a picture → Stitch at 100% | full-bleed photo QR, still decodes |
-| 8 | DevTools → Network → **Offline** → reload | app still works (service worker) |
-| 9 | Browser menu → **Install app** | installs, opens standalone |
-| 10 | Restore a build from history | settings + stitched logo come back |
+| #   | Test                                      | Pass when…                                     |
+| --- | ----------------------------------------- | ---------------------------------------------- |
+| 1   | Load the Pages URL                        | studio renders, fonts load (offline bundle)    |
+| 2   | Build a code, watch the checks            | all rows green, "✓ ready to scan"              |
+| 3   | **Decode test** says "It works!"          | a real decoder read it back                    |
+| 4   | Download PNG + SVG                        | files save & re-scan                           |
+| 5   | Print proof → browser print dialog        | only the paper prints                          |
+| 6   | Switch all 5 themes + shuffle             | recolours instantly, choice persists on reload |
+| 7   | Drop a picture → Stitch at 100%           | full-bleed photo QR, still decodes             |
+| 8   | DevTools → Network → **Offline** → reload | app still works (service worker)               |
+| 9   | Browser menu → **Install app**            | installs, opens standalone                     |
+| 10  | Restore a build from history              | settings + stitched logo come back             |
 
 ## Phase 4 · Ongoing maintenance
 
@@ -92,5 +93,5 @@ flowchart TD
   style GitHub fill:#eef2fb,stroke:#16336f,stroke-width:2px
 ```
 
-**The golden invariant:** the browser never *sends* data. GitHub is a
+**The golden invariant:** the browser never _sends_ data. GitHub is a
 vending machine (it hands the app down); it never receives anything back.

@@ -53,9 +53,9 @@ skin, but the bones are never touched. That is why stitched codes still scan.
 
 ## Deep-dive pages
 
-| Topic | Where |
-|---|---|
+| Topic                     | Where                                                                                              |
+| ------------------------- | -------------------------------------------------------------------------------------------------- |
 | Every box in the pipeline | [`docs/HOW_IT_WORKS.md`](https://github.com/RUN-APPAREL/stitchcode/blob/main/docs/HOW_IT_WORKS.md) |
-| The six scanning rules | [`docs/SCAN_SAFETY.md`](https://github.com/RUN-APPAREL/stitchcode/blob/main/docs/SCAN_SAFETY.md) |
-| Colours & themes | [`docs/THEMING.md`](https://github.com/RUN-APPAREL/stitchcode/blob/main/docs/THEMING.md) |
-| Hosting it yourself | [`docs/SELF_HOSTING.md`](https://github.com/RUN-APPAREL/stitchcode/blob/main/docs/SELF_HOSTING.md) |
+| The six scanning rules    | [`docs/SCAN_SAFETY.md`](https://github.com/RUN-APPAREL/stitchcode/blob/main/docs/SCAN_SAFETY.md)   |
+| Colours & themes          | [`docs/THEMING.md`](https://github.com/RUN-APPAREL/stitchcode/blob/main/docs/THEMING.md)           |
+| Hosting it yourself       | [`docs/SELF_HOSTING.md`](https://github.com/RUN-APPAREL/stitchcode/blob/main/docs/SELF_HOSTING.md) |

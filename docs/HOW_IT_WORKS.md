@@ -28,14 +28,14 @@ flowchart TB
 
 Every box above is a real file:
 
-| Box on the diagram | File |
-|---|---|
-| 📝 The form | `src/components/ContentForms.tsx` + `src/lib/payloads.ts` |
-| ⚙️ The encoder | `src/lib/qr.ts` (built on the `qrcode` engine) |
-| 🎨 The styler | `src/components/StylePanel.tsx` + `src/lib/useLogoGrid.ts` |
-| 🔍 The proof | `src/components/PreviewPanel.tsx` |
-| 📷 The scanner | `src/lib/decode.ts` (jsQR, loaded only when needed) |
-| ✨ Auto-fix | the `autoFix` helper in `src/App.tsx` |
+| Box on the diagram | File                                                       |
+| ------------------ | ---------------------------------------------------------- |
+| 📝 The form        | `src/components/ContentForms.tsx` + `src/lib/payloads.ts`  |
+| ⚙️ The encoder     | `src/lib/qr.ts` (built on the `qrcode` engine)             |
+| 🎨 The styler      | `src/components/StylePanel.tsx` + `src/lib/useLogoGrid.ts` |
+| 🔍 The proof       | `src/components/PreviewPanel.tsx`                          |
+| 📷 The scanner     | `src/lib/decode.ts` (jsQR, loaded only when needed)        |
+| ✨ Auto-fix        | the `autoFix` helper in `src/App.tsx`                      |
 
 ---
 
@@ -117,19 +117,19 @@ sequenceDiagram
   └─────────┘    · · · · · · ·
 ```
 
-| Part | If it gets damaged… | So the studio… |
-|---|---|---|
-| Corner squares | the code is invisible | never paints over them |
-| Timing lines | the grid is miscounted | keeps them solid |
-| Alignment dot | bent codes fail | keeps it solid |
-| Version block (big codes) | **no backup exists** | keeps it exactly as encoded |
-| Format ring | cameras misread settings | keeps it exactly as encoded |
+| Part                      | If it gets damaged…      | So the studio…              |
+| ------------------------- | ------------------------ | --------------------------- |
+| Corner squares            | the code is invisible    | never paints over them      |
+| Timing lines              | the grid is miscounted   | keeps them solid            |
+| Alignment dot             | bent codes fail          | keeps it solid              |
+| Version block (big codes) | **no backup exists**     | keeps it exactly as encoded |
+| Format ring               | cameras misread settings | keeps it exactly as encoded |
 
 ---
 
 ## 4 · How "✓ It works" is proven
 
-The studio does not *guess* — it scans:
+The studio does not _guess_ — it scans:
 
 ```mermaid
 flowchart LR

@@ -58,11 +58,11 @@ One switch turns it on:
  5. ☕ wait a minute → the link appears in the same place
 ```
 
-| Pro | Con |
-|---|---|
-| Free forever | Public repo = public site |
+| Pro                          | Con                                    |
+| ---------------------------- | -------------------------------------- |
+| Free forever                 | Public repo = public site              |
 | Updates itself on every push | `RUN-APPAREL.github.io/stitchcode` URL |
-| No servers to babysit | (custom domains supported) |
+| No servers to babysit        | (custom domains supported)             |
 
 ---
 
@@ -98,12 +98,12 @@ npm install
 npm run build -- --base=./     # the ./ keeps paths relative
 ```
 
-| Host | How |
-|---|---|
-| **Netlify** | drag the `dist/` folder onto app.netlify.com/drop |
-| **Vercel** | import the repo; build `npm run build`, output `dist` |
-| **Cloudflare Pages** | same as Vercel; framework preset "Vite" |
-| **Any web server** | upload the contents of `dist/` to the web root |
+| Host                 | How                                                   |
+| -------------------- | ----------------------------------------------------- |
+| **Netlify**          | drag the `dist/` folder onto app.netlify.com/drop     |
+| **Vercel**           | import the repo; build `npm run build`, output `dist` |
+| **Cloudflare Pages** | same as Vercel; framework preset "Vite"               |
+| **Any web server**   | upload the contents of `dist/` to the web root        |
 
 > The `--base=./` flag matters on hosts that serve the site from a sub-folder.
 

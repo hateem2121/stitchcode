@@ -1,10 +1,27 @@
 import { useRef, useState } from "react";
-import { ArrowDownUp, Upload, Trash2, AlertTriangle, Palette, Sparkles } from "lucide-react";
+import {
+  ArrowDownUp,
+  Upload,
+  Trash2,
+  AlertTriangle,
+  Palette,
+  Sparkles,
+} from "lucide-react";
 import type { ECLevel, DotStyle, CornerStyle, LogoEdge } from "../lib/qr";
 import { EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
 import type { StyleState } from "../lib/style";
 import { SAMPLE_LOGO_URL } from "../lib/sample";
-import { ColorField, IndustrialCard, Pill, Seg, SelectField, SliderRow, Tele, Tip, useToast } from "./ui";
+import {
+  ColorField,
+  IndustrialCard,
+  Pill,
+  Seg,
+  SelectField,
+  SliderRow,
+  Tele,
+  Tip,
+  useToast,
+} from "./ui";
 
 const PRESETS: Array<{ name: string; fg: string; bg: string }> = [
   { name: "Classic black", fg: "#1c1c1a", bg: "#ffffff" },
@@ -39,7 +56,10 @@ export function StylePanel({
     /* Stitch needs no extra redundancy; Inlay erases data, so raise to H */
     if (style.logoMode === "inlay" && style.ec !== "H") {
       patch({ logo, ec: "H" });
-      toast("success", `${doneMsg} — we turned Safety up to H so it still scans`);
+      toast(
+        "success",
+        `${doneMsg} — we turned Safety up to H so it still scans`,
+      );
     } else {
       patch({ logo });
       toast("success", doneMsg);
@@ -59,8 +79,13 @@ export function StylePanel({
       return;
     }
     const reader = new FileReader();
-    reader.onload = () => applyLogo(String(reader.result), "Added your picture");
-    reader.onerror = () => toast("error", "Couldn't read that file — try again or use another image");
+    reader.onload = () =>
+      applyLogo(String(reader.result), "Added your picture");
+    reader.onerror = () =>
+      toast(
+        "error",
+        "Couldn't read that file — try again or use another image",
+      );
     reader.onabort = () => toast("info", "Reading the file was cancelled");
     reader.readAsDataURL(file);
   };
@@ -69,7 +94,9 @@ export function StylePanel({
     <IndustrialCard id="style" stripe="var(--t-accent)">
       <div className="p-5">
         <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="font-display text-[17px] font-black tracking-tight text-ink">02 · Make it yours</h2>
+          <h2 className="font-display text-[17px] font-black tracking-tight text-ink">
+            02 · Make it yours
+          </h2>
           <Tele tone="accent">
             <Palette size={11} /> updates live
           </Tele>
@@ -77,8 +104,16 @@ export function StylePanel({
 
         {/* colours */}
         <div className="grid grid-cols-2 gap-3">
-          <ColorField label="Code colour" value={style.fg} onChange={(v) => patch({ fg: v })} />
-          <ColorField label="Paper colour" value={style.bg} onChange={(v) => patch({ bg: v })} />
+          <ColorField
+            label="Code colour"
+            value={style.fg}
+            onChange={(v) => patch({ fg: v })}
+          />
+          <ColorField
+            label="Paper colour"
+            value={style.bg}
+            onChange={(v) => patch({ bg: v })}
+          />
         </div>
         <button
           onClick={() => patch({ fg: style.bg, bg: style.fg })}
@@ -89,7 +124,9 @@ export function StylePanel({
 
         {/* presets */}
         <div className="mt-4">
-          <span className="mb-2 block text-[12px] font-bold text-ink-dim">Quick colours</span>
+          <span className="mb-2 block text-[12px] font-bold text-ink-dim">
+            Quick colours
+          </span>
           <div className="flex flex-wrap gap-1.5">
             {PRESETS.map((p) => {
               const active = style.fg === p.fg && style.bg === p.bg;
@@ -106,7 +143,9 @@ export function StylePanel({
                 >
                   <span
                     className="h-4 w-4 rounded-full border border-ink/40"
-                    style={{ background: `linear-gradient(135deg, ${p.fg} 50%, ${p.bg} 50%)` }}
+                    style={{
+                      background: `linear-gradient(135deg, ${p.fg} 50%, ${p.bg} 50%)`,
+                    }}
                   />
                   {p.name}
                 </button>
@@ -118,7 +157,9 @@ export function StylePanel({
         {/* module geometry */}
         <div className="mt-5 space-y-3.5">
           <div>
-            <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Dot shape</span>
+            <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+              Dot shape
+            </span>
             <Seg<DotStyle>
               value={style.dotStyle}
               onChange={(v) => patch({ dotStyle: v })}
@@ -158,7 +199,8 @@ export function StylePanel({
             }))}
           />
           <p className="mt-1.5 text-[11px] font-semibold text-ink-muted">
-            Survives {EC_INFO[style.ec].recovery.toLowerCase()} · holds {EC_INFO[style.ec].capacity.toLowerCase()}
+            Survives {EC_INFO[style.ec].recovery.toLowerCase()} · holds{" "}
+            {EC_INFO[style.ec].capacity.toLowerCase()}
           </p>
         </div>
 
@@ -175,7 +217,8 @@ export function StylePanel({
           />
           {style.margin < 4 && (
             <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-warn">
-              <AlertTriangle size={12} /> Too thin — scanners need at least 4 squares
+              <AlertTriangle size={12} /> Too thin — scanners need at least 4
+              squares
             </p>
           )}
         </div>
@@ -204,15 +247,29 @@ export function StylePanel({
               <Tip text="Your picture actually becomes part of the code — it's not just stuck on top! Make it bigger or fade it, and the live proof tells you right away if it still scans." />
             </span>
             {style.logo ? (
-              <Pill variant="ghost" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={() => patch({ logo: null })}>
+              <Pill
+                variant="ghost"
+                className="!px-3.5 !py-1.5 !text-[10.5px]"
+                onClick={() => patch({ logo: null })}
+              >
                 <Trash2 size={12} /> Remove
               </Pill>
             ) : (
               <span className="flex items-center gap-1.5">
-                <Pill variant="ghost" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={() => applyLogo(SAMPLE_LOGO_URL, "Added a sample picture")}>
+                <Pill
+                  variant="ghost"
+                  className="!px-3.5 !py-1.5 !text-[10.5px]"
+                  onClick={() =>
+                    applyLogo(SAMPLE_LOGO_URL, "Added a sample picture")
+                  }
+                >
                   <Sparkles size={12} /> Try a sample
                 </Pill>
-                <Pill variant="dark" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={() => fileRef.current?.click()}>
+                <Pill
+                  variant="dark"
+                  className="!px-3.5 !py-1.5 !text-[10.5px]"
+                  onClick={() => fileRef.current?.click()}
+                >
                   <Upload size={12} /> Upload
                 </Pill>
               </span>
@@ -248,7 +305,10 @@ export function StylePanel({
                       /* Inlay erases data modules — always raise safety to H */
                       if (v === "inlay" && style.ec !== "H") {
                         patch({ logoMode: v, ec: "H" });
-                        toast("success", "Inlay carves into the code — Safety turned up to Max");
+                        toast(
+                          "success",
+                          "Inlay carves into the code — Safety turned up to Max",
+                        );
                       } else {
                         patch({ logoMode: v });
                       }
@@ -346,26 +406,29 @@ export function StylePanel({
                 </div>
                 {style.logoMode === "stitch" ? (
                   <p className="flex items-center gap-1.5 text-[11px] font-bold text-ok">
-                    ✓ Safe at any size — the whole code sits on top of your picture
+                    ✓ Safe at any size — the whole code sits on top of your
+                    picture
                   </p>
                 ) : (
                   mergePct !== null && (
                     <p
                       className={`flex items-center gap-1.5 text-[11px] font-bold ${
                         mergePct > INLAY_AREA_SAFE * 100
-                        ? "text-danger"
-                        : mergePct > INLAY_AREA_WARN * 100
-                          ? "text-warn"
-                          : "text-ok"
+                          ? "text-danger"
+                          : mergePct > INLAY_AREA_WARN * 100
+                            ? "text-warn"
+                            : "text-ok"
                       }`}
                     >
                       {mergePct > INLAY_AREA_SAFE * 100 ? (
                         <>
-                          <AlertTriangle size={12} /> Too busy to scan — make your picture smaller
+                          <AlertTriangle size={12} /> Too busy to scan — make
+                          your picture smaller
                         </>
                       ) : mergePct > INLAY_AREA_WARN * 100 ? (
                         <>
-                          <AlertTriangle size={12} /> Getting busy — try more Fade or a smaller picture
+                          <AlertTriangle size={12} /> Getting busy — try more
+                          Fade or a smaller picture
                         </>
                       ) : (
                         <>✓ Still easy to scan</>
@@ -378,18 +441,21 @@ export function StylePanel({
           )}
           {style.logo && style.logoMode === "inlay" && style.ec !== "H" && (
             <p className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-danger">
-              <AlertTriangle size={12} /> "Into the code" needs the Safety level set to H — or use "Behind the code".
+              <AlertTriangle size={12} /> "Into the code" needs the Safety level
+              set to H — or use "Behind the code".
             </p>
           )}
           {style.logo && logoWarning && (
             <p className="mt-2 flex items-start gap-1.5 text-[11px] font-bold leading-snug text-warn">
-              <AlertTriangle size={12} className="mt-0.5 shrink-0" /> {logoWarning}
+              <AlertTriangle size={12} className="mt-0.5 shrink-0" />{" "}
+              {logoWarning}
             </p>
           )}
           {!style.logo && (
             <p className="mt-2 text-[10.5px] font-medium leading-snug text-ink-muted">
-              Add a picture — or drop it right here! It becomes part of your code (not a sticker on
-              top), and the live proof tells you instantly if it still scans.
+              Add a picture — or drop it right here! It becomes part of your
+              code (not a sticker on top), and the live proof tells you
+              instantly if it still scans.
             </p>
           )}
         </div>

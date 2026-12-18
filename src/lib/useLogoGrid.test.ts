@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from "vitest";
 import { renderHook, waitFor } from "@testing-library/react";
-import { useLogoGrid, type LogoGridParams, type LogoGridState } from "./useLogoGrid";
+import {
+  useLogoGrid,
+  type LogoGridParams,
+  type LogoGridState,
+} from "./useLogoGrid";
 import { createMatrix } from "./qr";
 
 /* jsdom cannot decode images, so the rasteriser is mocked with a synthetic
@@ -54,10 +58,12 @@ describe("useLogoGrid.ts", () => {
     const logoA = "data:image/png;base64,AAAA";
     const logoB = "data:image/png;base64,BBBB";
 
-    const { result, rerender } = renderHook<LogoGridState, { logo: string | null }>(
-      ({ logo }) => useLogoGrid(logo, matrix, defaultParams),
-      { initialProps: { logo: logoA } },
-    );
+    const { result, rerender } = renderHook<
+      LogoGridState,
+      { logo: string | null }
+    >(({ logo }) => useLogoGrid(logo, matrix, defaultParams), {
+      initialProps: { logo: logoA },
+    });
     await waitFor(() => expect(result.current.grid).not.toBeNull());
     expect(result.current.n).toBeGreaterThan(0);
 
@@ -74,17 +80,23 @@ describe("useLogoGrid.ts", () => {
     const logo = "data:image/png;base64,AAAA";
     const small = createMatrix("https://example.com", "Q");
     const { result, rerender } = renderHook(
-      ({ matrix }: { matrix: typeof small }) => useLogoGrid(logo, matrix, defaultParams),
+      ({ matrix }: { matrix: typeof small }) =>
+        useLogoGrid(logo, matrix, defaultParams),
       { initialProps: { matrix: small } },
     );
     await waitFor(() => expect(result.current.grid).not.toBeNull());
     const n1 = result.current.n;
 
     // a much longer payload → higher version → larger matrix
-    const big = createMatrix(`https://example.com/${"catalogue/".repeat(12)}`, "Q");
+    const big = createMatrix(
+      `https://example.com/${"catalogue/".repeat(12)}`,
+      "Q",
+    );
     rerender({ matrix: big });
     await waitFor(() => expect(result.current.n).toBeGreaterThan(n1));
     // grid re-rasterised at the new geometry
-    expect(result.current.grid?.length).toBe(result.current.n * result.current.n);
+    expect(result.current.grid?.length).toBe(
+      result.current.n * result.current.n,
+    );
   });
 });

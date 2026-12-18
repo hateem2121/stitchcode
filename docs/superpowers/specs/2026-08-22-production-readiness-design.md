@@ -30,12 +30,14 @@ StitchCode is a privacy-first, 100% client-side QR Code Studio featuring logo st
 ## 3. Architecture & Key Subsystems
 
 ### 3.1 Repository Canonicalization & Identity Standardisation
+
 - **Package Metadata**: Standardize `homepage`, `author`, `repository` in `package.json` to `https://github.com/RUN-APPAREL/stitchcode`.
 - **HTML Meta Tags**: Update OpenGraph, Twitter card images, and URLs in `index.html` to point to `https://RUN-APPAREL.github.io/stitchcode/`.
 - **Documentation**: Synchronize `README.md`, `DOWNLOAD.md`, `DEPLOYMENT_SUMMARY.md`, `GITHUB_DEPLOYMENT_GUIDE.md`, `docs/PRODUCTION_CHECKLIST.md`, and `wiki/` markdown files.
 - **Docker Registry**: Standardize image paths in `.github/workflows/docker.yml` and `docker-compose.yml` to `ghcr.io/run-apparel/stitchcode`.
 
 ### 3.2 Automated Testing Suite
+
 - **Framework**: Vitest + jsdom + `@testing-library/react` + `@testing-library/jest-dom`.
 - **Unit & Integration Test Suites**:
   1. `src/lib/payloads.test.ts`: Verification of all 7 payload types (URL, Text, WiFi, vCard, Email, SMS, Crypto/UPI).
@@ -47,6 +49,7 @@ StitchCode is a privacy-first, 100% client-side QR Code Studio featuring logo st
 - **CI Integration**: Add `npm test` to `.github/workflows/ci.yml`.
 
 ### 3.3 Multi-Platform Packaging & Release Workflows
+
 - **Electron Build Targets**:
   - **macOS**: DMG (`.dmg`) + ZIP (`.zip`).
   - **Windows**: NSIS Setup (`.exe`).
@@ -56,6 +59,7 @@ StitchCode is a privacy-first, 100% client-side QR Code Studio featuring logo st
   - Ensure release jobs trigger on version tags (`v*`) and attach all binaries to GitHub Releases.
 
 ### 3.4 Intelligent Auto-Fix & Scan Resilience Engine
+
 - **Failure Diagnostics**:
   1. Contrast ratio $< 4.5:1$ or inverted polarity (light-on-dark) $\rightarrow$ restore safe high-contrast palette (`#1c1c1a` on `#ffffff`).
   2. Insufficient error correction with logos $\rightarrow$ auto-elevate EC level to `H` (30% recovery) or `Q` (25% recovery).
@@ -63,6 +67,7 @@ StitchCode is a privacy-first, 100% client-side QR Code Studio featuring logo st
 - **User Feedback**: Descriptive toast notifications detailing the exact parameters adjusted to achieve decode safety.
 
 ### 3.5 Frontend Performance & Bundle Chunking
+
 - **Vite Configuration**: Configure `build.rollupOptions.output.manualChunks` in `vite.config.js` to split vendor dependencies:
   - `vendor-react`: `react`, `react-dom`
   - `vendor-motion`: `motion`

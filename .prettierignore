@@ -1,0 +1,6 @@
+dist
+dist-electron
+coverage
+package-lock.json
+src/lib/qrcodegen
+Makefile

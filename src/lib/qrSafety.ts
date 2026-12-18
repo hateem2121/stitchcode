@@ -1,5 +1,11 @@
 import { qrcodegen } from "./qrcodegen/qrcodegen";
-import { alignmentCenters, inFinderRegion, isFunctional, type ECLevel, type QRMatrix } from "./qr";
+import {
+  alignmentCenters,
+  inFinderRegion,
+  isFunctional,
+  type ECLevel,
+  type QRMatrix,
+} from "./qr";
 
 /**
  * Per-Reed-Solomon-block logo safety gate.
@@ -124,7 +130,11 @@ export interface InlaySafety {
  * Every non-functional module inside the region is treated as erased
  * (light logo cells erase data modules just like dark ones).
  */
-export function assessInlaySafety(matrix: QRMatrix, ec: ECLevel, regionN: number): InlaySafety {
+export function assessInlaySafety(
+  matrix: QRMatrix,
+  ec: ECLevel,
+  regionN: number,
+): InlaySafety {
   const map = getBlockMap(matrix.version, ec);
   const size = matrix.size;
   const ox = Math.floor((size - regionN) / 2);
@@ -145,10 +155,16 @@ export function assessInlaySafety(matrix: QRMatrix, ec: ECLevel, regionN: number
   const perBlock = new Array<number>(map.numBlocks).fill(0);
   for (const cw of damaged) perBlock[map.cwToBlock[cw]]++;
   const worst = perBlock.reduce((a, b) => Math.max(a, b), 0);
-  const worstBlockPct = map.blockBudget > 0 ? (worst / map.blockBudget) * 100 : Infinity;
+  const worstBlockPct =
+    map.blockBudget > 0 ? (worst / map.blockBudget) * 100 : Infinity;
 
   if (finderOverlap) {
-    return { worstBlockPct, finderOverlap, ok: false, reason: "reaches the finder patterns" };
+    return {
+      worstBlockPct,
+      finderOverlap,
+      ok: false,
+      reason: "reaches the finder patterns",
+    };
   }
   if (worstBlockPct >= WORST_BLOCK_BUDGET_PCT) {
     return {

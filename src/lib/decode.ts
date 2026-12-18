@@ -18,13 +18,16 @@ interface BarcodeDetectorLike {
   detect(source: ImageData): Promise<Array<DetectedBarcode>>;
 }
 
-type BarcodeDetectorCtor = new (options: { formats: string[] }) => BarcodeDetectorLike;
+type BarcodeDetectorCtor = new (options: {
+  formats: string[];
+}) => BarcodeDetectorLike;
 
 let detectorPromise: Promise<BarcodeDetectorLike> | null = null;
 
 function getDetector(): Promise<BarcodeDetectorLike> {
   detectorPromise ??= (async () => {
-    const native = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+    const native = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor })
+      .BarcodeDetector;
     if (native) return new native({ formats: ["qr_code"] });
     const { BarcodeDetector } = await import("barcode-detector");
     return new BarcodeDetector({ formats: ["qr_code"] });
