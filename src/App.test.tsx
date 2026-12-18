@@ -1,6 +1,26 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { describe, it, expect } from "vitest";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen, act, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import App from "./App";
+import { contrastRatio } from "./lib/qr";
+import { THEMES, type ThemeId } from "./lib/themes";
+
+const indexCss = readFileSync(resolve(process.cwd(), "src/index.css"), "utf8");
+
+function parseThemeTokens(css: string, theme: ThemeId): Record<string, string> {
+  const match = css.match(new RegExp(`\\[data-theme="${theme}"\\]\\s*\\{([^}]*)\\}`));
+  if (!match) throw new Error(`Theme block not found for "${theme}"`);
+  const tokens: Record<string, string> = {};
+  for (const line of match[1].split("\n")) {
+    const tokenMatch = line.match(/(--t-[a-z0-9-]+):\s*(#[0-9a-fA-F]{3,6})/);
+    if (tokenMatch) {
+      tokens[tokenMatch[1]] = tokenMatch[2];
+    }
+  }
+  return tokens;
+}
 
 describe("App component smoke tests", () => {
   it("renders main header, navigation, and studio section", async () => {
@@ -21,5 +41,107 @@ describe("App component smoke tests", () => {
     expect(screen.getByText("Email")).toBeInTheDocument();
     expect(screen.getByText("Message")).toBeInTheDocument();
     expect(screen.getByText("Phone")).toBeInTheDocument();
+  });
+});
+
+describe("Theme token WCAG 2.2 AA contrast", () => {
+  for (const theme of THEMES) {
+    it(`meets >= 4.5:1 contrast for ${theme.id} muted, accent, and active Seg tokens`, () => {
+      const tokens = parseThemeTokens(indexCss, theme.id);
+
+      for (const surface of ["--t-bg", "--t-surface", "--t-surface2"] as const) {
+        expect(
+          contrastRatio(tokens["--t-ink-muted"], tokens[surface]),
+          `${theme.id} --t-ink-muted (${tokens["--t-ink-muted"]}) on ${surface} (${tokens[surface]})`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+
+      expect(
+        contrastRatio(tokens["--t-accent-ink"], tokens["--t-accent"]),
+        `${theme.id} --t-accent-ink (${tokens["--t-accent-ink"]}) on --t-accent (${tokens["--t-accent"]})`,
+      ).toBeGreaterThanOrEqual(4.5);
+
+      expect(
+        contrastRatio(tokens["--t-bg"], tokens["--t-ink"]),
+        `${theme.id} active Seg text --t-bg (${tokens["--t-bg"]}) on --t-ink (${tokens["--t-ink"]})`,
+      ).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+});
+
+describe("Seg active contrast and keyboard navigation", () => {
+  it("uses light text-bg on active Seg pills and supports arrow-key selection in StylePanel", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    const dotGroup = screen.getByRole("radiogroup", { name: "Dot shape" });
+    const square = within(dotGroup).getByRole("radio", { name: "Square" });
+    const rounded = within(dotGroup).getByRole("radio", { name: "Rounded" });
+    const dots = within(dotGroup).getByRole("radio", { name: "Dots" });
+
+    expect(square).toHaveAttribute("aria-checked", "true");
+    expect(square).toHaveClass("text-bg");
+    expect(square).not.toHaveClass("text-accent-ink");
+
+    square.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(rounded).toHaveAttribute("aria-checked", "true");
+    expect(rounded).toHaveFocus();
+    expect(rounded).toHaveClass("text-bg");
+
+    await user.keyboard("{End}");
+    expect(dots).toHaveAttribute("aria-checked", "true");
+    expect(dots).toHaveFocus();
+
+    await user.keyboard("{Home}");
+    expect(square).toHaveAttribute("aria-checked", "true");
+    expect(square).toHaveFocus();
+
+    const cornerGroup = screen.getByRole("radiogroup", { name: "Corner squares" });
+    const cornerSquare = within(cornerGroup).getByRole("radio", { name: "Square" });
+    const cornerRounded = within(cornerGroup).getByRole("radio", { name: "Rounded" });
+
+    expect(cornerSquare).toHaveAttribute("aria-checked", "true");
+    expect(cornerSquare).toHaveClass("text-bg");
+
+    cornerSquare.focus();
+    await user.keyboard("{ArrowLeft}");
+    expect(cornerRounded).toHaveAttribute("aria-checked", "true");
+    expect(cornerRounded).toHaveFocus();
+  });
+
+  it("uses shared Seg radiogroup with arrow-key selection for Wi-Fi Security", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    await user.click(screen.getByRole("tab", { name: "Wi-Fi" }));
+
+    const securityGroup = screen.getByRole("radiogroup", { name: "Security" });
+    const wpa = within(securityGroup).getByRole("radio", { name: "WPA/WPA2" });
+    const wep = within(securityGroup).getByRole("radio", { name: "WEP" });
+    const open = within(securityGroup).getByRole("radio", { name: "Open" });
+    const passwordInput = screen.getByLabelText("Password");
+
+    expect(wpa).toHaveAttribute("aria-checked", "true");
+    expect(wpa).toHaveClass("text-bg");
+    expect(passwordInput).not.toBeDisabled();
+
+    wpa.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(wep).toHaveAttribute("aria-checked", "true");
+    expect(wep).toHaveFocus();
+    expect(wep).toHaveClass("text-bg");
+
+    await user.keyboard("{ArrowRight}");
+    expect(open).toHaveAttribute("aria-checked", "true");
+    expect(open).toHaveFocus();
+    expect(passwordInput).toBeDisabled();
+
+    await user.keyboard("{ArrowLeft}");
+    expect(wep).toHaveAttribute("aria-checked", "true");
+    expect(wep).toHaveFocus();
+    expect(passwordInput).not.toBeDisabled();
   });
 });

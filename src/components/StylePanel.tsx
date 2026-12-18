@@ -120,6 +120,7 @@ export function StylePanel({
           <div>
             <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Dot shape</span>
             <Seg<DotStyle>
+              ariaLabel="Dot shape"
               value={style.dotStyle}
               onChange={(v) => patch({ dotStyle: v })}
               options={[
@@ -135,6 +136,7 @@ export function StylePanel({
               <Tip text="The three big squares cameras lock onto first. Square reads fastest — rounding is purely a style choice." />
             </span>
             <Seg<CornerStyle>
+              ariaLabel="Corner squares"
               value={style.cornerStyle}
               onChange={(v) => patch({ cornerStyle: v })}
               options={[
@@ -243,6 +245,7 @@ export function StylePanel({
                     <Tip text="'Behind the code' keeps every part of the code on top of your picture, so it always scans — safe at any size, even 100%. 'Into the code' lets your picture replace some of the dots — bolder look, but keep it smaller. Either way, the code's special squares (the corners, rings and timing lines) are never touched." />
                   </span>
                   <Seg<"stitch" | "inlay">
+                    ariaLabel="Mix style"
                     value={style.logoMode}
                     onChange={(v) => {
                       /* Inlay erases data modules — always raise safety to H */
@@ -335,6 +338,7 @@ export function StylePanel({
                     <Tip text="Photo gives smooth, soft shading. Dotty gives a fun pattern of dots. Sharp gives hard, crisp edges." />
                   </span>
                   <Seg<LogoEdge>
+                    ariaLabel="Picture style"
                     value={style.logoEdge}
                     onChange={(v) => patch({ logoEdge: v })}
                     options={[

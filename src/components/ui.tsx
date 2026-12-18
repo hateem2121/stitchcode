@@ -288,14 +288,24 @@ export function Seg<T extends string>({
   value,
   onChange,
   className = "",
+  ariaLabel,
+  ariaLabelledBy,
+  size = "default",
 }: {
   options: Array<{ value: T; label: ReactNode; title?: string }>;
   value: T;
   onChange: (v: T) => void;
   className?: string;
+  ariaLabel?: string;
+  ariaLabelledBy?: string;
+  size?: "default" | "compact";
 }) {
   const gid = useId();
   const btns = useRef<Array<HTMLButtonElement | null>>([]);
+  const btnSize =
+    size === "compact"
+      ? "px-1 py-1.5 text-[10.5px] tracking-[0.03em] whitespace-nowrap"
+      : "px-2 py-1.5 text-[11.5px] tracking-[0.05em]";
 
   /* WAI-ARIA radio pattern: roving focus + arrow-key cycling */
   const onKey = (e: React.KeyboardEvent) => {
@@ -318,6 +328,8 @@ export function Seg<T extends string>({
     <div
       className={`inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1 ${className}`}
       role="radiogroup"
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabelledBy}
       onKeyDown={onKey}
     >
       {options.map((o, i) => {
@@ -334,8 +346,8 @@ export function Seg<T extends string>({
             tabIndex={active ? 0 : -1}
             title={o.title}
             onClick={() => onChange(o.value)}
-            className={`relative flex-1 rounded-full px-2 py-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.05em] transition-colors ${
-              active ? "text-accent-ink" : "text-ink-dim hover:text-ink"
+            className={`relative flex-1 rounded-full font-extrabold uppercase transition-colors ${btnSize} ${
+              active ? "text-bg" : "text-ink-dim hover:text-ink"
             }`}
           >
             {active && (
