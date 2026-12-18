@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from "react";
-import { ArrowDownUp, Upload, Trash2, AlertTriangle, Palette, Sparkles } from "lucide-react";
+import { ArrowDownUp, Upload, Trash2, TriangleAlert, Palette, Sparkles } from "lucide-react";
 import type { ECLevel, DotStyle, CornerStyle, LogoEdge } from "../lib/qr";
 import { EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
 import type { StyleState } from "../lib/style";
@@ -189,7 +189,7 @@ export function StylePanel({
           />
           {style.margin < 4 && (
             <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-warn">
-              <AlertTriangle size={12} /> Too thin — scanners need at least 4 squares
+              <TriangleAlert size={12} /> Too thin — scanners need at least 4 squares
             </p>
           )}
         </div>
@@ -386,11 +386,11 @@ export function StylePanel({
                     >
                       {mergePct > INLAY_AREA_SAFE * 100 ? (
                         <>
-                          <AlertTriangle size={12} /> Too busy to scan — make your picture smaller
+                          <TriangleAlert size={12} /> Too busy to scan — make your picture smaller
                         </>
                       ) : mergePct > INLAY_AREA_WARN * 100 ? (
                         <>
-                          <AlertTriangle size={12} /> Getting busy — try more Fade or a smaller picture
+                          <TriangleAlert size={12} /> Getting busy — try more Fade or a smaller picture
                         </>
                       ) : (
                         <>✓ Still easy to scan</>
@@ -403,12 +403,12 @@ export function StylePanel({
           )}
           {style.logo && style.logoMode === "inlay" && style.ec !== "H" && (
             <p className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-danger">
-              <AlertTriangle size={12} /> "Into the code" needs the Safety level set to H — or use "Behind the code".
+              <TriangleAlert size={12} /> "Into the code" needs the Safety level set to H — or use "Behind the code".
             </p>
           )}
           {style.logo && logoWarning && (
             <p className="mt-2 flex items-start gap-1.5 text-[11px] font-bold leading-snug text-warn">
-              <AlertTriangle size={12} className="mt-0.5 shrink-0" /> {logoWarning}
+              <TriangleAlert size={12} className="mt-0.5 shrink-0" /> {logoWarning}
             </p>
           )}
           {!style.logo && (

@@ -205,7 +205,7 @@ export default defineConfig({
     },
   },
   build: {
-    rollupOptions: {
+    rolldownOptions: {
       input: {
         index: "index.html",
         "404": "404.html",

@@ -38,11 +38,31 @@ export default defineConfig([
   },
   {
     files: ["electron/**/*.cjs", "electron/**/*.js", "scripts/**/*.mjs", "*.config.js"],
+    extends: [js.configs.recommended],
     languageOptions: {
+      ecmaVersion: 2022,
       globals: globals.node,
+    },
+    rules: {
+      "no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
     },
   },
   {
+    files: ["electron/**/*.{js,cjs}"],
+    languageOptions: {
+      sourceType: "commonjs",
+    },
+  },
+  {
+    files: ["scripts/sw.template.js"],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: globals.serviceworker,
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
     plugins: { "react-refresh": reactRefresh },
     rules: {
       // useToast is consumed across the app from the ui module.
