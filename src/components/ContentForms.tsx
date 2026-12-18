@@ -372,7 +372,12 @@ export function ContentForms({
                   label="Website"
                   type="url"
                   value={forms.vcard.website}
-                  onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, website: v } }))}
+                  onChange={(v) => {
+                    touch("vcard.website");
+                    patch((f) => ({ ...f, vcard: { ...f.vcard, website: v } }));
+                  }}
+                  onBlur={() => touch("vcard.website")}
+                  error={fieldError("vcard.website")}
                   placeholder="https://engines.co"
                 />
               </>
