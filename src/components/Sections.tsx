@@ -4,6 +4,7 @@ import { Plus, ShieldCheck, Ruler, Contrast, Aperture, Printer, BookOpen, Micros
 import { Reveal, Tele, Decode } from "./ui";
 import DOMPurify from "dompurify";
 import { createMatrix, renderSVG } from "../lib/qr";
+import { siteUrl } from "../lib/site";
 import { FAQS } from "../data/siteMetadata";
 
 /* ------------------------------------------------------------------ */
@@ -142,22 +143,18 @@ export function FAQ() {
                 </motion.span>
                 </button>
               </h3>
-              <AnimatePresence initial={false}>
-                {isOpen && (
-                  <motion.div
-                    id={`faq-panel-${i}`}
-                    role="region"
-                    aria-labelledby={`faq-trigger-${i}`}
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: "auto", opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                    className="overflow-hidden"
-                  >
-                    <p className="px-5 pb-5 text-[13px] font-medium leading-relaxed text-ink-dim">{f.a}</p>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              <div
+                id={`faq-panel-${i}`}
+                role="region"
+                aria-labelledby={`faq-trigger-${i}`}
+                className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
+                  isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                }`}
+              >
+                <div className="min-h-0 overflow-hidden">
+                  <p className="px-5 pb-5 text-[13px] font-medium leading-relaxed text-ink-dim">{f.a}</p>
+                </div>
+              </div>
             </div>
           );
         })}
@@ -169,9 +166,10 @@ export function FAQ() {
 /* ------------------------------------------------------------------ */
 /* Anatomy — an interactive tour of a real code's working parts        */
 /* ------------------------------------------------------------------ */
-const ANATOMY_PAYLOAD =
-  "https://stitchcode.run/inside-a-qr-code?finders=7x7-corner-squares&timing=alternating-line" +
-  "&alignment=5x5-target&version=name-tag&format=safety-bits&data=your-message-lives-here";
+const ANATOMY_PAYLOAD = siteUrl(
+  "inside-a-qr-code?finders=7x7-corner-squares&timing=alternating-line" +
+    "&alignment=5x5-target&version=name-tag&format=safety-bits&data=your-message-lives-here",
+);
 
 interface AnatomyPart {
   id: string;
@@ -380,22 +378,19 @@ export function Anatomy() {
                     {pt.name}
                   </span>
                 </button>
-                <AnimatePresence initial={false}>
-                  {on && (
-                    <motion.div
-                      id={`anatomy-panel-${pt.id}`}
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: "auto", opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ type: "spring", stiffness: 300, damping: 30 }}
-                      className="overflow-hidden"
-                    >
-                      <p className="px-4 pb-4 pl-[58px] text-[13px] font-medium leading-relaxed text-ink-dim">
-                        {pt.body}
-                      </p>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
+                <div
+                  id={`anatomy-panel-${pt.id}`}
+                  role="region"
+                  className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
+                    on ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
+                  }`}
+                >
+                  <div className="min-h-0 overflow-hidden">
+                    <p className="px-4 pb-4 pl-[58px] text-[13px] font-medium leading-relaxed text-ink-dim">
+                      {pt.body}
+                    </p>
+                  </div>
+                </div>
               </div>
             );
           })}
