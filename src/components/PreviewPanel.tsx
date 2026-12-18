@@ -2,7 +2,20 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as RadixDialog from "@radix-ui/react-dialog";
 import DOMPurify from "dompurify";
 import { decodeQR } from "../lib/decode";
-import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2 } from "lucide-react";
+import {
+  Download,
+  Image as ImageIcon,
+  Copy,
+  ScanLine,
+  Layers,
+  Gauge,
+  Printer,
+  Sparkles,
+  Share2,
+  FolderArchive,
+  X,
+} from "lucide-react";
+import type { BulkExportFormat, BulkExportProgress } from "../lib/bulk";
 import type { QRMatrix } from "../lib/qr";
 import {
   canvasToBlob,
@@ -33,6 +46,20 @@ interface Check {
   pass: boolean;
 }
 
+export interface BulkPreviewProps {
+  activeRowNumber: number | null;
+  activeLabel: string | null;
+  totalRows: number;
+  validCount: number;
+  errorCount: number;
+  skippedCount: number;
+  exporting: boolean;
+  exportFormat: BulkExportFormat | null;
+  progress: BulkExportProgress | null;
+  onExportZip: (format: BulkExportFormat) => void;
+  onCancelExport: () => void;
+}
+
 export function PreviewPanel({
   payload,
   matrix,
@@ -42,6 +69,7 @@ export function PreviewPanel({
   logoN,
   onAutoFix,
   validationErrors,
+  bulk,
 }: {
   payload: string;
   matrix: QRMatrix | null;
@@ -53,6 +81,8 @@ export function PreviewPanel({
   validationErrors?: string[];
   /** applies safer picture settings when the decode test fails */
   onAutoFix?: () => void;
+  /** present when Workbench is in Bulk mode */
+  bulk?: BulkPreviewProps;
 }) {
   const toast = useToast();
   const [substrate, setSubstrate] = useState<SubstrateId>("white");
@@ -338,11 +368,25 @@ export function PreviewPanel({
         <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-line bg-surface2/60 px-5 py-3">
           <div className="flex items-center gap-2">
             <span className="pulse-dot h-2 w-2 rounded-full bg-ok" />
-            <h2 className="font-display text-[15px] font-black tracking-tight text-ink">03 · Your QR code</h2>
+            <h2 className="font-display text-[15px] font-black tracking-tight text-ink">
+              {bulk ? "03 · Batch proof & ZIP" : "03 · Your QR code"}
+            </h2>
           </div>
           {matrix && verified && <Tele tone="ok">✓ ready to scan</Tele>}
           {matrix && !verified && <Tele tone="warn">check the notes below</Tele>}
         </div>
+
+        {/* active bulk row indicator */}
+        {bulk && (
+          <div className="flex items-center justify-between gap-2 border-b border-line-soft bg-accent/10 px-5 py-2 font-mono text-[10.5px] font-bold text-ink-dim">
+            <span className="truncate">
+              {bulk.activeRowNumber != null
+                ? `Proofing row #${bulk.activeRowNumber} of ${bulk.totalRows}${bulk.activeLabel ? ` · ${bulk.activeLabel}` : ""}`
+                : "Paste a list or upload a CSV in step 01"}
+            </span>
+            <span className="shrink-0 text-ok">{bulk.validCount} ready</span>
+          </div>
+        )}
 
         {/* substrate selector */}
         <div className="px-5 pt-4">
@@ -522,51 +566,131 @@ export function PreviewPanel({
 
         {/* export */}
         <div className="p-5">
-          <div className="flex flex-col gap-2.5 sm:flex-row">
-            <Pill onClick={onDownloadPng} disabled={!matrix} className="flex-1">
-              <Download size={15} /> Save image
-            </Pill>
-            <Pill variant="dark" onClick={onDownloadSvg} disabled={!matrix} className="flex-1">
-              <ImageIcon size={15} /> Save SVG
-            </Pill>
-            <Pill
-              variant="ghost"
-              onClick={onCopy}
-              disabled={!matrix}
-              title="Copy to clipboard"
-              className="!px-4"
-            >
-              <Copy size={15} />
-            </Pill>
-            {canShare && (
-              <Pill
-                variant="ghost"
-                onClick={onShare}
-                disabled={!matrix}
-                title="Send to a friend"
-                className="!px-4"
-              >
-                <Share2 size={15} />
-              </Pill>
-            )}
-            <Pill
-              variant="ghost"
-              onClick={() => setSheet(true)}
-              disabled={!matrix}
-              title="Open a ready-to-print sheet"
-            >
-              <Printer size={15} /> <span className="hidden sm:inline">Print it</span>
-            </Pill>
-          </div>
-          {matrix && (
-            <p className="mt-2.5 flex items-center justify-between text-[10.5px] font-semibold text-ink-muted">
-              <span>
-                Prints about <span className="font-bold text-ink-dim">{printCm} cm</span> wide
-              </span>
-              <span className={Number(printCm) < 2 ? "font-bold text-danger" : "font-bold text-ok"}>
-                {Number(printCm) < 2 ? "too small — make it bigger" : "big enough to scan ✓"}
-              </span>
-            </p>
+          {bulk ? (
+            <div className="space-y-3">
+              <div className="flex flex-col gap-2.5">
+                <Pill
+                  onClick={() => bulk.onExportZip("png")}
+                  disabled={bulk.validCount === 0 || bulk.exporting}
+                  className="w-full"
+                >
+                  <FolderArchive size={15} /> Download ZIP (PNG)
+                </Pill>
+                <Pill
+                  variant="dark"
+                  onClick={() => bulk.onExportZip("svg")}
+                  disabled={bulk.validCount === 0 || bulk.exporting}
+                  className="w-full"
+                >
+                  <FolderArchive size={15} /> Download ZIP (SVG)
+                </Pill>
+              </div>
+
+              {bulk.exporting && bulk.progress && (
+                <div className="space-y-2 rounded-[10px] border-[1.5px] border-ink bg-surface2/70 p-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[10.5px] font-bold text-ink">
+                      {bulk.progress.phase === "packaging"
+                        ? "Packaging ZIP archive…"
+                        : `Rendering ${bulk.progress.completed} of ${bulk.progress.total} (${bulk.exportFormat?.toUpperCase() ?? ""})…`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={bulk.onCancelExport}
+                      className="inline-flex items-center gap-1 rounded-full border-[1.5px] border-ink bg-surface px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-danger transition-colors hover:bg-danger hover:text-white"
+                    >
+                      <X size={11} /> Cancel
+                    </button>
+                  </div>
+                  <div
+                    role="progressbar"
+                    aria-label="Batch ZIP export progress"
+                    aria-valuemin={0}
+                    aria-valuemax={Math.max(1, bulk.progress.total)}
+                    aria-valuenow={bulk.progress.completed}
+                    className="h-2 w-full overflow-hidden rounded-full border border-ink/40 bg-surface"
+                  >
+                    <div
+                      className="h-full bg-accent transition-[width] duration-150"
+                      style={{
+                        width: `${
+                          bulk.progress.total > 0
+                            ? Math.round((bulk.progress.completed / bulk.progress.total) * 100)
+                            : 0
+                        }%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <p className="flex flex-wrap items-center justify-between gap-2 text-[10.5px] font-semibold text-ink-muted">
+                <span>
+                  Exports <span className="font-bold text-ink-dim">{bulk.validCount}</span>{" "}
+                  {bulk.validCount === 1 ? "code" : "codes"} + <span className="font-mono">manifest.csv</span>
+                </span>
+                {(bulk.errorCount > 0 || bulk.skippedCount > 0) && (
+                  <span className="font-bold text-warn">
+                    {[
+                      bulk.errorCount > 0 ? `${bulk.errorCount} invalid` : null,
+                      bulk.skippedCount > 0 ? `${bulk.skippedCount} skipped` : null,
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}{" "}
+                    excluded
+                  </span>
+                )}
+              </p>
+            </div>
+          ) : (
+            <>
+              <div className="flex flex-col gap-2.5 sm:flex-row">
+                <Pill onClick={onDownloadPng} disabled={!matrix} className="flex-1">
+                  <Download size={15} /> Save image
+                </Pill>
+                <Pill variant="dark" onClick={onDownloadSvg} disabled={!matrix} className="flex-1">
+                  <ImageIcon size={15} /> Save SVG
+                </Pill>
+                <Pill
+                  variant="ghost"
+                  onClick={onCopy}
+                  disabled={!matrix}
+                  title="Copy to clipboard"
+                  className="!px-4"
+                >
+                  <Copy size={15} />
+                </Pill>
+                {canShare && (
+                  <Pill
+                    variant="ghost"
+                    onClick={onShare}
+                    disabled={!matrix}
+                    title="Send to a friend"
+                    className="!px-4"
+                  >
+                    <Share2 size={15} />
+                  </Pill>
+                )}
+                <Pill
+                  variant="ghost"
+                  onClick={() => setSheet(true)}
+                  disabled={!matrix}
+                  title="Open a ready-to-print sheet"
+                >
+                  <Printer size={15} /> <span className="hidden sm:inline">Print it</span>
+                </Pill>
+              </div>
+              {matrix && (
+                <p className="mt-2.5 flex items-center justify-between text-[10.5px] font-semibold text-ink-muted">
+                  <span>
+                    Prints about <span className="font-bold text-ink-dim">{printCm} cm</span> wide
+                  </span>
+                  <span className={Number(printCm) < 2 ? "font-bold text-danger" : "font-bold text-ok"}>
+                    {Number(printCm) < 2 ? "too small — make it bigger" : "big enough to scan ✓"}
+                  </span>
+                </p>
+              )}
+            </>
           )}
         </div>
       </IndustrialCard>

@@ -18,6 +18,7 @@ import {
 import type { QRType, FormState } from "../lib/payloads";
 import { QR_TYPE_META } from "../lib/payloads";
 import { IndustrialCard, Tele, Tip, useToast } from "./ui";
+import { BulkPanel, type BulkPanelProps } from "./BulkPanel";
 
 const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
   url: LinkIcon,
@@ -114,11 +115,17 @@ export function ContentForms({
   setType,
   forms,
   patch,
+  mode = "single",
+  setMode,
+  bulkProps,
 }: {
   type: QRType;
   setType: (t: QRType) => void;
   forms: FormState;
   patch: (fn: (f: FormState) => FormState) => void;
+  mode?: "single" | "bulk";
+  setMode?: (m: "single" | "bulk") => void;
+  bulkProps?: BulkPanelProps;
 }) {
   const toast = useToast();
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
@@ -140,24 +147,53 @@ export function ContentForms({
   return (
     <IndustrialCard id="content" stripe="var(--t-accent2)">
       <div className="p-5">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="font-display text-[17px] font-black tracking-tight text-ink">
-            01 · What it says
-          </h2>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-3">
+            <h2 className="font-display text-[17px] font-black tracking-tight text-ink">
+              01 · What it says
+            </h2>
+            {setMode && (
+              <div
+                role="radiogroup"
+                aria-label="Studio mode"
+                className="inline-flex rounded-full border-[1.5px] border-ink bg-surface2 p-0.5"
+              >
+                {(["single", "bulk"] as const).map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    role="radio"
+                    aria-checked={mode === m}
+                    onClick={() => setMode(m)}
+                    className={`rounded-full px-3 py-1 text-[10.5px] font-extrabold uppercase tracking-[0.06em] transition-colors ${
+                      mode === m ? "bg-ink text-bg" : "text-ink-dim hover:text-ink"
+                    }`}
+                  >
+                    {m === "single" ? "Single" : "Bulk"}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
           <span className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={surprise}
-              className="inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-accent px-3 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.05] hover:rotate-[-2deg] active:scale-95"
-            >
-              <Dice5 size={13} /> Surprise me!
-            </button>
+            {mode === "single" && (
+              <button
+                type="button"
+                onClick={surprise}
+                className="inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-accent px-3 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.05] hover:rotate-[-2deg] active:scale-95"
+              >
+                <Dice5 size={13} /> Surprise me!
+              </button>
+            )}
             <Tele tone="ok" className="hidden sm:inline-flex">
-              <ShieldCheck size={11} /> checked as you type
+              <ShieldCheck size={11} /> {mode === "bulk" ? "100% offline batch" : "checked as you type"}
             </Tele>
           </span>
         </div>
 
+        {mode === "bulk" && bulkProps ? (
+          <BulkPanel {...bulkProps} />
+        ) : (
         <Tabs.Root value={type} onValueChange={(v) => setType(v as QRType)}>
           <Tabs.List className="mb-5 grid grid-cols-4 gap-1.5 sm:grid-cols-7">
             {ORDER.map((t) => {
@@ -363,6 +399,7 @@ export function ContentForms({
             )}
           </Tabs.Content>
         </Tabs.Root>
+        )}
       </div>
     </IndustrialCard>
   );

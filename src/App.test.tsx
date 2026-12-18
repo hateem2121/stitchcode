@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { render, screen, act } from "@testing-library/react";
+import { render, screen, act, fireEvent } from "@testing-library/react";
 import App from "./App";
 
 describe("App component smoke tests", () => {
@@ -22,4 +22,40 @@ describe("App component smoke tests", () => {
     expect(screen.getByText("Message")).toBeInTheDocument();
     expect(screen.getByText("Phone")).toBeInTheDocument();
   });
+
+  it("preserves single-code form state across Single/Bulk switches and proofs selected bulk rows", async () => {
+    render(<App />);
+    await act(async () => {});
+
+    // Enter a custom URL in Single mode
+    const urlInput = screen.getByPlaceholderText("your-site.com") as HTMLInputElement;
+    fireEvent.change(urlInput, { target: { value: "https://my-single-link.example" } });
+    expect(urlInput.value).toBe("https://my-single-link.example");
+
+    // Switch to Bulk mode
+    fireEvent.click(screen.getByRole("radio", { name: "Bulk" }));
+    expect(screen.getByText("Download ZIP (PNG)")).toBeInTheDocument();
+    expect(screen.getByText("Download ZIP (SVG)")).toBeInTheDocument();
+
+    // Paste two valid URLs and one invalid URL
+    const pasteBox = screen.getByPlaceholderText(/example\.com\/badge-1/i);
+    fireEvent.change(pasteBox, {
+      target: {
+        value: "https://example.com/one\njavascript:bad\nhttps://example.com/two",
+      },
+    });
+
+    expect(screen.getByText("2 valid")).toBeInTheDocument();
+    expect(screen.getByText("1 error")).toBeInTheDocument();
+    expect(screen.getByText(/URLs start with http/i)).toBeInTheDocument();
+
+    // Clicking row #3 updates the active preview indicator in PreviewPanel
+    fireEvent.click(screen.getByText("https://example.com/two"));
+    expect(screen.getByText(/Proofing row #3 of 3/)).toBeInTheDocument();
+
+    // Switch back to Single mode and verify original URL is preserved
+    fireEvent.click(screen.getByRole("radio", { name: "Single" }));
+    const restoredInput = screen.getByPlaceholderText("your-site.com") as HTMLInputElement;
+    expect(restoredInput.value).toBe("https://my-single-link.example");
+  }, 15000);
 });

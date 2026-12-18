@@ -12,7 +12,30 @@ import {
 } from "./lib/themes";
 import type { QRType, FormState } from "./lib/payloads";
 import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
-import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance } from "./lib/qr";
+import {
+  createMatrix,
+  downloadBlob,
+  renderSVG,
+  logoToGrid,
+  logoRegionModules,
+  type QRMatrix,
+  luminance,
+} from "./lib/qr";
+import { detectCsvHeader, parseCsv } from "./lib/csv";
+import {
+  autoMapColumns,
+  exportBulkZip,
+  rowsFromCsv,
+  rowsFromPastedList,
+  updateRowPrimaryValue,
+  validateBulkRows,
+  type BulkColumnMap,
+  type BulkExportFormat,
+  type BulkExportProgress,
+  type BulkFieldKey,
+  type BulkInputSource,
+  type BulkRowRaw,
+} from "./lib/bulk";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
 import { ToastProvider, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
@@ -560,10 +583,34 @@ function Opener() {
 /* ------------------------------------------------------------------ */
 function Workbench() {
   const toast = useToast();
+  const [mode, setMode] = useState<"single" | "bulk">("single");
   const [type, setType] = useState<QRType>("url");
   const [forms, setForms] = useState<FormState>(DEFAULT_FORMS);
   const [style, setStyle] = useState<StyleState>(DEFAULT_STYLE);
   const [history, setHistory] = useState<HistoryItem[]>([]);
+
+  /* Bulk mode state — preserved across Single ↔ Bulk switches */
+  const [bulkType, setBulkType] = useState<QRType>("url");
+  const [bulkSource, setBulkSource] = useState<BulkInputSource>("paste");
+  const [bulkPasteText, setBulkPasteText] = useState("");
+  const [bulkCsvFileName, setBulkCsvFileName] = useState<string | null>(null);
+  const [bulkCsvRawRows, setBulkCsvRawRows] = useState<string[][]>([]);
+  const [bulkCsvHasHeader, setBulkCsvHasHeader] = useState(true);
+  const [bulkColMap, setBulkColMap] = useState<BulkColumnMap>({});
+  const [bulkRows, setBulkRows] = useState<BulkRowRaw[]>([]);
+  const [bulkTotalInputCount, setBulkTotalInputCount] = useState(0);
+  const [bulkTruncatedCount, setBulkTruncatedCount] = useState(0);
+  const [activeBulkRowId, setActiveBulkRowId] = useState<string | null>(null);
+  const [bulkExporting, setBulkExporting] = useState(false);
+  const [bulkExportFormat, setBulkExportFormat] = useState<BulkExportFormat | null>(null);
+  const [bulkProgress, setBulkProgress] = useState<BulkExportProgress | null>(null);
+  const bulkAbortRef = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    return () => {
+      bulkAbortRef.current?.abort();
+    };
+  }, []);
   /* autosave waits for the initial load so a fresh first save can never
      clobber stored builds with a single-entry list */
   const [historyLoaded, setHistoryLoaded] = useState(false);
@@ -654,10 +701,49 @@ function Workbench() {
     }
   }, [payload, style.ec]);
 
+  /* Bulk derived CSV headers, validated rows, and active preview item */
+  const bulkCsvHeaders = useMemo(() => {
+    if (bulkCsvRawRows.length === 0) return [];
+    const colCount = bulkCsvRawRows.reduce((max, r) => Math.max(max, r.length), 0);
+    if (bulkCsvHasHeader) {
+      const first = bulkCsvRawRows[0];
+      return Array.from({ length: colCount }, (_, idx) => (first[idx] ?? "").trim() || `Column ${idx + 1}`);
+    }
+    return Array.from({ length: colCount }, (_, idx) => `Column ${idx + 1}`);
+  }, [bulkCsvRawRows, bulkCsvHasHeader]);
+
+  const validatedBulkRows = useMemo(
+    () => validateBulkRows(bulkRows, bulkType, style.ec),
+    [bulkRows, bulkType, style.ec],
+  );
+
+  const activeBulkRow = useMemo(() => {
+    if (validatedBulkRows.length === 0) return null;
+    if (activeBulkRowId) {
+      const found = validatedBulkRows.find((r) => r.id === activeBulkRowId);
+      if (found) return found;
+    }
+    return validatedBulkRows.find((r) => r.valid && !r.skipped) ?? validatedBulkRows[0];
+  }, [validatedBulkRows, activeBulkRowId]);
+
+  const bulkActiveMatrix: QRMatrix | null = useMemo(() => {
+    if (!activeBulkRow || !activeBulkRow.valid || !activeBulkRow.payload) return null;
+    try {
+      return createMatrix(activeBulkRow.payload, style.ec);
+    } catch {
+      return null;
+    }
+  }, [activeBulkRow, style.ec]);
+
+  const activePayload = mode === "bulk" ? (activeBulkRow?.payload ?? "") : payload;
+  const activeValidationErrors =
+    mode === "bulk" ? (activeBulkRow?.errors ?? []) : validationErrors;
+  const activeMatrix = mode === "bulk" ? bulkActiveMatrix : matrix;
+
   /* rasterise the uploaded mark into a module grid for the merge */
   const { grid: logoGrid, n: logoN, warning: logoWarning } = useLogoGrid(
     style.logo,
-    matrix,
+    activeMatrix,
     {
       scale: style.logoScale,
       threshold: style.logoThreshold,
@@ -673,14 +759,14 @@ function Workbench() {
 
   /* how much of the code the merged mark currently replaces */
   const mergePct =
-    matrix && logoN > 0
-      ? Math.round(((logoN * logoN) / (matrix.size * matrix.size)) * 100)
+    activeMatrix && logoN > 0
+      ? Math.round(((logoN * logoN) / (activeMatrix.size * activeMatrix.size)) * 100)
       : null;
 
-  /* autosave history (debounced). The updater is PURE — ids and timestamps
-     are created outside it, and persistence happens in the effect below. */
+  /* autosave history (debounced). Paused while Bulk mode is active so
+     stepping through batch rows does not overwrite IndexedDB history. */
   useEffect(() => {
-    if (!payload || !matrix || !historyLoaded) return;
+    if (mode === "bulk" || !payload || !matrix || !historyLoaded) return;
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       const item: HistoryItem = {
@@ -700,7 +786,7 @@ function Workbench() {
     return () => {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
     };
-  }, [payload, matrix, type, forms, style, historyLoaded]);
+  }, [mode, payload, matrix, type, forms, style, historyLoaded]);
 
   /* single persistence point: every history change (autosave, remove, clear)
      flows through here — debounced, with quota rescue */
@@ -726,12 +812,164 @@ function Workbench() {
   }, [history, historyLoaded, toast]);
 
   const restore = (item: HistoryItem) => {
+    setMode("single");
     setType(item.type);
     setForms(item.forms);
     /* merge with defaults so older saved items lacking new fields stay valid */
     setStyle({ ...DEFAULT_STYLE, ...item.style });
     toast("success", "Build restored from history");
     document.getElementById("studio")?.scrollIntoView({ behavior: "smooth" });
+  };
+
+  /* Bulk input & export handlers */
+  const applyBulkParse = (res: { rows: BulkRowRaw[]; totalCount: number; truncatedCount: number }) => {
+    setBulkRows(res.rows);
+    setBulkTotalInputCount(res.totalCount);
+    setBulkTruncatedCount(res.truncatedCount);
+    setActiveBulkRowId(res.rows[0]?.id ?? null);
+  };
+
+  const getCsvDataRows = (rawRows: string[][], hasHeader: boolean) =>
+    hasHeader ? rawRows.slice(1) : rawRows;
+
+  const onChangeBulkType = (nextType: QRType) => {
+    setBulkType(nextType);
+    if (bulkSource === "paste") {
+      applyBulkParse(rowsFromPastedList(bulkPasteText, nextType));
+    } else if (bulkCsvRawRows.length > 0) {
+      const nextMap = autoMapColumns(bulkCsvHeaders, nextType);
+      setBulkColMap(nextMap);
+      applyBulkParse(rowsFromCsv(getCsvDataRows(bulkCsvRawRows, bulkCsvHasHeader), nextType, nextMap));
+    }
+  };
+
+  const onChangeBulkSource = (nextSource: BulkInputSource) => {
+    setBulkSource(nextSource);
+    if (nextSource === "paste") {
+      applyBulkParse(rowsFromPastedList(bulkPasteText, bulkType));
+    } else if (bulkCsvRawRows.length > 0) {
+      applyBulkParse(
+        rowsFromCsv(getCsvDataRows(bulkCsvRawRows, bulkCsvHasHeader), bulkType, bulkColMap),
+      );
+    } else {
+      applyBulkParse({ rows: [], totalCount: 0, truncatedCount: 0 });
+    }
+  };
+
+  const onChangeBulkPasteText = (text: string) => {
+    setBulkPasteText(text);
+    applyBulkParse(rowsFromPastedList(text, bulkType));
+  };
+
+  const onUploadCsvFile = (fileName: string, content: string) => {
+    const parsed = parseCsv(content);
+    const detected = detectCsvHeader(parsed);
+    const nextMap = autoMapColumns(detected.headers, bulkType);
+    setBulkCsvFileName(fileName);
+    setBulkCsvRawRows(parsed);
+    setBulkCsvHasHeader(detected.hasHeader);
+    setBulkColMap(nextMap);
+    applyBulkParse(rowsFromCsv(detected.dataRows, bulkType, nextMap));
+  };
+
+  const onToggleCsvHeader = (hasHeader: boolean) => {
+    setBulkCsvHasHeader(hasHeader);
+    if (bulkCsvRawRows.length === 0) return;
+    const colCount = bulkCsvRawRows.reduce((max, r) => Math.max(max, r.length), 0);
+    const nextHeaders = hasHeader
+      ? Array.from(
+          { length: colCount },
+          (_, idx) => (bulkCsvRawRows[0][idx] ?? "").trim() || `Column ${idx + 1}`,
+        )
+      : Array.from({ length: colCount }, (_, idx) => `Column ${idx + 1}`);
+    const nextMap = autoMapColumns(nextHeaders, bulkType);
+    setBulkColMap(nextMap);
+    applyBulkParse(rowsFromCsv(getCsvDataRows(bulkCsvRawRows, hasHeader), bulkType, nextMap));
+  };
+
+  const onChangeColMap = (key: BulkFieldKey, colIdx: number | null) => {
+    const nextMap: BulkColumnMap = { ...bulkColMap, [key]: colIdx };
+    setBulkColMap(nextMap);
+    if (bulkCsvRawRows.length > 0) {
+      applyBulkParse(
+        rowsFromCsv(getCsvDataRows(bulkCsvRawRows, bulkCsvHasHeader), bulkType, nextMap),
+      );
+    }
+  };
+
+  const onClearBulk = () => {
+    if (bulkSource === "paste") {
+      setBulkPasteText("");
+    } else {
+      setBulkCsvFileName(null);
+      setBulkCsvRawRows([]);
+      setBulkColMap({});
+    }
+    applyBulkParse({ rows: [], totalCount: 0, truncatedCount: 0 });
+  };
+
+  const onToggleSkipRow = (id: string) => {
+    setBulkRows((prev) => prev.map((r) => (r.id === id ? { ...r, skipped: !r.skipped } : r)));
+  };
+
+  const onEditRow = (id: string, primaryValue: string, label: string) => {
+    setBulkRows((prev) =>
+      prev.map((r) =>
+        r.id === id
+          ? {
+              ...r,
+              forms: updateRowPrimaryValue(bulkType, r.forms, primaryValue),
+              label: label.trim(),
+            }
+          : r,
+      ),
+    );
+  };
+
+  const bulkValidCount = validatedBulkRows.filter((r) => r.valid && !r.skipped).length;
+  const bulkErrorCount = validatedBulkRows.filter((r) => !r.valid && !r.skipped).length;
+  const bulkSkippedCount = validatedBulkRows.filter((r) => r.skipped).length;
+
+  const onExportZip = async (format: BulkExportFormat) => {
+    if (bulkExporting || bulkValidCount === 0) return;
+    const ctrl = new AbortController();
+    bulkAbortRef.current = ctrl;
+    setBulkExporting(true);
+    setBulkExportFormat(format);
+    setBulkProgress({ completed: 0, total: bulkValidCount, phase: "rendering" });
+
+    try {
+      const result = await exportBulkZip({
+        rows: validatedBulkRows,
+        type: bulkType,
+        style,
+        format,
+        signal: ctrl.signal,
+        onProgress: setBulkProgress,
+      });
+      downloadBlob(result.blob, result.zipFilename);
+      toast(
+        "success",
+        `ZIP saved — ${result.exportedCount} ${format.toUpperCase()} ${
+          result.exportedCount === 1 ? "code" : "codes"
+        } + manifest.csv`,
+      );
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") {
+        toast("info", "Batch export cancelled");
+      } else {
+        toast("error", "Batch export failed — try again");
+      }
+    } finally {
+      bulkAbortRef.current = null;
+      setBulkExporting(false);
+      setBulkExportFormat(null);
+      setBulkProgress(null);
+    }
+  };
+
+  const onCancelExport = () => {
+    bulkAbortRef.current?.abort();
   };
 
   const removeItem = (id: string) => {
@@ -805,7 +1043,37 @@ function Workbench() {
 
       <div className="space-y-6">
         <Reveal>
-          <ContentForms type={type} setType={setType} forms={forms} patch={setForms} />
+          <ContentForms
+            type={type}
+            setType={setType}
+            forms={forms}
+            patch={setForms}
+            mode={mode}
+            setMode={setMode}
+            bulkProps={{
+              bulkType,
+              onChangeBulkType,
+              source: bulkSource,
+              onChangeSource: onChangeBulkSource,
+              pasteText: bulkPasteText,
+              onChangePasteText: onChangeBulkPasteText,
+              csvFileName: bulkCsvFileName,
+              csvHeaders: bulkCsvHeaders,
+              csvHasHeader: bulkCsvHasHeader,
+              onToggleCsvHeader,
+              colMap: bulkColMap,
+              onChangeColMap,
+              onUploadCsvFile,
+              onClearBulk,
+              rows: validatedBulkRows,
+              totalInputCount: bulkTotalInputCount,
+              truncatedCount: bulkTruncatedCount,
+              activeRowId: activeBulkRow?.id ?? null,
+              onSelectRow: setActiveBulkRowId,
+              onToggleSkipRow,
+              onEditRow,
+            }}
+          />
         </Reveal>
         {/* on desktop the live proof sits side-by-side with the style settings */}
         <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
@@ -819,14 +1087,31 @@ function Workbench() {
         </Reveal>
         <Reveal>
           <PreviewPanel
-            payload={payload}
-            matrix={matrix}
+            payload={activePayload}
+            matrix={activeMatrix}
             style={style}
             filenameBase={filenameBase}
             logoGrid={logoGrid}
             logoN={logoN}
-            validationErrors={validationErrors}
+            validationErrors={activeValidationErrors}
             onAutoFix={autoFix}
+            bulk={
+              mode === "bulk"
+                ? {
+                    activeRowNumber: activeBulkRow?.rowNumber ?? null,
+                    activeLabel: activeBulkRow?.label || null,
+                    totalRows: validatedBulkRows.length,
+                    validCount: bulkValidCount,
+                    errorCount: bulkErrorCount,
+                    skippedCount: bulkSkippedCount,
+                    exporting: bulkExporting,
+                    exportFormat: bulkExportFormat,
+                    progress: bulkProgress,
+                    onExportZip,
+                    onCancelExport,
+                  }
+                : undefined
+            }
           />
         </Reveal>
         </div>

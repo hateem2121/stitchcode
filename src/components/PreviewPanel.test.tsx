@@ -33,4 +33,41 @@ describe("PreviewPanel component", () => {
     expect(screen.getByText("Save image")).toBeInTheDocument();
     expect(screen.getByText("Save SVG")).toBeInTheDocument();
   });
+
+  it("renders batch ZIP export controls, progress bar, and cancel button in Bulk mode", () => {
+    const onExportZip = vi.fn();
+    const onCancelExport = vi.fn();
+
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://example.com/badge-1"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          bulk={{
+            activeRowNumber: 2,
+            activeLabel: "badge-ada",
+            totalRows: 10,
+            validCount: 9,
+            errorCount: 1,
+            skippedCount: 0,
+            exporting: true,
+            exportFormat: "png",
+            progress: { completed: 5, total: 9, phase: "rendering" },
+            onExportZip,
+            onCancelExport,
+          }}
+        />
+      </ToastProvider>,
+    );
+
+    expect(screen.getByText("Download ZIP (PNG)")).toBeInTheDocument();
+    expect(screen.getByText("Download ZIP (SVG)")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "5");
+    expect(screen.getByText("Cancel")).toBeInTheDocument();
+    expect(screen.getByText(/Proofing row #2 of 10 · badge-ada/)).toBeInTheDocument();
+  });
 });
