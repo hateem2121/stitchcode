@@ -41,10 +41,13 @@ describe("App component & progressive disclosure", () => {
 
     // Print Pro controls hidden in default Studio mode
     expect(screen.queryByRole("tab", { name: /GS1/i })).not.toBeInTheDocument();
-    expect(screen.queryByText(/Batch CSV/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole("radio", { name: /Batch CSV/i })).not.toBeInTheDocument();
     expect(screen.queryByText(/Frame & caption/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Ink spread/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Save PDF/i)).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Print Pro adds GS1, Batch CSV, frames, dot gain, and PDF/i),
+    ).toBeInTheDocument();
 
     // Initial URL defaults to canonical SITE_URL
     expect(screen.getByPlaceholderText("your-site.com")).toHaveValue(SITE_URL);
@@ -107,6 +110,66 @@ describe("App component & progressive disclosure", () => {
     expect(window.localStorage.getItem("stitchcode:mode")).toBe("studio");
     expect(screen.queryByText(/Load 3-row demo/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: /GS1/i })).not.toBeInTheDocument();
+  });
+
+  it("keeps active frame control visible in Studio mode, resets cleanly, and preserves custom caption", async () => {
+    render(<App />);
+    await act(async () => {});
+
+    // Enable a frame and customize caption in Print Pro
+    fireEvent.click(screen.getByRole("radio", { name: /Print Pro/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /^Bottom$/i }));
+    const captionInput = screen.getByLabelText("Frame caption text");
+    fireEvent.change(captionInput, { target: { value: "WASH CARE" } });
+    expect(captionInput).toHaveValue("WASH CARE");
+
+    // Switch back to Studio mode — only the active frame control & Reset header remain visible
+    fireEvent.click(screen.getByRole("radio", { name: /^Studio$/i }));
+    expect(screen.getByText(/Print Pro style active/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Reset$/i })).toBeInTheDocument();
+    expect(screen.getByText(/Frame & caption/i)).toBeInTheDocument();
+    expect(screen.getByLabelText("Frame caption text")).toHaveValue("WASH CARE");
+    expect(screen.queryByText(/Ink spread/i)).not.toBeInTheDocument();
+
+    // Clicking Reset clears frameStyle and collapses the card
+    fireEvent.click(screen.getByRole("button", { name: /^Reset$/i }));
+    expect(screen.queryByText(/Print Pro style active/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Frame & caption/i)).not.toBeInTheDocument();
+
+    // Re-enabling frames in Print Pro preserves the custom frameText
+    fireEvent.click(screen.getByRole("radio", { name: /Print Pro/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /^Bottom$/i }));
+    expect(screen.getByLabelText("Frame caption text")).toHaveValue("WASH CARE");
+  });
+
+  it("keeps active dot gain and combined Print Pro styles visible in Studio mode until reset", async () => {
+    render(<App />);
+    await act(async () => {});
+
+    // Enable both dot gain and frame in Print Pro
+    fireEvent.click(screen.getByRole("radio", { name: /Print Pro/i }));
+    const dotGainSlider = screen.getByRole("slider", { name: /Ink spread \(dot gain\)/i });
+    fireEvent.change(dotGainSlider, { target: { value: "6" } });
+
+    // Switch to Studio mode with only dot gain active
+    fireEvent.click(screen.getByRole("radio", { name: /^Studio$/i }));
+    expect(screen.getByText(/Print Pro style active/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ink spread/i)).toBeInTheDocument();
+    expect(screen.queryByText(/Frame & caption/i)).not.toBeInTheDocument();
+
+    // Also enable frame in Print Pro, then return to Studio — both controls stay visible
+    fireEvent.click(screen.getByRole("radio", { name: /Print Pro/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /^Top$/i }));
+    fireEvent.click(screen.getByRole("radio", { name: /^Studio$/i }));
+    expect(screen.getByText(/Print Pro style active/i)).toBeInTheDocument();
+    expect(screen.getByText(/Frame & caption/i)).toBeInTheDocument();
+    expect(screen.getByText(/Ink spread/i)).toBeInTheDocument();
+
+    // Reset clears both and hides the card
+    fireEvent.click(screen.getByRole("button", { name: /^Reset$/i }));
+    expect(screen.queryByText(/Print Pro style active/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Frame & caption/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Ink spread/i)).not.toBeInTheDocument();
   });
 
   it("auto-activates Print Pro when restoring a saved GS1 or framed build from history", async () => {

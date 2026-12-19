@@ -825,19 +825,24 @@ function Workbench() {
           </h2>
         </div>
         <div className="flex flex-col items-start gap-2.5 sm:items-end">
-          <div className="w-[240px]">
-            <span id="studio-mode-label" className="sr-only">
-              Studio mode
-            </span>
-            <Seg<StudioMode>
-              aria-labelledby="studio-mode-label"
-              value={studioMode}
-              onChange={switchStudioMode}
-              options={[
-                { value: "studio", label: "Studio" },
-                { value: "pro", label: "Print Pro" },
-              ]}
-            />
+          <div className="flex flex-col items-start gap-1.5 sm:items-end">
+            <div className="w-[240px]">
+              <span id="studio-mode-label" className="sr-only">
+                Studio mode
+              </span>
+              <Seg<StudioMode>
+                aria-labelledby="studio-mode-label"
+                value={studioMode}
+                onChange={switchStudioMode}
+                options={[
+                  { value: "studio", label: "Studio" },
+                  { value: "pro", label: "Print Pro" },
+                ]}
+              />
+            </div>
+            <p className="text-[11px] font-medium text-ink-muted sm:text-right">
+              Print Pro adds GS1, Batch CSV, frames, dot gain, and PDF.
+            </p>
           </div>
           {proMode && (
             <div className="w-[240px]">

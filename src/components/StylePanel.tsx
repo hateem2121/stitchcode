@@ -50,6 +50,9 @@ export function StylePanel({
   const logoEdgeId = useId();
   const frameStyleId = useId();
   const patch = (p: Partial<StyleState>) => setStyle((s) => ({ ...s, ...p }));
+  const hasActiveFrame = style.frameStyle !== "none";
+  const hasActiveDotGain = style.dotGain > 0;
+  const showProStyleCard = proMode || hasActiveFrame || hasActiveDotGain;
 
   const applyLogo = (logo: string, doneMsg: string) => {
     /* Stitch needs no extra redundancy; Inlay erases data, so raise to H */
@@ -467,55 +470,74 @@ export function StylePanel({
         </div>
 
         {/* Print Pro: CTA frame & ISO/IEC 15415:2024 dot-gain compensation */}
-        {proMode && (
+        {showProStyleCard && (
           <div className="mt-5 space-y-4 rounded-[12px] border-[1.5px] border-ink/25 bg-surface2/55 p-3.5">
-            <div>
-              <span id={frameStyleId} className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-                Frame & caption
-                <Tip text="Adds a call-to-action strip strictly outside the 4-module quiet zone so scanning is never affected." />
-              </span>
-              <Seg<FrameStyle>
-                aria-labelledby={frameStyleId}
-                value={style.frameStyle}
-                onChange={(v) => patch({ frameStyle: v })}
-                options={[
-                  { value: "none", label: "None" },
-                  { value: "bottom", label: "Bottom" },
-                  { value: "top", label: "Top" },
-                  { value: "box", label: "Box" },
-                ]}
-              />
-              {style.frameStyle !== "none" && (
-                <div className="mt-2.5">
-                  <input
-                    value={style.frameText}
-                    maxLength={32}
-                    onChange={(e) => patch({ frameText: e.target.value })}
-                    aria-label="Frame caption text"
-                    placeholder="SCAN ME"
-                    className="w-full rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-1.5 text-[12.5px] font-bold text-ink shadow-brutal-sm"
-                  />
-                  {sanitizePdfText(style.frameText).hadUnsupportedChars && (
-                    <p className="mt-1.5 text-[10.5px] font-bold text-warn">
-                      PDF captions use Latin-1 Helvetica — emoji/non-Latin characters appear in PNG/SVG only.
-                    </p>
-                  )}
-                </div>
-              )}
-            </div>
+            {!proMode && (
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-ink-muted">
+                  Print Pro style active
+                </span>
+                <button
+                  type="button"
+                  onClick={() => patch({ frameStyle: "none", dotGain: 0 })}
+                  className="rounded-full border border-ink/30 bg-surface px-2.5 py-0.5 text-[11px] font-bold text-ink transition hover:border-ink hover:bg-surface2"
+                >
+                  Reset
+                </button>
+              </div>
+            )}
 
-            <div>
-              <SliderRow
-                label="Ink spread (dot gain)"
-                tip="ISO/IEC 15415:2024 Print Growth compensation — slightly insets dark squares so ink bleeding on porous cotton, knit, or flexo presses doesn't close gaps. Try 4–8% for fabric."
-                value={Math.round(style.dotGain * 100)}
-                min={0}
-                max={12}
-                step={1}
-                onChange={(v) => patch({ dotGain: v / 100 })}
-                format={(v) => (v === 0 ? "Off" : `−${v}%`)}
-              />
-            </div>
+            {(proMode || hasActiveFrame) && (
+              <div>
+                <span id={frameStyleId} className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+                  Frame & caption
+                  <Tip text="Adds a call-to-action strip strictly outside the 4-module quiet zone so scanning is never affected." />
+                </span>
+                <Seg<FrameStyle>
+                  aria-labelledby={frameStyleId}
+                  value={style.frameStyle}
+                  onChange={(v) => patch({ frameStyle: v })}
+                  options={[
+                    { value: "none", label: "None" },
+                    { value: "bottom", label: "Bottom" },
+                    { value: "top", label: "Top" },
+                    { value: "box", label: "Box" },
+                  ]}
+                />
+                {hasActiveFrame && (
+                  <div className="mt-2.5">
+                    <input
+                      value={style.frameText}
+                      maxLength={32}
+                      onChange={(e) => patch({ frameText: e.target.value })}
+                      aria-label="Frame caption text"
+                      placeholder="SCAN ME"
+                      className="w-full rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-1.5 text-[12.5px] font-bold text-ink shadow-brutal-sm"
+                    />
+                    {sanitizePdfText(style.frameText).hadUnsupportedChars && (
+                      <p className="mt-1.5 text-[10.5px] font-bold text-warn">
+                        PDF captions use Latin-1 Helvetica — emoji/non-Latin characters appear in PNG/SVG only.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {(proMode || hasActiveDotGain) && (
+              <div>
+                <SliderRow
+                  label="Ink spread (dot gain)"
+                  tip="ISO/IEC 15415:2024 Print Growth compensation — slightly insets dark squares so ink bleeding on porous cotton, knit, or flexo presses doesn't close gaps. Try 4–8% for fabric."
+                  value={Math.round(style.dotGain * 100)}
+                  min={0}
+                  max={12}
+                  step={1}
+                  onChange={(v) => patch({ dotGain: v / 100 })}
+                  format={(v) => (v === 0 ? "Off" : `−${v}%`)}
+                />
+              </div>
+            )}
           </div>
         )}
 
