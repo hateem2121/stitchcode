@@ -53,9 +53,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               transition={{ type: "spring", stiffness: 420, damping: 28 }}
               className="pointer-events-auto flex items-center gap-2.5 rounded-full border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[12.5px] font-bold text-bg shadow-brutal-accent"
             >
-              {t.kind === "success" && <CircleCheck size={15} className="shrink-0 text-ok" />}
-              {t.kind === "error" && <TriangleAlert size={15} className="shrink-0 text-danger" />}
-              {t.kind === "info" && <Info size={15} className="shrink-0 text-accent" />}
+              {t.kind === "success" && <CircleCheck size={15} className="shrink-0 text-ok-inv" />}
+              {t.kind === "error" && <TriangleAlert size={15} className="shrink-0 text-danger-inv" />}
+              {t.kind === "info" && <Info size={15} className="shrink-0 text-info-inv" />}
               <span className="truncate">{t.msg}</span>
             </motion.div>
           ))}
@@ -78,23 +78,68 @@ export function Reveal({
   stagger?: boolean;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
+  const reduced = usePrefersReducedMotion();
+
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+
+    const revealNow = () => {
+      el.classList.remove("reveal-pending");
+    };
+
+    if (
+      reduced ||
+      typeof IntersectionObserver !== "function" ||
+      el.classList.contains("is-in")
+    ) {
+      revealNow();
+      return;
+    }
+
+    const viewportHeight =
+      window.innerHeight || document.documentElement.clientHeight || 0;
+    const rect = el.getBoundingClientRect();
+    if (viewportHeight <= 0 || rect.top < viewportHeight) {
+      revealNow();
+      return;
+    }
+
+    el.classList.add("reveal-pending");
+    let settled = false;
+
+    const finish = (animate: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(fallbackTimer);
+      io.disconnect();
+      el.classList.remove("reveal-pending");
+      if (animate) {
+        el.classList.add("is-in");
+      }
+    };
+
     const io = new IntersectionObserver(
       (entries) => {
-        entries.forEach((e) => {
-          if (e.isIntersecting) {
-            el.classList.add("is-in");
-            io.disconnect();
-          }
-        });
+        if (entries.some((e) => e.isIntersecting)) {
+          finish(true);
+        }
       },
       { threshold: 0.14 },
     );
+
+    const fallbackTimer = window.setTimeout(() => {
+      finish(false);
+    }, 1500);
+
     io.observe(el);
-    return () => io.disconnect();
-  }, []);
+    return () => {
+      window.clearTimeout(fallbackTimer);
+      io.disconnect();
+      el.classList.remove("reveal-pending");
+    };
+  }, [reduced]);
+
   return (
     <div
       ref={ref}
@@ -235,24 +280,33 @@ export function Decode({
   className?: string;
 }) {
   const reduced = usePrefersReducedMotion();
-  const [out, setOut] = useState(() => (reduced ? text : scramble(text)));
   const ref = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    if (reduced) return;
     const el = ref.current;
     if (!el) return;
+
+    const clearOverlay = () => {
+      delete el.dataset.decode;
+    };
+
+    if (reduced || typeof IntersectionObserver !== "function") {
+      clearOverlay();
+      return;
+    }
+
     let raf = 0;
     const io = new IntersectionObserver(
       (entries) => {
         if (!entries.some((e) => e.isIntersecting)) return;
         io.disconnect();
+        el.dataset.decode = scramble(text);
         const start = performance.now() + delay;
         const tick = (now: number) => {
           const t = Math.max(0, now - start);
           const settled = Math.floor(t / 42);
           if (settled >= text.length) {
-            setOut(text);
+            clearOverlay();
             return;
           }
           let s = "";
@@ -261,7 +315,7 @@ export function Decode({
             const ch = text[i];
             s += ch === " " ? " " : i < settled ? ch : DECODE_GLYPHS[(i * 7 + phase) % DECODE_GLYPHS.length];
           }
-          setOut(s);
+          el.dataset.decode = s;
           raf = requestAnimationFrame(tick);
         };
         raf = requestAnimationFrame(tick);
@@ -272,13 +326,13 @@ export function Decode({
     return () => {
       cancelAnimationFrame(raf);
       io.disconnect();
+      clearOverlay();
     };
   }, [text, delay, reduced]);
 
   return (
-    <span ref={ref} className={className}>
-      <span className="sr-only">{text}</span>
-      <span aria-hidden="true">{reduced ? text : out}</span>
+    <span ref={ref} className={`decode-text${className ? ` ${className}` : ""}`}>
+      {text}
     </span>
   );
 }
@@ -489,7 +543,7 @@ export function SpecCell({
   }[tone];
   return (
     <div className="flex flex-col gap-1 rounded-[10px] border border-line bg-surface2/70 px-3 py-2.5">
-      <span className="font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+      <span className="font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-muted">
         {label}
       </span>
       <span className={`font-mono text-[14px] font-bold leading-tight ${valueTone}`}>{value}</span>
@@ -758,7 +812,7 @@ export function SelectField<T extends string>({
 export function PassFail({ pass, children }: { pass: boolean; children: ReactNode }) {
   return (
     <span
-      className={`inline-flex w-[52px] shrink-0 items-center justify-center rounded-full border px-1.5 py-[2px] font-mono text-[9px] font-bold uppercase tracking-[0.1em] ${
+      className={`inline-flex w-[52px] shrink-0 items-center justify-center rounded-full border px-1.5 py-[2px] font-mono text-micro font-bold uppercase tracking-[0.1em] ${
         pass ? "border-ok/50 bg-ok/10 text-ok" : "border-danger/50 bg-danger/10 text-danger"
       }`}
     >

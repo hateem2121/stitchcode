@@ -224,7 +224,7 @@ export function ContentForms({
                   className="group flex flex-col items-center gap-1 rounded-[10px] border-[1.5px] border-line bg-surface2/60 px-1 py-2 text-ink-muted transition-[color,background-color,border-color,box-shadow] data-[state=active]:border-ink data-[state=active]:bg-ink data-[state=active]:text-bg data-[state=active]:shadow-brutal-accent"
                 >
                   <Ico size={15} />
-                  <span className="text-[9px] font-extrabold uppercase tracking-[0.06em]">
+                  <span className="text-micro font-extrabold uppercase tracking-[0.06em]">
                     {QR_TYPE_META[t].short}
                   </span>
                 </Tabs.Trigger>
@@ -234,7 +234,7 @@ export function ContentForms({
 
           {/* quick ideas — one tap to fill the form */}
           <div className="mb-5 flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-ink-muted">
+            <span className="mr-1 flex items-center gap-1 font-mono text-micro font-bold uppercase tracking-[0.16em] text-ink-muted">
               <WandSparkles size={11} /> quick ideas
             </span>
             {ideas.map((idea) => {

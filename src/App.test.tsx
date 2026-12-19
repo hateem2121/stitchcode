@@ -238,22 +238,76 @@ describe("App component & progressive disclosure", () => {
       dispatchEvent: () => true,
     })) as unknown as typeof window.matchMedia;
 
-    const { container, unmount } = render(<Decode text="Pick, style, print." />);
-    const visual = container.querySelector('[aria-hidden="true"]');
-    expect(visual?.textContent).not.toBe("Pick, style, print.");
-    expect(listeners.size).toBe(1);
+    let ioCallback: IntersectionObserverCallback | null = null;
+    const originalIO = window.IntersectionObserver;
+    window.IntersectionObserver = class MockIntersectionObserver {
+      constructor(cb: IntersectionObserverCallback) {
+        ioCallback = cb;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    } as unknown as typeof IntersectionObserver;
 
-    act(() => {
-      matches = true;
-      listeners.forEach((cb) => cb({ matches: true } as MediaQueryListEvent));
-    });
+    try {
+      const { container, unmount } = render(<Decode text="Pick, style, print." />);
+      const span = container.querySelector("span.decode-text");
+      expect(span).not.toBeNull();
+      expect(span?.textContent).toBe("Pick, style, print.");
+      expect(span?.querySelector(".sr-only")).toBeNull();
+      expect(span?.querySelector('[aria-hidden="true"]')).toBeNull();
+      expect(span).not.toHaveAttribute("data-decode");
+      expect(listeners.size).toBe(1);
 
-    expect(visual?.textContent).toBe("Pick, style, print.");
+      act(() => {
+        ioCallback?.(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      });
 
-    unmount();
-    expect(removeEventListener).toHaveBeenCalledWith("change", expect.any(Function));
-    expect(listeners.size).toBe(0);
+      expect(span).toHaveAttribute("data-decode");
+      expect(span?.getAttribute("data-decode")).not.toBe("Pick, style, print.");
+      expect(span?.textContent).toBe("Pick, style, print.");
+
+      act(() => {
+        matches = true;
+        listeners.forEach((cb) => cb({ matches: true } as MediaQueryListEvent));
+      });
+
+      expect(span).not.toHaveAttribute("data-decode");
+      expect(span?.textContent).toBe("Pick, style, print.");
+
+      unmount();
+      expect(removeEventListener).toHaveBeenCalledWith("change", expect.any(Function));
+      expect(listeners.size).toBe(0);
+    } finally {
+      window.IntersectionObserver = originalIO;
+    }
   });
+
+  it("renders hero h1 immediately without reveal hiding and keeps every h2 at exact textContent", async () => {
+    const { container } = render(<App />);
+    await act(async () => {});
+
+    const h1 = screen.getByRole("heading", { level: 1 });
+    expect(h1.closest(".reveal")).toBeNull();
+    expect(h1.closest(".reveal-pending")).toBeNull();
+    expect(window.getComputedStyle(h1).opacity).not.toBe("0");
+
+    const h2Texts = Array.from(container.querySelectorAll("h2")).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(h2Texts).toContain("Pick, style, print.");
+    expect(h2Texts).toContain("What's inside a code?");
+    expect(h2Texts).toContain("Before you ask the internet.");
+    for (const text of h2Texts) {
+      expect(text).not.toMatch(/[█▓▒░▚▞▟]/);
+    }
+  }, 15_000);
 
   it("catches render errors in ErrorBoundary and recovers without losing surrounding controls", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});

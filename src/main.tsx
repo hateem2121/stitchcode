@@ -59,24 +59,19 @@ function showUpdateBanner(worker: ServiceWorker) {
   if (document.getElementById("sw-update-bar")) return;
   const bar = document.createElement("div");
   bar.id = "sw-update-bar";
+  bar.className = "sw-update-bar";
   bar.setAttribute("role", "region");
   bar.setAttribute("aria-label", "App update available");
-  bar.style.cssText =
-    "position:fixed;top:76px;right:16px;z-index:85;max-width:calc(100vw - 32px);" +
-    "display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;border-radius:999px;" +
-    "background:#1c1c1a;color:#fff6f0;font:600 13px system-ui,sans-serif;" +
-    "box-shadow:0 4px 16px rgba(0,0,0,.3)";
   const label = document.createElement("span");
   label.textContent = "A new version of StitchCode is ready";
   const update = document.createElement("button");
+  update.type = "button";
+  update.className = "sw-update-btn";
   update.textContent = "Update";
-  update.style.cssText =
-    "border:1.5px solid #fff6f0;background:#c22e12;color:#fff;border-radius:999px;" +
-    "padding:4px 12px;font:700 11px system-ui,sans-serif;text-transform:uppercase;cursor:pointer";
   const dismiss = document.createElement("button");
+  dismiss.type = "button";
+  dismiss.className = "sw-update-dismiss";
   dismiss.textContent = "Later";
-  dismiss.style.cssText =
-    "border:none;background:transparent;color:#fff6f0;opacity:.7;cursor:pointer;font:600 11px system-ui";
   update.addEventListener("click", () => {
     navigator.serviceWorker.addEventListener(
       "controllerchange",
