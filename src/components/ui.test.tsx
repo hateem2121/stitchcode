@@ -202,4 +202,38 @@ describe("ToastProvider", () => {
     ).not.toThrow();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
+
+  it("renders an optional action button on toasts and invokes its callback on click", async () => {
+    const user = userEvent.setup();
+    const onAction = vi.fn();
+
+    function ActionToastTrigger() {
+      const toast = useToast();
+      return (
+        <button
+          type="button"
+          onClick={() =>
+            toast("info", "Frame and ink spread cleared for Studio mode", {
+              label: "Print Pro",
+              onClick: onAction,
+            })
+          }
+        >
+          Show action toast
+        </button>
+      );
+    }
+
+    render(
+      <ToastProvider>
+        <ActionToastTrigger />
+      </ToastProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Show action toast" }));
+    const statusRegion = screen.getByRole("status");
+    const actionBtn = within(statusRegion).getByRole("button", { name: "Print Pro" });
+    await user.click(actionBtn);
+    expect(onAction).toHaveBeenCalledTimes(1);
+  });
 });

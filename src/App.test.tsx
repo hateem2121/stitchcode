@@ -463,4 +463,41 @@ describe("App component & progressive disclosure", () => {
     expect(innerQr?.style.left).toBe("");
     expect(innerQr?.style.top).toBe("");
   }, 15_000);
+
+  it("resets hidden Print Pro frame and dot-gain overrides when switching to Studio while preserving frameText", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    // Enable Print Pro, select Box frame, set custom caption, and set 8% dot gain
+    await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
+    await user.click(screen.getByRole("radio", { name: /^Box$/i }));
+    const captionInput = screen.getByLabelText("Frame caption text");
+    await user.clear(captionInput);
+    await user.type(captionInput, "CARE TAG");
+
+    const dotGainSlider = screen.getByRole("slider", { name: /Ink spread/i });
+    fireEvent.change(dotGainSlider, { target: { value: "8" } });
+
+    const qrPreview = screen.getByRole("img", { name: /Live QR code preview/i });
+    expect(qrPreview.innerHTML).toContain("CARE TAG");
+
+    // Switch back to Studio — frame and dot gain are cleared on the live SVG and a toast confirms it
+    await user.click(screen.getByRole("radio", { name: /^Studio$/i }));
+    expect(qrPreview.innerHTML).not.toContain("CARE TAG");
+    const svgEl = qrPreview.querySelector("svg");
+    const viewBoxParts = svgEl?.getAttribute("viewBox")?.split(" ").map(Number) ?? [];
+    expect(viewBoxParts[2]).toBe(viewBoxParts[3]); // square unframed QR
+
+    const statusRegion = screen.getByRole("status");
+    expect(statusRegion).toHaveTextContent(/Frame and ink spread cleared for Studio mode/i);
+
+    // Clicking the Print Pro action in the toast returns to Print Pro and restores overrides + preserved caption
+    const returnBtn = screen.getByRole("button", { name: /^Print Pro$/i });
+    await user.click(returnBtn);
+    expect(screen.getByRole("radio", { name: /^Box$/i })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByLabelText("Frame caption text")).toHaveValue("CARE TAG");
+    expect(screen.getByRole("slider", { name: /Ink spread/i })).toHaveValue("8");
+    expect(qrPreview.innerHTML).toContain("CARE TAG");
+  }, 15_000);
 });

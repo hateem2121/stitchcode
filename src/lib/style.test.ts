@@ -4,6 +4,7 @@ import * as decodeMod from "./decode";
 import { maxSafeInlayN } from "./qrSafety";
 import {
   DEFAULT_STYLE,
+  computePhysicalDimensions,
   exportMargin,
   logoResolution,
   rasterizeLogoGrid,
@@ -396,6 +397,60 @@ describe("style.ts", () => {
       expect(
         await verifyQRCanvasDecode(matrix, opts, payload, { px: 512, fallbackBg: "#ffffff" }),
       ).toEqual({ status: "error" });
+    });
+  });
+
+  describe("computePhysicalDimensions", () => {
+    it("computes square 300 DPI dimensions in Studio mode from exportPx", () => {
+      const dims = computePhysicalDimensions(
+        33,
+        { margin: 4, frameStyle: "none", exportPx: 1024, pdfWidthMm: 25 },
+        false,
+      );
+      expect(dims.isRectangular).toBe(false);
+      expect(dims.widthCmLabel).toBe("8.7");
+      expect(dims.heightCmLabel).toBe("8.7");
+      expect(dims.cmLabel).toBe("8.7 cm");
+      expect(dims.mmLabel).toBe("87 mm");
+      expect(dims.totalW).toBe(41);
+      expect(dims.totalH).toBe(41);
+      expect(dims.moduleMm).toBeCloseTo(dims.widthMm / 41, 5);
+    });
+
+    it("computes rectangular dimensions from pdfWidthMm and layoutMetrics in Print Pro mode", () => {
+      const dims = computePhysicalDimensions(
+        33,
+        { margin: 4, frameStyle: "box", exportPx: 1024, pdfWidthMm: 25 },
+        true,
+      );
+      const layout = qr.layoutMetrics(33, 4, "box");
+      expect(dims.isRectangular).toBe(true);
+      expect(dims.widthMm).toBe(25);
+      expect(dims.heightMm).toBeCloseTo(25 * (layout.totalH / layout.totalW), 5);
+      expect(dims.widthCmLabel).toBe("2.5");
+      expect(dims.heightCmLabel).toBe("2.8");
+      expect(dims.cmLabel).toBe("2.5 × 2.8 cm");
+      expect(dims.mmLabel).toBe("25 × 28 mm");
+      expect(dims.moduleMm).toBeCloseTo(25 / layout.totalW, 5);
+    });
+
+    it("enforces the 4-module export margin and clamps pdfWidthMm to 20–300 mm", () => {
+      const tooSmall = computePhysicalDimensions(
+        29,
+        { margin: 1, frameStyle: "bottom", exportPx: 1024, pdfWidthMm: 10 },
+        true,
+      );
+      expect(tooSmall.widthMm).toBe(20);
+      expect(tooSmall.totalW).toBe(29 + 8);
+      expect(tooSmall.isRectangular).toBe(true);
+
+      const tooLarge = computePhysicalDimensions(
+        29,
+        { margin: 4, frameStyle: "none", exportPx: 1024, pdfWidthMm: 500 },
+        true,
+      );
+      expect(tooLarge.widthMm).toBe(300);
+      expect(tooLarge.isRectangular).toBe(false);
     });
   });
 });

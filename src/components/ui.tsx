@@ -19,21 +19,26 @@ import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
 /* Toasts                                                              */
 /* ------------------------------------------------------------------ */
 type ToastKind = "success" | "error" | "info";
+export interface ToastAction {
+  label: string;
+  onClick: () => void;
+}
 interface Toast {
   id: number;
   kind: ToastKind;
   msg: string;
+  action?: ToastAction;
 }
-const ToastCtx = createContext<(kind: ToastKind, msg: string) => void>(() => {});
+const ToastCtx = createContext<(kind: ToastKind, msg: string, action?: ToastAction) => void>(() => {});
 export const useToast = () => useContext(ToastCtx);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const idRef = useRef(0);
-  const push = useCallback((kind: ToastKind, msg: string) => {
+  const push = useCallback((kind: ToastKind, msg: string, action?: ToastAction) => {
     const id = ++idRef.current;
-    setToasts((t) => [...t.slice(-3), { id, kind, msg }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+    setToasts((t) => [...t.slice(-3), { id, kind, msg, action }]);
+    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), action ? 4800 : 3200);
   }, []);
   return (
     <ToastCtx value={push}>
@@ -41,7 +46,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed bottom-5 left-1/2 z-[90] flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-2"
+        className="pointer-events-none fixed bottom-5 left-1/2 z-[90] flex w-[min(92vw,460px)] -translate-x-1/2 flex-col gap-2"
       >
         <AnimatePresence>
           {toasts.map((t) => (
@@ -56,7 +61,19 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               {t.kind === "success" && <CircleCheck size={15} className="shrink-0 text-ok-inv" />}
               {t.kind === "error" && <TriangleAlert size={15} className="shrink-0 text-danger-inv" />}
               {t.kind === "info" && <Info size={15} className="shrink-0 text-info-inv" />}
-              <span className="truncate">{t.msg}</span>
+              <span className="min-w-0 flex-1 truncate">{t.msg}</span>
+              {t.action && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    t.action?.onClick();
+                    setToasts((cur) => cur.filter((x) => x.id !== t.id));
+                  }}
+                  className="shrink-0 cursor-pointer rounded-full bg-accent px-2.5 py-0.5 text-[11px] font-extrabold uppercase tracking-[0.06em] text-accent-ink transition-transform hover:scale-[1.04] active:scale-95"
+                >
+                  {t.action.label}
+                </button>
+              )}
             </motion.div>
           ))}
         </AnimatePresence>

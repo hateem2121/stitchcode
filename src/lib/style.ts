@@ -1,5 +1,6 @@
 import {
   createMatrix,
+  layoutMetrics,
   logoRegionModules,
   logoToGrid,
   renderCanvas,
@@ -164,6 +165,74 @@ export function rasterizeLogoGrid(
 /** Enforce the ISO 18004 4-module quiet-zone floor on an export margin. */
 export function exportMargin(margin: number): number {
   return Math.max(MIN_EXPORT_MARGIN, margin);
+}
+
+export interface PhysicalDimensions {
+  /** Target physical artwork width in millimetres. */
+  widthMm: number;
+  /** Target physical artwork height in millimetres (matches layoutMetrics aspect ratio). */
+  heightMm: number;
+  /** Target physical artwork width in centimetres. */
+  widthCm: number;
+  /** Target physical artwork height in centimetres. */
+  heightCm: number;
+  /** Formatted width in cm (1 decimal place, e.g. "2.5"). */
+  widthCmLabel: string;
+  /** Formatted height in cm (1 decimal place, e.g. "2.8"). */
+  heightCmLabel: string;
+  /** Formatted dimension string: "{w} × {h} cm" when rectangular, "{w} cm" when square. */
+  cmLabel: string;
+  /** Formatted mm string: "{w} × {h} mm" when rectangular, "{w} mm" when square. */
+  mmLabel: string;
+  /** True when layoutMetrics produces a non-square artwork (totalH !== totalW). */
+  isRectangular: boolean;
+  /** Total horizontal modules including export quiet zone and any frame padding. */
+  totalW: number;
+  /** Total vertical modules including export quiet zone and any frame bar/padding. */
+  totalH: number;
+  /** Physical size of a single QR module in millimetres at this print width. */
+  moduleMm: number;
+}
+
+/**
+ * Compute unified physical print dimensions from `layoutMetrics`:
+ * - In Print Pro mode, uses `style.pdfWidthMm` (clamped to 20–300 mm, matching `renderPDF`).
+ * - In Studio mode, uses `style.exportPx` at 300 DPI.
+ */
+export function computePhysicalDimensions(
+  matrixSize: number,
+  style: Pick<StyleState, "margin" | "frameStyle" | "exportPx" | "pdfWidthMm">,
+  proMode: boolean,
+): PhysicalDimensions {
+  const layout = layoutMetrics(matrixSize, exportMargin(style.margin), style.frameStyle);
+  const widthMm = proMode
+    ? Math.max(20, Math.min(300, Number.isFinite(style.pdfWidthMm) ? style.pdfWidthMm : 50))
+    : (style.exportPx / 300) * 25.4;
+  const heightMm = widthMm * (layout.totalH / layout.totalW);
+  const widthCm = widthMm / 10;
+  const heightCm = heightMm / 10;
+  const isRectangular = layout.totalH !== layout.totalW;
+  const widthCmLabel = widthCm.toFixed(1);
+  const heightCmLabel = heightCm.toFixed(1);
+  const cmLabel = isRectangular ? `${widthCmLabel} × ${heightCmLabel} cm` : `${widthCmLabel} cm`;
+  const widthMmRounded = Math.round(widthMm);
+  const heightMmRounded = Math.round(heightMm);
+  const mmLabel = isRectangular ? `${widthMmRounded} × ${heightMmRounded} mm` : `${widthMmRounded} mm`;
+  const moduleMm = widthMm / layout.totalW;
+  return {
+    widthMm,
+    heightMm,
+    widthCm,
+    heightCm,
+    widthCmLabel,
+    heightCmLabel,
+    cmLabel,
+    mmLabel,
+    isRectangular,
+    totalW: layout.totalW,
+    totalH: layout.totalH,
+    moduleMm,
+  };
 }
 
 /** Map the user-facing style state onto the renderer's options. */

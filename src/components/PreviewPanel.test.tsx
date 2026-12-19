@@ -272,4 +272,68 @@ describe("PreviewPanel component", () => {
     expect(viewport).toHaveClass("sub-kraft");
     expect(lens).not.toHaveClass("bg-checkerboard");
   });
+
+  it("unifies 25mm Print Pro rectangular dimensions across spec cell, scan check, export footer, and PrintSheet", () => {
+    const denseMatrix = createMatrix("https://RUN-APPAREL.github.io/stitchcode", "Q");
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://RUN-APPAREL.github.io/stitchcode"
+          matrix={denseMatrix}
+          style={{ ...DEFAULT_STYLE, frameStyle: "box", frameText: "SCAN ME", pdfWidthMm: 25, exportPx: 1024 }}
+          setStyle={vi.fn()}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+          proMode
+        />
+      </ToastProvider>,
+    );
+
+    // Spec cell shows unified rectangular cm + mm & PNG px
+    expect(screen.getByText("25 × 28 mm · 1024 px PNG")).toBeInTheDocument();
+
+    // Print size scan check evaluates against active 2.5 × 2.8 cm target, not hardcoded 5 cm
+    expect(screen.getByText(/At 2\.5 × 2\.8 cm, each square prints/i)).toBeInTheDocument();
+    expect(screen.queryByText(/At 5 cm across/i)).not.toBeInTheDocument();
+
+    // Export footer matches active rectangular Print Pro target
+    expect(screen.getByText(/Prints at/i)).toHaveTextContent("Prints at 2.5 × 2.8 cm");
+
+    // PrintSheet renders rectangular width and label matching layoutMetrics
+    fireEvent.click(screen.getByTitle("Open a ready-to-print sheet"));
+    const dialog = screen.getByRole("dialog");
+    const mainQr = dialog.querySelector(".print-qr") as HTMLElement | null;
+    expect(mainQr?.style.width).toBe("2.5cm");
+    expect(screen.getByText("2.5 × 2.8 cm — your chosen size")).toBeInTheDocument();
+    expect(screen.getByText(/Minimum check — 2\.0 × 2\.2 cm/i)).toBeInTheDocument();
+  });
+
+  it("renders the magnifier hint in a dedicated footer row outside the QR preview wrapper", async () => {
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={{ ...DEFAULT_STYLE, frameStyle: "box", frameText: "SCAN ME" }}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+          proMode
+        />
+      </ToastProvider>,
+    );
+
+    const qrImg = screen.getByRole("img", { name: /Live QR code preview/i });
+    const footer = screen.getByTestId("qr-magnify-footer");
+    expect(qrImg.parentElement?.contains(footer)).toBe(false);
+
+    await user.click(screen.getByRole("button", { name: /Magnify QR code/i }));
+    const hint = screen.getByText("tap or drag to move");
+    expect(footer.contains(hint)).toBe(true);
+    expect(hint.className).not.toContain("absolute");
+  });
 });

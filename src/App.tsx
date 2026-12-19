@@ -562,6 +562,22 @@ function Workbench() {
     if (next === "studio") {
       setWorkspace("single");
       if (type === "gs1") setType("url");
+      const prevFrameStyle = style.frameStyle;
+      const prevDotGain = style.dotGain;
+      if (prevFrameStyle !== "none" || prevDotGain > 0) {
+        setStyle((s) => ({ ...s, frameStyle: "none", dotGain: 0 }));
+        toast("info", "Frame and ink spread cleared for Studio mode", {
+          label: "Print Pro",
+          onClick: () => {
+            switchStudioMode("pro");
+            setStyle((s) => ({
+              ...s,
+              frameStyle: prevFrameStyle,
+              dotGain: prevDotGain,
+            }));
+          },
+        });
+      }
     }
   };
   const [history, setHistory] = useState<HistoryItem[]>([]);

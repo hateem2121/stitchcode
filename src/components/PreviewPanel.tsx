@@ -13,6 +13,7 @@ import {
 } from "../lib/qr";
 import { renderPDF } from "../lib/pdf";
 import {
+  computePhysicalDimensions,
   exportMargin,
   toExportRenderOptions,
   toRenderOptions,
@@ -220,11 +221,19 @@ export function PreviewPanel({
     [effectiveMatrix, style.fg, sub.color],
   );
 
+  const dims = useMemo(
+    () => (effectiveMatrix ? computePhysicalDimensions(effectiveMatrix.size, style, proMode) : null),
+    [effectiveMatrix, style, proMode],
+  );
+
   const checks = useMemo<Check[]>(() => {
-    if (!effectiveMatrix) return [];
+    if (!effectiveMatrix || !dims) return [];
     const effectiveBg = style.transparentBg ? sub.color : style.bg;
     const ratio = contrastRatio(style.fg, effectiveBg);
     const polarity = luminance(style.fg) < luminance(effectiveBg);
+    const minCm = (dims.totalW * 0.4) / 10;
+    const scanDistCm = Math.round(dims.widthCm * 10);
+    const sizeDesc = dims.isRectangular ? dims.cmLabel : `${dims.widthCmLabel} cm across`;
     const list: Check[] = [
       {
         label: "Blank border",
@@ -256,15 +265,11 @@ export function PreviewPanel({
         /* scan distance rule of thumb: readable distance ≈ code width × 10,
            and modules should print ≥ 0.4 mm before ink spread closes gaps */
         label: "Print size",
-        detail: (() => {
-          const modules = effectiveMatrix.size + 2 * exportMargin(style.margin);
-          const mmAt5cm = 50 / modules;
-          const minCm = (modules * 0.4) / 10;
-          return mmAt5cm >= 0.4
-            ? `At 5 cm across, each square prints ${mmAt5cm.toFixed(2)} mm — comfortably scannable from ~50 cm`
-            : `Needs ≥ ${minCm.toFixed(1)} cm across (at 5 cm the squares print only ${mmAt5cm.toFixed(2)} mm — below the 0.4 mm floor)`;
-        })(),
-        pass: 50 / (effectiveMatrix.size + 2 * exportMargin(style.margin)) >= 0.4,
+        detail:
+          dims.moduleMm >= 0.4
+            ? `At ${sizeDesc}, each square prints ${dims.moduleMm.toFixed(2)} mm — comfortably scannable from ~${scanDistCm} cm`
+            : `Needs ≥ ${minCm.toFixed(1)} cm across (at ${sizeDesc} the squares print only ${dims.moduleMm.toFixed(2)} mm — below the 0.4 mm floor)`,
+        pass: dims.moduleMm >= 0.4,
       },
     ];
     if (style.logo) {
@@ -326,7 +331,7 @@ export function PreviewPanel({
       pass: effectiveMatrix.version <= 20,
     });
     return list;
-  }, [effectiveMatrix, style, payload, logoN, inlaySafety, inlayClamped, sub.color, sub.label]);
+  }, [effectiveMatrix, dims, style, payload, logoN, inlaySafety, inlayClamped, sub.color, sub.label]);
 
   const passed = checks.filter((c) => c.pass).length;
   /* fold the real decode test into the headline pass count */
@@ -336,7 +341,6 @@ export function PreviewPanel({
     effectiveMatrix !== null && totalChecks > 0 && totalPassed === totalChecks;
 
   const modulePx = effectiveMatrix ? style.exportPx / (effectiveMatrix.size + style.margin * 2) : 0;
-  const printCm = ((style.exportPx / 300) * 2.54).toFixed(1);
 
   const doPng = async (): Promise<Blob | null> => {
     if (!effectiveMatrix) return null;
@@ -464,7 +468,7 @@ export function PreviewPanel({
 
         {/* QR viewport on substrate */}
         <div
-          className={`scan-sweep relative mx-5 mt-3.5 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-5 pb-6 pt-3.5 ${
+          className={`scan-sweep relative mx-5 mt-3.5 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-5 pb-3.5 pt-3.5 ${
             showCheckerboard ? "bg-checkerboard" : sub.cls
           }`}
         >
@@ -490,59 +494,66 @@ export function PreviewPanel({
             )}
           </div>
           {effectiveMatrix ? (
-            <div className="relative w-full max-w-[300px]">
-              <div
-                ref={scopeRef}
-                role="img"
-                aria-label={`Live QR code preview on ${sub.label.toLowerCase()} ${sub.finish} for ${payload.length > 80 ? `${payload.slice(0, 77)}…` : payload}`}
-                className={`qr-pop qr-live ${loupeOn ? "touch-none cursor-crosshair" : ""}`}
-                dangerouslySetInnerHTML={{ __html: printed }}
-                onPointerDown={onScopeDown}
-                onPointerMove={onScopeMove}
-                onPointerLeave={onScopeLeave}
-              />
-              {lens && (
+            <>
+              <div className="relative w-full max-w-[300px]">
                 <div
-                  data-testid="qr-loupe-lens"
-                  className={`pointer-events-none absolute left-0 top-0 z-20 h-[132px] w-[132px] overflow-hidden rounded-full border-[1.5px] border-ink shadow-brutal ${
-                    showCheckerboard ? "bg-checkerboard" : ""
-                  }`}
-                  style={
-                    showCheckerboard
-                      ? { transform: `translate3d(${lens.x - 66}px, ${lens.y - 66}px, 0)` }
-                      : {
-                          transform: `translate3d(${lens.x - 66}px, ${lens.y - 66}px, 0)`,
-                          background: sub.color,
-                        }
-                  }
-                  aria-hidden
-                >
+                  ref={scopeRef}
+                  role="img"
+                  aria-label={`Live QR code preview on ${sub.label.toLowerCase()} ${sub.finish} for ${payload.length > 80 ? `${payload.slice(0, 77)}…` : payload}`}
+                  className={`qr-pop qr-live ${loupeOn ? "touch-none cursor-crosshair" : ""}`}
+                  dangerouslySetInnerHTML={{ __html: printed }}
+                  onPointerDown={onScopeDown}
+                  onPointerMove={onScopeMove}
+                  onPointerLeave={onScopeLeave}
+                />
+                {lens && (
                   <div
-                    className="qr-live absolute left-0 top-0"
-                    style={{
-                      width: lens.w * LOUPE_ZOOM,
-                      maxWidth: "none",
-                      transform: `translate3d(${66 - lens.x * LOUPE_ZOOM}px, ${66 - lens.y * LOUPE_ZOOM}px, 0)`,
-                    }}
-                    dangerouslySetInnerHTML={{ __html: printed }}
-                  />
-                  <span className="absolute left-1/2 top-1/2 h-[15px] w-[1.5px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
-                  <span className="absolute left-1/2 top-1/2 h-[1.5px] w-[15px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
-                </div>
-              )}
-              {loupeOn ? (
-                <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] rounded bg-surface/85 px-1.5 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim">
-                  tap or drag to move
-                </span>
-              ) : (
-                finePointer &&
-                !lens && (
-                  <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] rounded bg-surface/85 px-1.5 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim">
-                    hover to magnify
+                    data-testid="qr-loupe-lens"
+                    className={`pointer-events-none absolute left-0 top-0 z-20 h-[132px] w-[132px] overflow-hidden rounded-full border-[1.5px] border-ink shadow-brutal ${
+                      showCheckerboard ? "bg-checkerboard" : ""
+                    }`}
+                    style={
+                      showCheckerboard
+                        ? { transform: `translate3d(${lens.x - 66}px, ${lens.y - 66}px, 0)` }
+                        : {
+                            transform: `translate3d(${lens.x - 66}px, ${lens.y - 66}px, 0)`,
+                            background: sub.color,
+                          }
+                    }
+                    aria-hidden
+                  >
+                    <div
+                      className="qr-live absolute left-0 top-0"
+                      style={{
+                        width: lens.w * LOUPE_ZOOM,
+                        maxWidth: "none",
+                        transform: `translate3d(${66 - lens.x * LOUPE_ZOOM}px, ${66 - lens.y * LOUPE_ZOOM}px, 0)`,
+                      }}
+                      dangerouslySetInnerHTML={{ __html: printed }}
+                    />
+                    <span className="absolute left-1/2 top-1/2 h-[15px] w-[1.5px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
+                    <span className="absolute left-1/2 top-1/2 h-[1.5px] w-[15px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
+                  </div>
+                )}
+              </div>
+              <div
+                data-testid="qr-magnify-footer"
+                className="relative z-[2] mt-2.5 flex min-h-[20px] w-full items-center justify-end"
+              >
+                {loupeOn ? (
+                  <span className="pointer-events-none rounded bg-surface/85 px-1.5 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim">
+                    tap or drag to move
                   </span>
-                )
-              )}
-            </div>
+                ) : (
+                  finePointer &&
+                  !lens && (
+                    <span className="pointer-events-none rounded bg-surface/85 px-1.5 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim">
+                      hover to magnify
+                    </span>
+                  )
+                )}
+              </div>
+            </>
           ) : (
             <div className="flex aspect-square w-full max-w-[300px] flex-col items-center justify-center gap-3 rounded-[10px] border-[1.5px] border-dashed border-ink/30 bg-surface/70 px-6 text-center backdrop-blur-[1px]">
               <span className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-line bg-surface2/80 text-accent2">
@@ -571,12 +582,18 @@ export function PreviewPanel({
         </div>
 
         {/* 2×2 spec grid */}
-        {effectiveMatrix && (
+        {effectiveMatrix && dims && (
           <div className="grid grid-cols-2 gap-2 px-5 pt-4">
             <SpecCell
               label="Size when saved"
-              value={`${style.exportPx} px`}
-              hint={`prints about ${printCm} cm wide`}
+              value={proMode ? dims.cmLabel : `${style.exportPx} px`}
+              hint={
+                proMode
+                  ? `${dims.mmLabel} · ${style.exportPx} px PNG`
+                  : dims.isRectangular
+                    ? `prints about ${dims.cmLabel}`
+                    : `prints about ${dims.cmLabel} wide`
+              }
             />
             <SpecCell label="Each tiny square" value={`${modulePx.toFixed(1)} px`} hint="this small on a screen" />
             <SpecCell
@@ -761,13 +778,23 @@ export function PreviewPanel({
               Preview shows {style.margin} {style.margin === 1 ? "square" : "squares"} — saved files always keep at least a 4-square blank border for scan safety.
             </p>
           )}
-          {effectiveMatrix && (
+          {effectiveMatrix && dims && (
             <p className="mt-2.5 flex items-center justify-between text-[10.5px] font-semibold text-ink-muted">
               <span>
-                Prints about <span className="font-bold text-ink-dim">{printCm} cm</span> wide
+                {proMode ? "Prints at " : "Prints about "}
+                <span className="font-bold text-ink-dim">{dims.cmLabel}</span>
+                {dims.isRectangular ? "" : " wide"}
               </span>
-              <span className={Number(printCm) < 2 ? "font-bold text-danger" : "font-bold text-ok"}>
-                {Number(printCm) < 2 ? "too small — make it bigger" : "big enough to scan ✓"}
+              <span
+                className={
+                  dims.widthCm < 2 || dims.moduleMm < 0.4
+                    ? "font-bold text-danger"
+                    : "font-bold text-ok"
+                }
+              >
+                {dims.widthCm < 2 || dims.moduleMm < 0.4
+                  ? "too small — make it bigger"
+                  : "big enough to scan ✓"}
               </span>
             </p>
           )}
@@ -783,6 +810,7 @@ export function PreviewPanel({
           payload={payload}
           logoGrid={logoGrid}
           logoN={logoN}
+          proMode={proMode}
         />
       )}
     </div>
@@ -807,6 +835,7 @@ function PrintSheet({
   payload,
   logoGrid,
   logoN,
+  proMode,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -815,8 +844,10 @@ function PrintSheet({
   payload: string;
   logoGrid: Uint8Array | null;
   logoN: number;
+  proMode: boolean;
 }) {
-  const cm = ((style.exportPx / 300) * 2.54).toFixed(1);
+  const dims = computePhysicalDimensions(matrix.size, style, proMode);
+  const minCheckHeightCm = (2 * (dims.totalH / dims.totalW)).toFixed(1);
   /* print exports always carry the 4-module quiet zone; sanitized like
      every other innerHTML sink (the esc() pass in the renderer is layer 1) */
   const svg = sanitizeSvg(
@@ -892,16 +923,16 @@ function PrintSheet({
               </div>
               <div className="mt-4 border-t-2 border-neutral-900" />
 
-              <div className="flex justify-center py-10">{framed(`${cm}cm`, "main")}</div>
+              <div className="flex justify-center py-10">{framed(`${dims.widthCmLabel}cm`, "main")}</div>
               <p className="text-center font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500">
-                {cm} × {cm} cm — your chosen size
+                {dims.widthCmLabel} × {dims.heightCmLabel} cm — your chosen size
               </p>
 
               <div className="mt-9 grid grid-cols-[auto_1fr] items-center gap-6 border-t border-dashed border-neutral-300 pt-7">
                 {framed("2cm", "min")}
                 <div>
                   <p className="font-display text-[13px] font-black uppercase tracking-tight">
-                    Minimum check — 2.0 cm
+                    Minimum check — {dims.isRectangular ? `2.0 × ${minCheckHeightCm} cm` : "2.0 cm"}
                   </p>
                   <p className="mt-1 text-[12px] font-medium leading-relaxed text-neutral-600">
                     Scan this small copy from about 25 cm away. If it reads, the code is print-safe at
