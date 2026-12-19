@@ -247,15 +247,15 @@ export function StylePanel({
               />
             </span>
             {style.logo ? (
-              <Pill variant="ghost" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={() => patch({ logo: null })}>
+              <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => patch({ logo: null })}>
                 <Trash2 size={12} /> Remove
               </Pill>
             ) : (
               <span className="flex items-center gap-1.5">
-                <Pill variant="ghost" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={() => applyLogo(SAMPLE_LOGO_URL, "Added a sample picture")}>
+                <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => applyLogo(SAMPLE_LOGO_URL, "Added a sample picture")}>
                   <Sparkles size={12} /> Try a sample
                 </Pill>
-                <Pill variant="dark" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={() => fileRef.current?.click()}>
+                <Pill variant="dark" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => fileRef.current?.click()}>
                   <Upload size={12} /> Upload
                 </Pill>
               </span>

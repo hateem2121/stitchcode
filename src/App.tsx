@@ -955,7 +955,7 @@ function Workbench() {
                 {history.length}
               </span>
             </h3>
-            <Pill variant="ghost" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={clearAll}>
+            <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={clearAll}>
               <Trash2 size={12} /> Clear all
             </Pill>
           </div>

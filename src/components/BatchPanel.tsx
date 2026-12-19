@@ -195,13 +195,13 @@ export function BatchPanel({ style }: { style: StyleState }) {
 
         {/* quick actions */}
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <Pill variant="dark" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={() => fileRef.current?.click()}>
+          <Pill variant="dark" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => fileRef.current?.click()}>
             <Upload size={12} /> Upload CSV / TSV
           </Pill>
-          <Pill variant="ghost" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={() => loadDemo("raw")}>
+          <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => loadDemo("raw")}>
             <Sparkles size={12} /> Load 3-row demo
           </Pill>
-          <Pill variant="ghost" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={() => loadDemo("gs1")}>
+          <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => loadDemo("gs1")}>
             <FileSpreadsheet size={12} /> GS1 hangtag demo
           </Pill>
           <button
@@ -379,7 +379,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
                 {running && (
                   <Pill
                     variant="ghost"
-                    className="!px-3.5 !py-2 !text-[11px]"
+                    className="px-3.5! py-2! text-[11px]!"
                     onClick={() => abortRef.current?.abort()}
                   >
                     <CircleX size={13} /> Cancel
