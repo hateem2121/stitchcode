@@ -72,4 +72,21 @@ describe("BatchPanel component", () => {
     createUrlSpy.mockRestore();
     revokeUrlSpy.mockRestore();
   });
+
+  it("associates the Resolver domain label with its text input in GS1 mode", () => {
+    render(
+      <ToastProvider>
+        <BatchPanel style={DEFAULT_STYLE} />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /GS1 hangtag demo/i }));
+
+    const resolverInput = screen.getByLabelText(/Resolver domain/i);
+    expect(resolverInput).toHaveAttribute("type", "text");
+    expect(resolverInput).toHaveValue("id.example.com");
+
+    fireEvent.change(resolverInput, { target: { value: "id.stitchcode.test" } });
+    expect(resolverInput).toHaveValue("id.stitchcode.test");
+  });
 });

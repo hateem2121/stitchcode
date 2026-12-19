@@ -39,6 +39,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
   const toast = useToast();
   const payloadModeId = useId();
   const exportFormatId = useId();
+  const resolverDomainId = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -318,10 +319,12 @@ export function BatchPanel({ style }: { style: StyleState }) {
             ) : (
               <div className="space-y-3">
                 <div>
-                  <label className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+                  <label htmlFor={resolverDomainId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
                     Resolver domain
                   </label>
                   <input
+                    id={resolverDomainId}
+                    type="text"
                     value={gs1Domain}
                     onChange={(e) => setGs1Domain(e.target.value)}
                     placeholder="id.example.com"
