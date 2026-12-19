@@ -45,7 +45,7 @@ const RULES = [
 
 export function Checklist() {
   return (
-    <section id="checklist" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-20 sm:px-8">
+    <section id="checklist" className="mx-auto max-w-7xl scroll-mt-24 px-5 py-20 sm:px-8 2xl:max-w-[1440px] print:hidden">
       <Reveal className="mb-10 flex flex-wrap items-end justify-between gap-4">
         <div>
           <Tele tone="accent" className="mb-3">six golden rules</Tele>
@@ -105,7 +105,7 @@ export function Checklist() {
 export function FAQ() {
   const [open, setOpen] = useState<number | null>(0);
   return (
-    <section id="faq" className="mx-auto max-w-3xl scroll-mt-24 px-5 pb-24 sm:px-8">
+    <section id="faq" className="mx-auto max-w-3xl scroll-mt-24 px-5 pb-24 sm:px-8 print:hidden">
       <Reveal className="mb-8 text-center">
         <Tele tone="accent" className="mb-3">straight answers</Tele>
         <h2 className="font-display text-[clamp(26px,3.4vw,38px)] font-black tracking-tight text-ink">
@@ -263,7 +263,7 @@ export function Anatomy() {
   const part = parts.find((x) => x.id === active) ?? parts[0];
 
   return (
-    <section id="anatomy" className="mx-auto max-w-6xl scroll-mt-24 px-5 pb-20 sm:px-8">
+    <section id="anatomy" className="mx-auto max-w-7xl scroll-mt-24 px-5 pb-20 sm:px-8 2xl:max-w-[1440px] print:hidden">
       <Reveal className="mb-8 flex flex-col items-start gap-4 md:flex-row md:items-end md:justify-between">
         <div>
           <Tele tone="accent" className="mb-3">

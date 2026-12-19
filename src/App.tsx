@@ -105,12 +105,12 @@ export default function App() {
   return (
     <ToastProvider>
       <MotionConfig reducedMotion="user">
-      <div className="app-shell relative min-h-screen bg-bg text-ink">
+      <div className="app-shell relative min-h-dvh bg-bg text-ink">
         {/* ambient layers */}
-        <div className="bg-blueprint pointer-events-none fixed inset-0 z-0" aria-hidden />
-        <div className="bg-noise pointer-events-none fixed inset-0 z-0 opacity-60" aria-hidden />
+        <div className="bg-blueprint pointer-events-none fixed inset-0 z-0 print:hidden" aria-hidden />
+        <div className="bg-noise pointer-events-none fixed inset-0 z-0 opacity-60 print:hidden" aria-hidden />
         <div
-          className="pointer-events-none fixed -top-40 left-1/2 z-0 h-[560px] w-[900px] -translate-x-1/2 rounded-full opacity-[0.16] blur-[110px]"
+          className="pointer-events-none fixed -top-40 left-1/2 z-0 h-[560px] w-[900px] -translate-x-1/2 rounded-full opacity-[0.16] blur-[110px] print:hidden"
           style={{ background: "var(--t-accent)" }}
           aria-hidden
         />
@@ -118,7 +118,7 @@ export default function App() {
         <div className="relative z-10">
           <a
             href="#main-content"
-            className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:inline-flex focus:min-h-[32px] focus:items-center focus:rounded-full focus:border-[1.5px] focus:border-ink focus:bg-ink focus:px-3.5 focus:py-1.5 focus:font-mono focus:text-[11px] focus:font-bold focus:tracking-wide focus:text-bg focus:shadow-brutal-accent focus:outline-none"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:inline-flex focus:min-h-[32px] focus:items-center focus:rounded-full focus:border-[1.5px] focus:border-ink focus:bg-ink focus:px-3.5 focus:py-1.5 focus:font-mono focus:text-[11px] focus:font-bold focus:tracking-wide focus:text-bg focus:shadow-brutal-accent focus:outline-none print:hidden"
           >
             Skip to main content
           </a>
@@ -163,8 +163,8 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
     };
   }, []);
   return (
-    <header className="relative sticky top-0 z-50 border-b-[1.5px] border-ink bg-bg/85 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-3 sm:px-8">
+    <header className="safe-header relative sticky top-0 z-50 border-b-[1.5px] border-ink bg-bg/85 backdrop-blur-md print:hidden">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-5 py-3 sm:flex-nowrap sm:gap-3 sm:px-8 2xl:max-w-[1440px]">
         <a href="#top" className="flex items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-ink text-bg shadow-brutal-accent">
             <QrCode size={19} />
@@ -393,14 +393,14 @@ function Opener() {
   }, [reduced]);
 
   return (
-    <section id="top" className="relative overflow-hidden">
+    <section id="top" className="relative overflow-hidden print:hidden">
       <div
         aria-hidden
         className="pointer-events-none absolute -right-28 -top-16 hidden w-[460px] opacity-[0.055] lg:block"
       >
         <div className="qr-live animate-drift" dangerouslySetInnerHTML={{ __html: watermark }} />
       </div>
-      <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-16 pt-14 sm:px-8 lg:grid-cols-[1.15fr_0.85fr] lg:pt-20">
+      <div className="mx-auto grid max-w-7xl items-center gap-12 px-5 pb-16 pt-14 sm:px-8 lg:grid-cols-[1.15fr_0.85fr] lg:pt-20 2xl:max-w-[1440px]">
         <Reveal>
           <div className="mb-5 flex flex-wrap items-center gap-2">
             <Tele tone="accent">QR code studio</Tele>
@@ -798,8 +798,8 @@ function Workbench() {
   };
 
   return (
-    <section id="studio" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-16 sm:px-8">
-      <Reveal className="mb-8 flex flex-wrap items-end justify-between gap-4">
+    <section id="studio" className="mx-auto max-w-7xl scroll-mt-24 px-5 py-16 sm:px-8 2xl:max-w-[1440px]">
+      <Reveal className="mb-8 flex flex-wrap items-end justify-between gap-4 print:hidden">
         <div>
           <Tele tone="accent" className="mb-3">the studio</Tele>
           <h2 className="font-display text-[clamp(26px,3.6vw,40px)] font-black leading-[1.02] tracking-tight text-ink">
@@ -846,7 +846,7 @@ function Workbench() {
             <Reveal className="min-w-0">
               <BatchPanel style={style} />
             </Reveal>
-            <Reveal className="min-w-0">
+            <Reveal className="min-w-0 print:hidden">
               <StylePanel
                 style={style}
                 setStyle={setStyle}
@@ -860,7 +860,7 @@ function Workbench() {
           </div>
         ) : (
           <>
-            <Reveal>
+            <Reveal className="print:hidden">
               <ContentForms
                 type={type}
                 setType={setType}
@@ -871,8 +871,8 @@ function Workbench() {
               />
             </Reveal>
             {/* on desktop the live proof sits side-by-side with the style settings */}
-            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-              <Reveal className="min-w-0">
+            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px] print:block">
+              <Reveal className="min-w-0 print:hidden">
                 <StylePanel
                   style={style}
                   setStyle={setStyle}
@@ -906,7 +906,7 @@ function Workbench() {
 
       {/* vault locked — unlock prompt replaces history */}
       {vaultLocked && (
-        <Reveal className="mt-10">
+        <Reveal className="mt-10 print:hidden">
           <div className="rounded-[12px] border-[1.5px] border-ink bg-surface p-5 shadow-brutal-sm">
             <h3 className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink">
               <Lock size={16} className="text-accent2" /> Your saved builds are locked
@@ -947,7 +947,7 @@ function Workbench() {
 
       {/* history */}
       {!vaultLocked && history.length > 0 && (
-        <Reveal className="mt-10">
+        <Reveal className="mt-10 print:hidden">
           <div className="mb-4 flex items-center justify-between gap-3">
             <h3 className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink">
               <History size={16} className="text-accent2" /> Recent builds
@@ -1001,7 +1001,7 @@ function Workbench() {
         </Reveal>
       )}
       {!vaultLocked && history.length === 0 && (
-        <Reveal className="mt-10">
+        <Reveal className="mt-10 print:hidden">
           <div className="flex items-center gap-3 rounded-[12px] border-[1.5px] border-dashed border-line bg-surface2/40 px-5 py-4">
             <History size={16} className="shrink-0 text-accent2" />
             <p className="font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
@@ -1013,7 +1013,7 @@ function Workbench() {
 
       {/* history privacy controls — honest about what protection means */}
       {historyLoaded && !vaultLocked && (
-        <details className="mt-4 rounded-[12px] border-[1.5px] border-line bg-surface2/40">
+        <details className="mt-4 rounded-[12px] border-[1.5px] border-line bg-surface2/40 print:hidden">
           <summary className="flex min-h-[44px] cursor-pointer select-none items-center gap-2 px-5 py-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
             <Lock size={12} className="shrink-0" />
             {hasPassphrase
@@ -1080,17 +1080,11 @@ function Workbench() {
 /* ------------------------------------------------------------------ */
 /* Footer                                                              */
 /* ------------------------------------------------------------------ */
-const MODULE_STRIP = Array.from({ length: 120 }, (_, i) => ((i * 2654435761) % 97) < 45);
-
 function Footer() {
   return (
-    <footer className="border-t-[1.5px] border-ink bg-ink text-bg">
-      <div aria-hidden className="flex h-3 items-stretch gap-[3px] overflow-hidden border-b border-bg/15 px-3 py-[3px]">
-        {MODULE_STRIP.map((b, i) => (
-          <span key={i} className={`w-[6px] shrink-0 ${b ? "bg-bg/60" : ""}`} />
-        ))}
-      </div>
-      <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-5 py-10 sm:px-8 md:flex-row md:items-center">
+    <footer className="safe-footer border-t-[1.5px] border-ink bg-ink text-bg print:hidden">
+      <div aria-hidden className="footer-module-strip h-3 w-full border-b border-bg/15" />
+      <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-6 px-5 py-10 sm:px-8 md:flex-row md:items-center 2xl:max-w-[1440px]">
         <div className="flex items-center gap-2.5">
           <span className="flex h-8 w-8 items-center justify-center rounded-[8px] border-[1.5px] border-bg/40 bg-bg text-ink">
             <QrCode size={16} />

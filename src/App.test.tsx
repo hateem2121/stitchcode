@@ -289,4 +289,41 @@ describe("App component & progressive disclosure", () => {
     expect(screen.getByRole("button", { name: "Theme control" })).toBeInTheDocument();
     consoleError.mockRestore();
   });
+
+  it("uses min-h-dvh, safe-area chrome classes, ultrawide containers, and seamless CSS footer strip", async () => {
+    const { container } = render(<App />);
+    await act(async () => {});
+
+    const shell = container.querySelector(".app-shell");
+    expect(shell).toHaveClass("min-h-dvh");
+    expect(shell).not.toHaveClass("min-h-screen");
+
+    // Safe-area chrome classes
+    expect(container.querySelector("header")).toHaveClass("safe-header");
+    expect(container.querySelector("footer")).toHaveClass("safe-footer");
+    expect(container.querySelector('[role="status"]')).toHaveClass("safe-toast");
+
+    // Primary containers upgraded from max-w-6xl to max-w-7xl 2xl:max-w-[1440px]
+    expect(container.querySelectorAll(".max-w-6xl").length).toBe(0);
+    for (const selector of [
+      "header > div",
+      "#top > div:last-child",
+      "#studio",
+      "#checklist",
+      "#anatomy",
+      "footer > div:last-child",
+    ]) {
+      const el = container.querySelector(selector);
+      expect(el).toHaveClass("max-w-7xl");
+      expect(el).toHaveClass("2xl:max-w-[1440px]");
+    }
+
+    // FAQ stays at max-w-3xl for comfortable line length
+    expect(container.querySelector("#faq")).toHaveClass("max-w-3xl");
+
+    // Footer strip is a single CSS repeating background element (no 120-span DOM bloat)
+    const strip = container.querySelector("footer .footer-module-strip");
+    expect(strip).not.toBeNull();
+    expect(strip?.children.length).toBe(0);
+  }, 15_000);
 });

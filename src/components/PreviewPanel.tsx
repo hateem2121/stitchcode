@@ -419,12 +419,12 @@ export function PreviewPanel({
   };
 
   return (
-    <div className="sticky top-0 z-40 sm:top-[76px] lg:top-[92px] space-y-4">
-      <IndustrialCard id="preview" stripe={verified ? "var(--t-ok)" : "var(--t-accent)"}>
+    <div className="preview-sticky-wrap sticky top-0 z-40 sm:top-[76px] lg:top-[92px] space-y-4">
+      <IndustrialCard id="preview" className="preview-proof-card" stripe={verified ? "var(--t-ok)" : "var(--t-accent)"}>
         {/* header strip */}
         <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-line bg-surface2/60 px-5 py-3">
           <div className="flex items-center gap-2">
-            <span className="pulse-dot h-2 w-2 rounded-full bg-ok" />
+            <span className="pulse-dot h-2 w-2 rounded-full bg-ok print:hidden" />
             <h2 className="font-display text-[15px] font-black tracking-tight text-ink">03 · Your QR code</h2>
           </div>
           {hasValidationErrors ? (
@@ -437,7 +437,7 @@ export function PreviewPanel({
         </div>
 
         {/* substrate selector */}
-        <div className="px-5 pt-4">
+        <div className="px-5 pt-4 print:hidden">
           <span className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink-muted">
             <Layers size={12} /> See it on…
           </span>
@@ -463,9 +463,9 @@ export function PreviewPanel({
 
         {/* QR viewport on substrate */}
         <div
-          className={`scan-sweep relative mx-5 mt-3.5 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-5 pb-6 pt-3.5 ${sub.cls}`}
+          className={`preview-qr-stage scan-sweep relative mx-5 mt-3.5 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-5 pb-6 pt-3.5 ${sub.cls}`}
         >
-          <div className="relative z-[2] mb-3 flex w-full items-center justify-between gap-2">
+          <div className="relative z-[2] mb-3 flex w-full items-center justify-between gap-2 print:hidden">
             <span className="-rotate-1 border border-ink/25 bg-surface/90 px-2 py-[3px] font-mono text-[8.5px] font-bold uppercase tracking-[0.16em] text-ink-dim">
               on {sub.label.toLowerCase()} · {sub.finish}
             </span>
@@ -515,13 +515,13 @@ export function PreviewPanel({
                 </div>
               )}
               {loupeOn ? (
-                <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+                <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] text-ink-muted print:hidden">
                   tap or drag to move
                 </span>
               ) : (
                 finePointer &&
                 !lens && (
-                  <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+                  <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] text-ink-muted print:hidden">
                     hover to magnify
                   </span>
                 )
@@ -650,7 +650,7 @@ export function PreviewPanel({
         )}
 
         {/* export */}
-        <div className="p-5">
+        <div className="p-5 print:hidden">
           <div className="flex flex-col gap-2.5 sm:flex-row">
             <Pill onClick={onDownloadPng} disabled={!effectiveMatrix} className="flex-1">
               <Download size={15} aria-hidden="true" /> Save image
@@ -814,6 +814,17 @@ function PrintSheet({
   const excerpt = payload.length > 64 ? `${payload.slice(0, 61)}…` : payload;
 
   useEffect(() => {
+    if (!open) {
+      document.body.removeAttribute("data-print-sheet");
+      return;
+    }
+    document.body.setAttribute("data-print-sheet", "open");
+    return () => {
+      document.body.removeAttribute("data-print-sheet");
+    };
+  }, [open]);
+
+  useEffect(() => {
     const after = () => onOpenChange(false);
     window.addEventListener("afterprint", after);
     return () => {
@@ -839,13 +850,13 @@ function PrintSheet({
           onClick={(e) => {
             if (e.target === e.currentTarget) onOpenChange(false);
           }}
-          className="print-overlay fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-none"
+          className="print-overlay fixed inset-0 z-[100] overflow-y-auto focus-visible:outline-none"
         >
           <RadixDialog.Title className="sr-only">Print proof sheet</RadixDialog.Title>
           <RadixDialog.Description className="sr-only">
             Paper-size proof of your QR code with a minimum-size scan check.
           </RadixDialog.Description>
-          <div className="print-toolbar sticky top-4 z-10 mx-auto mb-6 flex w-fit items-center gap-2 rounded-full border-[1.5px] border-bg/30 bg-ink px-2 py-2 shadow-brutal-accent">
+          <div className="print-toolbar sticky z-10 mx-auto mb-6 flex w-fit items-center gap-2 rounded-full border-[1.5px] border-bg/30 bg-ink px-2 py-2 shadow-brutal-accent">
             <button
               type="button"
               onClick={() => window.print()}

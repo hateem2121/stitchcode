@@ -184,15 +184,138 @@ body {
   max-width: 100%;
 }
 
-/* Print proof sheet — only the paper prints, the studio stays home */
+/* Safe-area inset helpers (notched devices & standalone PWA framing) */
+.safe-header {
+  padding-top: max(0px, env(safe-area-inset-top, 0px));
+  padding-left: max(0px, env(safe-area-inset-left, 0px));
+  padding-right: max(0px, env(safe-area-inset-right, 0px));
+}
+.safe-footer {
+  padding-bottom: max(0px, env(safe-area-inset-bottom, 0px));
+  padding-left: max(0px, env(safe-area-inset-left, 0px));
+  padding-right: max(0px, env(safe-area-inset-right, 0px));
+}
+.safe-toast {
+  bottom: calc(1.25rem + env(safe-area-inset-bottom, 0px));
+  padding-left: max(0px, env(safe-area-inset-left, 0px));
+  padding-right: max(0px, env(safe-area-inset-right, 0px));
+}
+.print-overlay {
+  padding-top: calc(2.5rem + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(2.5rem + env(safe-area-inset-bottom, 0px));
+  padding-left: max(1rem, env(safe-area-inset-left, 0px));
+  padding-right: max(1rem, env(safe-area-inset-right, 0px));
+}
+.print-toolbar {
+  top: calc(1rem + env(safe-area-inset-top, 0px));
+}
+
+/* Seamless repeating footer module strip — scales to any ultrawide viewport */
+.footer-module-strip {
+  --strip-ink: color-mix(in srgb, var(--t-bg) 60%, transparent);
+  background-image: linear-gradient(
+    90deg,
+    var(--strip-ink) 0 6px,
+    transparent 6px 18px,
+    var(--strip-ink) 18px 24px,
+    transparent 24px 27px,
+    var(--strip-ink) 27px 33px,
+    transparent 33px 45px,
+    var(--strip-ink) 45px 51px,
+    transparent 51px 54px,
+    var(--strip-ink) 54px 60px,
+    transparent 60px 63px,
+    var(--strip-ink) 63px 69px,
+    transparent 69px 81px,
+    var(--strip-ink) 81px 87px,
+    transparent 87px 99px,
+    var(--strip-ink) 99px 105px,
+    transparent 105px 108px,
+    var(--strip-ink) 108px 114px,
+    transparent 114px 126px,
+    var(--strip-ink) 126px 132px,
+    transparent 132px 135px,
+    var(--strip-ink) 135px 141px,
+    transparent 141px 144px,
+    var(--strip-ink) 144px 150px,
+    transparent 150px 162px,
+    var(--strip-ink) 162px 168px,
+    transparent 168px 171px,
+    var(--strip-ink) 171px 177px,
+    transparent 177px 189px,
+    var(--strip-ink) 189px 195px,
+    transparent 195px 207px,
+    var(--strip-ink) 207px 213px,
+    transparent 213px 216px,
+    var(--strip-ink) 216px 222px,
+    transparent 222px 225px,
+    var(--strip-ink) 225px 231px,
+    transparent 231px 243px,
+    var(--strip-ink) 243px 249px,
+    transparent 249px 252px,
+    var(--strip-ink) 252px 258px,
+    transparent 258px 270px,
+    var(--strip-ink) 270px 276px,
+    transparent 276px 288px
+  );
+  background-size: 288px 6px;
+  background-position: 12px center;
+  background-repeat: repeat-x;
+}
+
+/* Context-aware print stylesheet:
+   - Print Sheet open: hide .app-shell and print only .print-paper at full scale
+   - Print Sheet closed: print a clean, high-contrast standalone QR proof card */
 @media print {
   body {
     background: #fff !important;
+    color: #111 !important;
   }
-  .app-shell,
   .print-backdrop,
-  #sw-update-bar {
+  #sw-update-bar,
+  .safe-toast {
     display: none !important;
+  }
+  body[data-print-sheet="open"] .app-shell {
+    display: none !important;
+  }
+  body:not([data-print-sheet="open"]) .app-shell {
+    min-height: auto !important;
+    background: #fff !important;
+  }
+  body:not([data-print-sheet="open"]) .reveal,
+  body:not([data-print-sheet="open"]) .stagger > * {
+    opacity: 1 !important;
+    animation: none !important;
+  }
+  body:not([data-print-sheet="open"]) #studio {
+    padding: 0 !important;
+    max-width: none !important;
+  }
+  body:not([data-print-sheet="open"]) .preview-sticky-wrap {
+    position: static !important;
+    top: auto !important;
+  }
+  body:not([data-print-sheet="open"]) .preview-proof-card {
+    max-width: 480px !important;
+    margin: 0 auto !important;
+    padding-bottom: 1.25rem !important;
+    background: #fff !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+  body:not([data-print-sheet="open"]) .preview-qr-stage {
+    background: #fff !important;
+    background-image: none !important;
+    border-color: #d4d4d4 !important;
+  }
+  body:not([data-print-sheet="open"]) .scan-sweep::after {
+    display: none !important;
+  }
+  body:not([data-print-sheet="open"]) .preview-proof-card,
+  body:not([data-print-sheet="open"]) .preview-proof-card * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
   .print-overlay {
     position: static !important;

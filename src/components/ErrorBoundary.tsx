@@ -33,7 +33,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         <section
           role="alert"
           aria-live="assertive"
-          className="mx-auto max-w-6xl px-5 py-16 sm:px-8"
+          className="mx-auto max-w-7xl px-5 py-16 sm:px-8 2xl:max-w-[1440px]"
         >
           <div className="mx-auto max-w-xl overflow-hidden rounded-[14px] border-[1.5px] border-ink bg-surface shadow-brutal">
             <div className="flex h-[7px] w-full items-stretch bg-danger">

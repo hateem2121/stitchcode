@@ -240,4 +240,48 @@ describe("PreviewPanel component", () => {
     expect(screen.getByText(/Save PDF/i)).toBeInTheDocument();
     expect(screen.getByText(/Crop marks/i)).toBeInTheDocument();
   });
+
+  it("toggles body data-print-sheet marker on PrintSheet open, close, Escape, afterprint, and unmount", () => {
+    const { unmount } = render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://RUN-APPAREL.github.io/stitchcode"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    expect(document.body.getAttribute("data-print-sheet")).toBeNull();
+
+    // Open PrintSheet -> marker active
+    fireEvent.click(screen.getByTitle("Open a ready-to-print sheet"));
+    expect(document.body.getAttribute("data-print-sheet")).toBe("open");
+
+    // Close via Close button -> marker removed
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(document.body.getAttribute("data-print-sheet")).toBeNull();
+
+    // Reopen and close via Escape -> marker removed
+    fireEvent.click(screen.getByTitle("Open a ready-to-print sheet"));
+    expect(document.body.getAttribute("data-print-sheet")).toBe("open");
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(document.body.getAttribute("data-print-sheet")).toBeNull();
+
+    // Reopen and close via afterprint -> marker removed
+    fireEvent.click(screen.getByTitle("Open a ready-to-print sheet"));
+    expect(document.body.getAttribute("data-print-sheet")).toBe("open");
+    fireEvent(window, new Event("afterprint"));
+    expect(document.body.getAttribute("data-print-sheet")).toBeNull();
+
+    // Reopen and unmount while open -> marker cleaned up
+    fireEvent.click(screen.getByTitle("Open a ready-to-print sheet"));
+    expect(document.body.getAttribute("data-print-sheet")).toBe("open");
+    unmount();
+    expect(document.body.getAttribute("data-print-sheet")).toBeNull();
+  });
 });

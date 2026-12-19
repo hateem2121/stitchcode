@@ -62,7 +62,8 @@ function showUpdateBanner(worker: ServiceWorker) {
   bar.setAttribute("role", "region");
   bar.setAttribute("aria-label", "App update available");
   bar.style.cssText =
-    "position:fixed;top:76px;right:16px;z-index:85;max-width:calc(100vw - 32px);" +
+    "position:fixed;top:calc(76px + env(safe-area-inset-top, 0px));right:max(16px, env(safe-area-inset-right, 0px));z-index:85;" +
+    "max-width:calc(100vw - max(16px, env(safe-area-inset-left, 0px)) - max(16px, env(safe-area-inset-right, 0px)));" +
     "display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:10px 14px;border-radius:999px;" +
     "background:#1c1c1a;color:#fff6f0;font:600 13px system-ui,sans-serif;" +
     "box-shadow:0 4px 16px rgba(0,0,0,.3)";

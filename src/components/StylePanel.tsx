@@ -238,7 +238,7 @@ export function StylePanel({
               : "border-line bg-surface2/50"
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
               Your picture in the code
               <Tip
@@ -251,7 +251,7 @@ export function StylePanel({
                 <Trash2 size={12} /> Remove
               </Pill>
             ) : (
-              <span className="flex items-center gap-1.5">
+              <span className="flex flex-wrap items-center gap-1.5">
                 <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => applyLogo(SAMPLE_LOGO_URL, "Added a sample picture")}>
                   <Sparkles size={12} /> Try a sample
                 </Pill>
