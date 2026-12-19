@@ -3,7 +3,7 @@
  * labels, serialized SKUs, event badges). Runs 100% locally in the browser
  * using `fflate` for DEFLATE ZIP packaging.
  */
-import { strToU8, zipSync, type Zippable } from "fflate";
+import { Zip, ZipDeflate, ZipPassThrough, strToU8 } from "fflate";
 import {
   canvasToBlob,
   createMatrix,
@@ -203,6 +203,9 @@ function resolveRowPayload(row: string[], mapping: BatchMapping): { ok: true; pa
   return { ok: true, payload: raw };
 }
 
+const YIELD_SLICE_MS = 14;
+const PROGRESS_THROTTLE_MS = 55;
+
 function yieldTick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -212,12 +215,59 @@ export async function generateBatchZip(
   mapping: BatchMapping,
   style: StyleState,
   opts: BatchRunOptions,
-): Promise<{ zip: Uint8Array; results: BatchRowResult[] }> {
+): Promise<{ zip: Uint8Array<ArrayBuffer>; results: BatchRowResult[] }> {
   const capped = rows.slice(0, BATCH_MAX_ROWS);
   const total = capped.length;
   const results: BatchRowResult[] = [];
-  const files: Zippable = {};
   const usedLower = new Set<string>();
+
+  const chunks: Uint8Array[] = [];
+  let totalZipBytes = 0;
+  let zipError: Error | null = null;
+  const zipStream = new Zip((err, chunk) => {
+    if (err) {
+      zipError = err;
+      return;
+    }
+    if (chunk.byteLength > 0) {
+      chunks.push(chunk);
+      totalZipBytes += chunk.byteLength;
+    }
+  });
+
+  const addDeflated = (name: string, data: Uint8Array) => {
+    const entry = new ZipDeflate(name, { level: 6 });
+    zipStream.add(entry);
+    entry.push(data, true);
+    if (zipError) throw zipError;
+  };
+
+  const addStored = (name: string, data: Uint8Array) => {
+    const entry = new ZipPassThrough(name);
+    zipStream.add(entry);
+    entry.push(data, true);
+    if (zipError) throw zipError;
+  };
+
+  let lastYieldAt = performance.now();
+  async function maybeYield(): Promise<void> {
+    if (performance.now() - lastYieldAt >= YIELD_SLICE_MS) {
+      await yieldTick();
+      lastYieldAt = performance.now();
+    }
+  }
+
+  let lastProgressAt = -Infinity;
+  let lastProgressDone = -1;
+  function emitProgress(done: number, force = false): void {
+    if (!opts.onProgress || done === lastProgressDone) return;
+    const now = performance.now();
+    if (force || now - lastProgressAt >= PROGRESS_THROTTLE_MS) {
+      lastProgressAt = now;
+      lastProgressDone = done;
+      opts.onProgress(done, total);
+    }
+  }
 
   /* Cache rasterised logo grids by matrix size so multi-hundred-row batches
      at the same QR version only rasterise the logo once. */
@@ -274,8 +324,8 @@ export async function generateBatchZip(
         decoded: "skipped",
         error: resolved.error,
       });
-      opts.onProgress?.(rowIndex, total);
-      await yieldTick();
+      emitProgress(rowIndex, rowIndex === total);
+      await maybeYield();
       continue;
     }
 
@@ -292,8 +342,8 @@ export async function generateBatchZip(
         decoded: "skipped",
         error: `Payload exceeds level ${style.ec} QR capacity`,
       });
-      opts.onProgress?.(rowIndex, total);
-      await yieldTick();
+      emitProgress(rowIndex, rowIndex === total);
+      await maybeYield();
       continue;
     }
 
@@ -307,6 +357,7 @@ export async function generateBatchZip(
 
     try {
       const { grid, n } = await getCachedLogo(matrix);
+      if (opts.signal?.aborted) break;
       const exportOpts = toExportRenderOptions(rowStyle, grid, n);
 
       let decodedStatus: "pass" | "fail" | "error" | "skipped" = "skipped";
@@ -315,26 +366,28 @@ export async function generateBatchZip(
           px: 512,
           fallbackBg: "#ffffff",
         });
+        if (opts.signal?.aborted) break;
         decodedStatus = check.status;
       }
 
       if (opts.format === "svg" || opts.format === "svg+png") {
         const svg = renderSVG(matrix, exportOpts, rowStyle.exportPx);
-        files[`${filename}.svg`] = [strToU8(svg), { level: 6 }];
+        addDeflated(`${filename}.svg`, strToU8(svg));
       }
       if (opts.format === "png" || opts.format === "svg+png") {
         const canvas = await renderCanvas(matrix, exportOpts, rowStyle.exportPx);
         const blob = await canvasToBlob(canvas);
         const buf = new Uint8Array(await blob.arrayBuffer());
-        // PNG is already zlib-compressed — level 0 avoids wasted CPU
-        files[`${filename}.png`] = [buf, { level: 0 }];
+        if (opts.signal?.aborted) break;
+        // PNG is already zlib-compressed — pass-through (level 0) avoids wasted CPU
+        addStored(`${filename}.png`, buf);
       }
       if (opts.format === "pdf") {
         const pdfBytes = renderPDF(matrix, exportOpts, {
           widthMm: rowStyle.pdfWidthMm,
           cropMarks: rowStyle.pdfCropMarks,
         });
-        files[`${filename}.pdf`] = [pdfBytes, { level: 6 }];
+        addDeflated(`${filename}.pdf`, pdfBytes);
       }
 
       results.push({
@@ -355,8 +408,13 @@ export async function generateBatchZip(
       });
     }
 
-    opts.onProgress?.(rowIndex, total);
-    await yieldTick();
+    emitProgress(rowIndex, rowIndex === total);
+    await maybeYield();
+  }
+
+  if (opts.signal?.aborted) {
+    chunks.length = 0;
+    return { zip: new Uint8Array(0), results };
   }
 
   const manifestLines = [
@@ -372,8 +430,16 @@ export async function generateBatchZip(
       ].join(","),
     ),
   ];
-  files["manifest.csv"] = [strToU8(manifestLines.join("\r\n")), { level: 6 }];
+  addDeflated("manifest.csv", strToU8(manifestLines.join("\r\n")));
+  zipStream.end();
+  if (zipError) throw zipError;
 
-  const zip = zipSync(files);
+  const zip = new Uint8Array(totalZipBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    zip.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  chunks.length = 0;
   return { zip, results };
 }

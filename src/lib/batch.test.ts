@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
-import { unzipSync, strFromU8 } from "fflate";
+import { Zip, unzipSync, strFromU8 } from "fflate";
 import { DEFAULT_STYLE } from "./style";
 import * as decodeMod from "./decode";
+import * as qrMod from "./qr";
 import {
   BATCH_MAX_ROWS,
   parseBatchTable,
@@ -181,7 +182,8 @@ describe("batch.ts", () => {
     }
   });
 
-  it("aborts cleanly when AbortSignal fires mid-batch", async () => {
+  it("aborts cleanly when AbortSignal fires mid-batch and skips ZIP finalization", async () => {
+    const endSpy = vi.spyOn(Zip.prototype, "end");
     const ac = new AbortController();
     const rows = Array.from({ length: 10 }, (_, i) => [`item-${i}`, `https://example.com/${i}`]);
     const mapping: BatchMapping = {
@@ -190,16 +192,83 @@ describe("batch.ts", () => {
       filenameCol: 0,
       captionCol: null,
     };
-    const { results } = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+    try {
+      const { zip, results } = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+        format: "svg",
+        verifyDecode: false,
+        signal: ac.signal,
+        onProgress: (done) => {
+          if (done >= 1) ac.abort();
+        },
+      });
+      expect(results.length).toBeLessThan(10);
+      expect(results.length).toBeGreaterThanOrEqual(1);
+      expect(zip.byteLength).toBe(0);
+      expect(endSpy).not.toHaveBeenCalled();
+    } finally {
+      endSpy.mockRestore();
+    }
+  });
+
+  it("throttles onProgress callbacks while always emitting the final count", async () => {
+    const rows = Array.from({ length: 80 }, (_, i) => [`item-${i}`, `https://stitchcode.run/${i}`]);
+    const mapping: BatchMapping = {
+      mode: "raw",
+      payloadCol: 1,
+      filenameCol: 0,
+      captionCol: null,
+    };
+    const progressCalls: Array<[number, number]> = [];
+    const { zip, results } = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
       format: "svg",
       verifyDecode: false,
-      signal: ac.signal,
-      onProgress: (done) => {
-        if (done === 2) ac.abort();
+      onProgress: (done, total) => {
+        progressCalls.push([done, total]);
       },
     });
-    expect(results.length).toBeLessThan(10);
-    expect(results.length).toBeGreaterThanOrEqual(2);
+    expect(results).toHaveLength(80);
+    expect(progressCalls.length).toBeGreaterThanOrEqual(2);
+    expect(progressCalls.length).toBeLessThan(rows.length);
+    expect(progressCalls[progressCalls.length - 1]).toEqual([80, 80]);
+    const entries = unzipSync(zip);
+    expect(Object.keys(entries)).toHaveLength(81);
+  });
+
+  it("streams svg+png entries using ZipDeflate and ZipPassThrough into a valid ZIP", async () => {
+    const pngSignature = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const blobSpy = vi
+      .spyOn(qrMod, "canvasToBlob")
+      .mockResolvedValue(new Blob([pngSignature], { type: "image/png" }));
+    try {
+      const rows = [
+        ["tag-1", "https://stitchcode.run/1"],
+        ["tag-2", "https://stitchcode.run/2"],
+      ];
+      const mapping: BatchMapping = {
+        mode: "raw",
+        payloadCol: 1,
+        filenameCol: 0,
+        captionCol: null,
+      };
+      const { zip, results } = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+        format: "svg+png",
+        verifyDecode: false,
+      });
+      expect(results).toHaveLength(2);
+      expect(results.every((r) => r.status === "ok")).toBe(true);
+      const entries = unzipSync(zip);
+      expect(Object.keys(entries).sort()).toEqual([
+        "manifest.csv",
+        "tag-1.png",
+        "tag-1.svg",
+        "tag-2.png",
+        "tag-2.svg",
+      ]);
+      expect(Array.from(entries["tag-1.png"])).toEqual(Array.from(pngSignature));
+      expect(strFromU8(entries["tag-1.svg"])).toContain("<svg");
+    } finally {
+      blobSpy.mockRestore();
+    }
   });
 
   it("propagates custom frameColor and frameTextColor into batch SVG and PDF exports alongside per-row caption overrides", async () => {
