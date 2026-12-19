@@ -463,4 +463,120 @@ describe("App component & progressive disclosure", () => {
     expect(innerQr?.style.left).toBe("");
     expect(innerQr?.style.top).toBe("");
   }, 15_000);
+
+  it("supports style Undo, Redo, undoable Reset, and keyboard shortcuts while ignoring editable inputs", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    const undoBtn = screen.getByRole("button", { name: /Undo style change/i });
+    const redoBtn = screen.getByRole("button", { name: /Redo style change/i });
+    const resetBtn = screen.getByRole("button", { name: /^Reset$/i });
+    const classicBlackBtn = screen.getByText("Classic black").closest("button")!;
+    const hotRedBtn = screen.getByText("Hot red").closest("button")!;
+
+    // Initially at DEFAULT_STYLE: all recovery controls disabled
+    expect(undoBtn).toBeDisabled();
+    expect(redoBtn).toBeDisabled();
+    expect(resetBtn).toBeDisabled();
+    expect(classicBlackBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Pick Hot red -> Undo and Reset enable, Redo stays disabled
+    await user.click(hotRedBtn);
+    expect(hotRedBtn).toHaveAttribute("aria-pressed", "true");
+    expect(undoBtn).toBeEnabled();
+    expect(redoBtn).toBeDisabled();
+    expect(resetBtn).toBeEnabled();
+
+    // Click Undo -> returns to Classic black, Redo enables
+    await user.click(undoBtn);
+    expect(classicBlackBtn).toHaveAttribute("aria-pressed", "true");
+    expect(undoBtn).toBeDisabled();
+    expect(redoBtn).toBeEnabled();
+    expect(resetBtn).toBeDisabled();
+
+    // Click Redo -> returns to Hot red
+    await user.click(redoBtn);
+    expect(hotRedBtn).toHaveAttribute("aria-pressed", "true");
+    expect(undoBtn).toBeEnabled();
+    expect(redoBtn).toBeDisabled();
+    expect(resetBtn).toBeEnabled();
+
+    // Click Reset -> returns to defaults, and Reset itself is undoable
+    await user.click(resetBtn);
+    expect(classicBlackBtn).toHaveAttribute("aria-pressed", "true");
+    expect(resetBtn).toBeDisabled();
+    expect(undoBtn).toBeEnabled();
+
+    await user.click(undoBtn);
+    expect(hotRedBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Blur to document.body and test keyboard shortcuts: Ctrl+Z, Ctrl+Shift+Z, Cmd+Z, Ctrl+Y
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true });
+    expect(classicBlackBtn).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.keyDown(window, { key: "z", ctrlKey: true, shiftKey: true });
+    expect(hotRedBtn).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.keyDown(window, { key: "z", metaKey: true });
+    expect(classicBlackBtn).toHaveAttribute("aria-pressed", "true");
+
+    fireEvent.keyDown(window, { key: "y", ctrlKey: true });
+    expect(hotRedBtn).toHaveAttribute("aria-pressed", "true");
+
+    // Focus inside an <input> must NOT intercept Ctrl/Cmd+Z for style undo
+    const urlInput = screen.getByPlaceholderText("your-site.com");
+    urlInput.focus();
+    fireEvent.keyDown(urlInput, { key: "z", ctrlKey: true, bubbles: true });
+    fireEvent.keyDown(urlInput, { key: "z", metaKey: true, bubbles: true });
+    expect(hotRedBtn).toHaveAttribute("aria-pressed", "true");
+  }, 20_000);
+
+  it("resets logo sliders atomically when removing a logo and lets Undo restore them", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    const undoBtn = screen.getByRole("button", { name: /Undo style change/i });
+    const resetBtn = screen.getByRole("button", { name: /^Reset$/i });
+
+    // Add sample logo and tweak logo sliders & options
+    await user.click(screen.getByRole("button", { name: /Try a sample/i }));
+    await user.click(screen.getByRole("button", { name: "75%" }));
+    await user.click(screen.getByRole("radio", { name: "Sharp" }));
+    fireEvent.change(screen.getByLabelText("How dark"), { target: { value: "70" } });
+    fireEvent.change(screen.getByLabelText("Brightness"), { target: { value: "200" } });
+    fireEvent.change(screen.getByLabelText("Pop"), { target: { value: "180" } });
+    fireEvent.change(screen.getByLabelText("Fade"), { target: { value: "50" } });
+
+    expect(screen.getByLabelText("How dark")).toHaveValue("70");
+    expect(screen.getByLabelText("Brightness")).toHaveValue("200");
+    expect(screen.getByLabelText("Pop")).toHaveValue("180");
+    expect(screen.getByLabelText("Fade")).toHaveValue("50");
+    expect(resetBtn).toBeEnabled();
+
+    // Remove logo -> atomically resets logo AND all logo adjustment fields back to defaults
+    await user.click(screen.getByRole("button", { name: /Remove/i }));
+    expect(screen.queryByLabelText("How dark")).not.toBeInTheDocument();
+    expect(resetBtn).toBeDisabled();
+
+    // Undo after Remove restores both the logo and its custom slider values in one step
+    await user.click(undoBtn);
+    expect(screen.getByLabelText("How dark")).toHaveValue("70");
+    expect(screen.getByLabelText("Brightness")).toHaveValue("200");
+    expect(screen.getByLabelText("Pop")).toHaveValue("180");
+    expect(screen.getByLabelText("Fade")).toHaveValue("50");
+    expect(screen.getByRole("button", { name: "75%" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("radio", { name: "Sharp" })).toHaveAttribute("aria-checked", "true");
+
+    // Removing again and re-adding a fresh sample logo starts with clean default sliders
+    await user.click(screen.getByRole("button", { name: /Remove/i }));
+    await user.click(screen.getByRole("button", { name: /Try a sample/i }));
+    expect(screen.getByLabelText("How dark")).toHaveValue("50");
+    expect(screen.getByLabelText("Brightness")).toHaveValue("150");
+    expect(screen.getByLabelText("Pop")).toHaveValue("120");
+    expect(screen.getByLabelText("Fade")).toHaveValue("25");
+    expect(screen.getByRole("radio", { name: "Photo" })).toHaveAttribute("aria-checked", "true");
+  }, 20_000);
 });

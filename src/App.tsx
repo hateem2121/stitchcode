@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { motion, MotionConfig, animate } from "motion/react";
 import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
 import { sanitizeSvg } from "./lib/sanitizeSvg";
@@ -18,7 +18,13 @@ import { PRINT_PRO_CAPABILITIES } from "./data/siteMetadata";
 import { ToastProvider, Reveal, Pill, Seg, Tele, Tip, Decode, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
-import { DEFAULT_STYLE, renderStyledSVG, type StyleState } from "./lib/style";
+import {
+  DEFAULT_STYLE,
+  createStyleHistory,
+  renderStyledSVG,
+  styleHistoryReducer,
+  type StyleState,
+} from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { BatchPanel } from "./components/BatchPanel";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -548,7 +554,55 @@ function Workbench() {
   const [workspace, setWorkspace] = useState<WorkspaceView>("single");
   const [type, setType] = useState<QRType>("url");
   const [forms, setForms] = useState<FormState>(DEFAULT_FORMS);
-  const [style, setStyle] = useState<StyleState>(DEFAULT_STYLE);
+  const [styleHistory, dispatchStyle] = useReducer(styleHistoryReducer, undefined, () =>
+    createStyleHistory(DEFAULT_STYLE),
+  );
+  const style = styleHistory.present;
+  const canUndo = styleHistory.past.length > 0;
+  const canRedo = styleHistory.future.length > 0;
+
+  const setStyle = useCallback(
+    (next: StyleState | ((s: StyleState) => StyleState)) => {
+      dispatchStyle({ type: "push", next });
+    },
+    [],
+  );
+  const undoStyle = useCallback(() => dispatchStyle({ type: "undo" }), []);
+  const redoStyle = useCallback(() => dispatchStyle({ type: "redo" }), []);
+  const resetStyle = useCallback(() => dispatchStyle({ type: "reset" }), []);
+
+  useEffect(() => {
+    const isEditableTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false;
+      if (target.isContentEditable) return true;
+      const tag = target.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+      return Boolean(target.closest('[contenteditable="true"], [contenteditable=""]'));
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.altKey) return;
+      if (!e.metaKey && !e.ctrlKey) return;
+      if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return;
+
+      const key = e.key.toLowerCase();
+      const isUndo = !e.shiftKey && key === "z";
+      const isRedo =
+        (e.shiftKey && key === "z") ||
+        (e.ctrlKey && !e.metaKey && !e.shiftKey && key === "y");
+
+      if (isUndo && canUndo) {
+        e.preventDefault();
+        undoStyle();
+      } else if (isRedo && canRedo) {
+        e.preventDefault();
+        redoStyle();
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [canUndo, canRedo, undoStyle, redoStyle]);
 
   const proMode = studioMode === "pro";
 
@@ -750,7 +804,7 @@ function Workbench() {
     setWorkspace("single");
     setType(item.type);
     setForms(mergedForms);
-    setStyle(mergedStyle);
+    dispatchStyle({ type: "push", next: mergedStyle, coalesce: false });
     toast(
       "success",
       needsPro && studioMode !== "pro"
@@ -776,41 +830,45 @@ function Workbench() {
      safe zone (stronger fade + brighter exposure; smaller inlay footprint)
      Also fixes common scan failures by adjusting contrast, EC level, and margins */
   const autoFix = () => {
-    setStyle((s) => {
-      const fixes: Partial<StyleState> = {
-        logoFade: Math.max(s.logoFade, 0.4),
-        logoBrightness: Math.max(s.logoBrightness, 1.5),
-        logoContrast: Math.max(s.logoContrast, 1.3),
-        logoScale: s.logoMode === "inlay" && s.logoScale > 0.4 ? 0.4 : s.logoScale,
-      };
-      
-      // If using inlay mode without H error correction, switch to H
-      if (s.logoMode === "inlay" && s.ec !== "H") {
-        fixes.ec = "H";
-      }
-      
-      // Ensure minimum margin for scan reliability
-      if (s.margin < 4) {
-        fixes.margin = 4;
-      }
-      
-      // Improve foreground/background contrast if it's poor
-      const fgLum = luminance(s.fg);
-      const bgLum = luminance(s.bg);
-      const contrast = (Math.max(fgLum, bgLum) + 0.05) / (Math.min(fgLum, bgLum) + 0.05);
-      if (contrast < 4.5) {
-        // Default to dark on light if contrast is poor
-        fixes.fg = "#1c1c1a";
-        fixes.bg = "#ffffff";
-      }
-      
-      // Ensure polarity is correct (dark on light)
-      if (fgLum >= bgLum) {
-        fixes.fg = "#1c1c1a";
-        fixes.bg = "#ffffff";
-      }
-      
-      return { ...s, ...fixes };
+    dispatchStyle({
+      type: "push",
+      coalesce: false,
+      next: (s) => {
+        const fixes: Partial<StyleState> = {
+          logoFade: Math.max(s.logoFade, 0.4),
+          logoBrightness: Math.max(s.logoBrightness, 1.5),
+          logoContrast: Math.max(s.logoContrast, 1.3),
+          logoScale: s.logoMode === "inlay" && s.logoScale > 0.4 ? 0.4 : s.logoScale,
+        };
+        
+        // If using inlay mode without H error correction, switch to H
+        if (s.logoMode === "inlay" && s.ec !== "H") {
+          fixes.ec = "H";
+        }
+        
+        // Ensure minimum margin for scan reliability
+        if (s.margin < 4) {
+          fixes.margin = 4;
+        }
+        
+        // Improve foreground/background contrast if it's poor
+        const fgLum = luminance(s.fg);
+        const bgLum = luminance(s.bg);
+        const contrast = (Math.max(fgLum, bgLum) + 0.05) / (Math.min(fgLum, bgLum) + 0.05);
+        if (contrast < 4.5) {
+          // Default to dark on light if contrast is poor
+          fixes.fg = "#1c1c1a";
+          fixes.bg = "#ffffff";
+        }
+        
+        // Ensure polarity is correct (dark on light)
+        if (fgLum >= bgLum) {
+          fixes.fg = "#1c1c1a";
+          fixes.bg = "#ffffff";
+        }
+        
+        return { ...s, ...fixes };
+      },
     });
     toast("info", "We nudged the picture settings — checking again…");
   };
@@ -868,6 +926,11 @@ function Workbench() {
               <StylePanel
                 style={style}
                 setStyle={setStyle}
+                onUndo={undoStyle}
+                onRedo={redoStyle}
+                onReset={resetStyle}
+                canUndo={canUndo}
+                canRedo={canRedo}
                 mergePct={mergePct}
                 logoWarning={logoWarning}
                 inlaySafety={inlaySafety}
@@ -894,6 +957,11 @@ function Workbench() {
                 <StylePanel
                   style={style}
                   setStyle={setStyle}
+                  onUndo={undoStyle}
+                  onRedo={redoStyle}
+                  onReset={resetStyle}
+                  canUndo={canUndo}
+                  canRedo={canRedo}
                   mergePct={mergePct}
                   logoWarning={logoWarning}
                   inlaySafety={inlaySafety}

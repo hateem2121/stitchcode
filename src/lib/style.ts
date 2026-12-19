@@ -92,6 +92,156 @@ export const DEFAULT_STYLE: StyleState = {
   exportPx: 1024,
 };
 
+export type LogoStyleFields = Pick<
+  StyleState,
+  | "logoMode"
+  | "logoScale"
+  | "logoThreshold"
+  | "logoBrightness"
+  | "logoContrast"
+  | "logoFade"
+  | "logoEdge"
+>;
+
+/** Default values for logo adjustment controls, reset when a logo is removed. */
+export const LOGO_STYLE_DEFAULTS: LogoStyleFields = {
+  logoMode: DEFAULT_STYLE.logoMode,
+  logoScale: DEFAULT_STYLE.logoScale,
+  logoThreshold: DEFAULT_STYLE.logoThreshold,
+  logoBrightness: DEFAULT_STYLE.logoBrightness,
+  logoContrast: DEFAULT_STYLE.logoContrast,
+  logoFade: DEFAULT_STYLE.logoFade,
+  logoEdge: DEFAULT_STYLE.logoEdge,
+};
+
+const STYLE_KEYS = Object.keys(DEFAULT_STYLE) as Array<keyof StyleState>;
+
+/** Return true when two StyleState objects match across all 21 fields. */
+export function stylesEqual(a: StyleState, b: StyleState): boolean {
+  return STYLE_KEYS.every((k) => a[k] === b[k]);
+}
+
+/** Return true when all 21 StyleState fields match DEFAULT_STYLE. */
+export function isDefaultStyle(style: StyleState): boolean {
+  return stylesEqual(style, DEFAULT_STYLE);
+}
+
+/** Maximum number of past style snapshots kept in the undo stack. */
+export const STYLE_HISTORY_MAX = 50;
+
+/** Window (ms) for coalescing rapid updates to the same single field (e.g. slider drags). */
+export const STYLE_COALESCE_MS = 350;
+
+export interface StyleHistoryState {
+  past: StyleState[];
+  present: StyleState;
+  future: StyleState[];
+  /** Single field modified by the previous push (used for slider coalescing). */
+  lastField: keyof StyleState | null;
+  /** Timestamp (ms) of the previous push. */
+  lastPushAt: number | null;
+}
+
+export type StyleHistoryAction =
+  | {
+      type: "push";
+      next: StyleState | ((prev: StyleState) => StyleState);
+      now?: number;
+      /** Set to false to force a distinct history entry without coalescing. */
+      coalesce?: boolean;
+    }
+  | { type: "undo" }
+  | { type: "redo" }
+  | { type: "reset" };
+
+export function createStyleHistory(initial: StyleState = DEFAULT_STYLE): StyleHistoryState {
+  return {
+    past: [],
+    present: initial,
+    future: [],
+    lastField: null,
+    lastPushAt: null,
+  };
+}
+
+/** Bounded pure reducer for style undo/redo/reset with rapid single-field coalescing. */
+export function styleHistoryReducer(
+  state: StyleHistoryState,
+  action: StyleHistoryAction,
+): StyleHistoryState {
+  switch (action.type) {
+    case "push": {
+      const next =
+        typeof action.next === "function" ? action.next(state.present) : action.next;
+      if (stylesEqual(state.present, next)) return state;
+
+      const changedFields = STYLE_KEYS.filter((k) => state.present[k] !== next[k]);
+      const singleField = changedFields.length === 1 ? changedFields[0] : null;
+      const now = action.now ?? Date.now();
+      const canCoalesce =
+        action.coalesce !== false &&
+        singleField !== null &&
+        state.past.length > 0 &&
+        state.lastField === singleField &&
+        state.lastPushAt !== null &&
+        now - state.lastPushAt <= STYLE_COALESCE_MS;
+
+      if (canCoalesce) {
+        return {
+          ...state,
+          present: next,
+          future: [],
+          lastField: singleField,
+          lastPushAt: now,
+        };
+      }
+
+      return {
+        past: [...state.past, state.present].slice(-STYLE_HISTORY_MAX),
+        present: next,
+        future: [],
+        lastField: action.coalesce === false ? null : singleField,
+        lastPushAt: action.coalesce === false ? null : now,
+      };
+    }
+
+    case "undo": {
+      if (state.past.length === 0) return state;
+      const previous = state.past[state.past.length - 1];
+      return {
+        past: state.past.slice(0, -1),
+        present: previous,
+        future: [state.present, ...state.future].slice(0, STYLE_HISTORY_MAX),
+        lastField: null,
+        lastPushAt: null,
+      };
+    }
+
+    case "redo": {
+      if (state.future.length === 0) return state;
+      const next = state.future[0];
+      return {
+        past: [...state.past, state.present].slice(-STYLE_HISTORY_MAX),
+        present: next,
+        future: state.future.slice(1),
+        lastField: null,
+        lastPushAt: null,
+      };
+    }
+
+    case "reset": {
+      if (isDefaultStyle(state.present)) return state;
+      return {
+        past: [...state.past, state.present].slice(-STYLE_HISTORY_MAX),
+        present: DEFAULT_STYLE,
+        future: [],
+        lastField: null,
+        lastPushAt: null,
+      };
+    }
+  }
+}
+
 /** Minimum ISO 18004 quiet zone (in modules) enforced on all exports. */
 export const MIN_EXPORT_MARGIN = 4;
 

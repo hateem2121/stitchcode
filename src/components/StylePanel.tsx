@@ -1,10 +1,10 @@
 import { useId, useRef, useState } from "react";
-import { ArrowDownUp, Upload, Trash2, TriangleAlert, Palette, Sparkles } from "lucide-react";
+import { ArrowDownUp, Upload, Trash2, TriangleAlert, Palette, Sparkles, Undo2, Redo2, RotateCcw } from "lucide-react";
 import type { ECLevel, DotStyle, CornerStyle, LogoEdge, FrameStyle } from "../lib/qr";
 import { EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
 import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
 import { sanitizePdfText } from "../lib/pdf";
-import type { StyleState } from "../lib/style";
+import { DEFAULT_STYLE, LOGO_STYLE_DEFAULTS, isDefaultStyle, type StyleState } from "../lib/style";
 import { SAMPLE_LOGO_URL } from "../lib/sample";
 import { ColorField, IndustrialCard, Pill, Seg, SelectField, SliderRow, Tele, Tip, useToast } from "./ui";
 
@@ -22,6 +22,11 @@ const PRESETS: Array<{ name: string; fg: string; bg: string }> = [
 export function StylePanel({
   style,
   setStyle,
+  onUndo,
+  onRedo,
+  onReset,
+  canUndo = false,
+  canRedo = false,
   mergePct,
   logoWarning,
   inlaySafety,
@@ -30,6 +35,11 @@ export function StylePanel({
 }: {
   style: StyleState;
   setStyle: (fn: (s: StyleState) => StyleState) => void;
+  onUndo?: () => void;
+  onRedo?: () => void;
+  onReset?: () => void;
+  canUndo?: boolean;
+  canRedo?: boolean;
   /** % of the code's modules the merged mark currently replaces, or null */
   mergePct: number | null;
   /** diagnostic when the uploaded mark can't produce a visible merge */
@@ -50,6 +60,14 @@ export function StylePanel({
   const logoEdgeId = useId();
   const frameStyleId = useId();
   const patch = (p: Partial<StyleState>) => setStyle((s) => ({ ...s, ...p }));
+  const isDefault = isDefaultStyle(style);
+  const handleReset = () => {
+    if (onReset) {
+      onReset();
+    } else {
+      setStyle(() => DEFAULT_STYLE);
+    }
+  };
 
   const applyLogo = (logo: string, doneMsg: string) => {
     /* Stitch needs no extra redundancy; Inlay erases data, so raise to H */
@@ -84,11 +102,59 @@ export function StylePanel({
   return (
     <IndustrialCard id="style" stripe="var(--t-accent)">
       <div className="p-5">
-        <div className="mb-4 flex items-center justify-between gap-3">
-          <h2 className="font-display text-[17px] font-black tracking-tight text-ink">02 · Make it yours</h2>
-          <Tele tone="accent">
-            <Palette size={11} /> updates live
-          </Tele>
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h2 className="font-display text-[17px] font-black tracking-tight text-ink whitespace-nowrap">
+              02 · Make it yours
+            </h2>
+            <Tele tone="accent">
+              <Palette size={11} /> updates live
+            </Tele>
+          </div>
+          <div className="flex shrink-0 items-center gap-1.5" role="group" aria-label="Style history controls">
+            <button
+              type="button"
+              onClick={onUndo}
+              disabled={!canUndo}
+              aria-label="Undo style change"
+              title="Undo (Ctrl/Cmd+Z)"
+              className={`inline-flex h-7 w-8 items-center justify-center rounded-full border-[1.5px] transition-colors ${
+                canUndo
+                  ? "cursor-pointer border-ink bg-surface text-ink hover:bg-surface2 active:translate-y-px"
+                  : "cursor-not-allowed border-line/70 bg-surface2/50 text-ink-muted opacity-45"
+              }`}
+            >
+              <Undo2 size={13} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={onRedo}
+              disabled={!canRedo}
+              aria-label="Redo style change"
+              title="Redo (Ctrl/Cmd+Shift+Z)"
+              className={`inline-flex h-7 w-8 items-center justify-center rounded-full border-[1.5px] transition-colors ${
+                canRedo
+                  ? "cursor-pointer border-ink bg-surface text-ink hover:bg-surface2 active:translate-y-px"
+                  : "cursor-not-allowed border-line/70 bg-surface2/50 text-ink-muted opacity-45"
+              }`}
+            >
+              <Redo2 size={13} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={handleReset}
+              disabled={isDefault}
+              title="Reset style to defaults"
+              className={`inline-flex h-7 items-center gap-1.5 rounded-full border-[1.5px] px-2.5 font-mono text-[10px] font-bold uppercase tracking-[0.08em] transition-colors ${
+                !isDefault
+                  ? "cursor-pointer border-ink bg-surface text-ink hover:bg-surface2 active:translate-y-px"
+                  : "cursor-not-allowed border-line/70 bg-surface2/50 text-ink-muted opacity-45"
+              }`}
+            >
+              <RotateCcw size={11} aria-hidden="true" />
+              Reset
+            </button>
+          </div>
         </div>
 
         {/* colours */}
@@ -247,7 +313,11 @@ export function StylePanel({
               />
             </span>
             {style.logo ? (
-              <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => patch({ logo: null })}>
+              <Pill
+                variant="ghost"
+                className="px-3.5! py-1.5! text-[10.5px]!"
+                onClick={() => patch({ logo: null, ...LOGO_STYLE_DEFAULTS })}
+              >
                 <Trash2 size={12} /> Remove
               </Pill>
             ) : (

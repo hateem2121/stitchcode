@@ -4,11 +4,18 @@ import * as decodeMod from "./decode";
 import { maxSafeInlayN } from "./qrSafety";
 import {
   DEFAULT_STYLE,
+  LOGO_STYLE_DEFAULTS,
+  STYLE_COALESCE_MS,
+  STYLE_HISTORY_MAX,
+  createStyleHistory,
   exportMargin,
+  isDefaultStyle,
   logoResolution,
   rasterizeLogoGrid,
   renderStyledSVG,
   resolveLogoRegion,
+  styleHistoryReducer,
+  stylesEqual,
   toExportRenderOptions,
   toRenderOptions,
   verifyQRCanvasDecode,
@@ -396,6 +403,193 @@ describe("style.ts", () => {
       expect(
         await verifyQRCanvasDecode(matrix, opts, payload, { px: 512, fallbackBg: "#ffffff" }),
       ).toEqual({ status: "error" });
+    });
+  });
+
+  describe("LOGO_STYLE_DEFAULTS, stylesEqual, and isDefaultStyle", () => {
+    it("matches DEFAULT_STYLE for all 7 logo adjustment fields", () => {
+      expect(LOGO_STYLE_DEFAULTS).toEqual({
+        logoMode: DEFAULT_STYLE.logoMode,
+        logoScale: DEFAULT_STYLE.logoScale,
+        logoThreshold: DEFAULT_STYLE.logoThreshold,
+        logoBrightness: DEFAULT_STYLE.logoBrightness,
+        logoContrast: DEFAULT_STYLE.logoContrast,
+        logoFade: DEFAULT_STYLE.logoFade,
+        logoEdge: DEFAULT_STYLE.logoEdge,
+      });
+    });
+
+    it("returns true for DEFAULT_STYLE and false when any of the 21 fields differs", () => {
+      expect(isDefaultStyle(DEFAULT_STYLE)).toBe(true);
+      expect(isDefaultStyle({ ...DEFAULT_STYLE })).toBe(true);
+      expect(stylesEqual(DEFAULT_STYLE, { ...DEFAULT_STYLE })).toBe(true);
+
+      const mutations: Array<Partial<StyleState>> = [
+        { ec: "H" },
+        { margin: 6 },
+        { fg: "#c22e12" },
+        { bg: "#fff6f0" },
+        { transparentBg: true },
+        { dotStyle: "dots" },
+        { cornerStyle: "rounded" },
+        { logo: "data:image/png;base64,AA" },
+        { logoMode: "inlay" },
+        { logoScale: 0.5 },
+        { logoThreshold: 0.7 },
+        { logoBrightness: 1.8 },
+        { logoContrast: 1.5 },
+        { logoFade: 0.4 },
+        { logoEdge: "crisp" },
+        { frameStyle: "bottom" },
+        { frameText: "ORDER NOW" },
+        { dotGain: 0.05 },
+        { pdfWidthMm: 80 },
+        { pdfCropMarks: false },
+        { exportPx: 2048 },
+      ];
+
+      expect(mutations).toHaveLength(Object.keys(DEFAULT_STYLE).length);
+      for (const patch of mutations) {
+        expect(isDefaultStyle({ ...DEFAULT_STYLE, ...patch })).toBe(false);
+      }
+    });
+  });
+
+  describe("styleHistoryReducer", () => {
+    it("skips no-op pushes where no field changed", () => {
+      const initial = createStyleHistory();
+      const same = styleHistoryReducer(initial, {
+        type: "push",
+        next: (s) => ({ ...s }),
+        now: 1000,
+      });
+      expect(same).toBe(initial);
+      expect(same.past).toHaveLength(0);
+    });
+
+    it("supports push, undo, redo, and clears redo stack on new push", () => {
+      let state = createStyleHistory();
+      state = styleHistoryReducer(state, {
+        type: "push",
+        next: (s) => ({ ...s, fg: "#c22e12", bg: "#fff6f0" }),
+        now: 1000,
+      });
+      state = styleHistoryReducer(state, {
+        type: "push",
+        next: (s) => ({ ...s, dotStyle: "dots" }),
+        now: 2000,
+      });
+      expect(state.past).toHaveLength(2);
+      expect(state.future).toHaveLength(0);
+
+      state = styleHistoryReducer(state, { type: "undo" });
+      expect(state.present.dotStyle).toBe("square");
+      expect(state.present.fg).toBe("#c22e12");
+      expect(state.past).toHaveLength(1);
+      expect(state.future).toHaveLength(1);
+
+      state = styleHistoryReducer(state, { type: "redo" });
+      expect(state.present.dotStyle).toBe("dots");
+      expect(state.past).toHaveLength(2);
+      expect(state.future).toHaveLength(0);
+
+      state = styleHistoryReducer(state, { type: "undo" });
+      state = styleHistoryReducer(state, {
+        type: "push",
+        next: (s) => ({ ...s, cornerStyle: "rounded" }),
+        now: 3000,
+      });
+      expect(state.future).toHaveLength(0);
+      expect(state.present.cornerStyle).toBe("rounded");
+
+      // Undo/redo on empty stacks are no-ops
+      const empty = createStyleHistory();
+      expect(styleHistoryReducer(empty, { type: "undo" })).toBe(empty);
+      expect(styleHistoryReducer(empty, { type: "redo" })).toBe(empty);
+    });
+
+    it("caps past history at STYLE_HISTORY_MAX (50) entries", () => {
+      let state = createStyleHistory();
+      for (let i = 1; i <= STYLE_HISTORY_MAX + 15; i++) {
+        state = styleHistoryReducer(state, {
+          type: "push",
+          next: (s) => ({ ...s, exportPx: 1000 + i }),
+          now: i * (STYLE_COALESCE_MS + 50),
+        });
+      }
+      expect(state.past).toHaveLength(STYLE_HISTORY_MAX);
+      expect(state.present.exportPx).toBe(1000 + STYLE_HISTORY_MAX + 15);
+      // Oldest retained snapshot is entry #15 (1015), not initial 1024
+      expect(state.past[0].exportPx).toBe(1015);
+    });
+
+    it("coalesces rapid updates to the same field within 350ms into one undo step", () => {
+      let state = createStyleHistory();
+      state = styleHistoryReducer(state, {
+        type: "push",
+        next: (s) => ({ ...s, margin: 5 }),
+        now: 1000,
+      });
+      state = styleHistoryReducer(state, {
+        type: "push",
+        next: (s) => ({ ...s, margin: 6 }),
+        now: 1100,
+      });
+      state = styleHistoryReducer(state, {
+        type: "push",
+        next: (s) => ({ ...s, margin: 7 }),
+        now: 1300,
+      });
+      expect(state.past).toHaveLength(1);
+      expect(state.past[0].margin).toBe(DEFAULT_STYLE.margin);
+      expect(state.present.margin).toBe(7);
+
+      // After the 350ms window, another margin change creates a new undo step
+      state = styleHistoryReducer(state, {
+        type: "push",
+        next: (s) => ({ ...s, margin: 8 }),
+        now: 1300 + STYLE_COALESCE_MS + 1,
+      });
+      expect(state.past).toHaveLength(2);
+      expect(state.past[1].margin).toBe(7);
+
+      // A different field within 350ms also creates a new undo step
+      state = styleHistoryReducer(state, {
+        type: "push",
+        next: (s) => ({ ...s, dotStyle: "rounded" }),
+        now: 1300 + STYLE_COALESCE_MS + 50,
+      });
+      expect(state.past).toHaveLength(3);
+
+      // Explicit coalesce: false always creates a new undo step
+      state = styleHistoryReducer(state, {
+        type: "push",
+        next: (s) => ({ ...s, dotStyle: "dots" }),
+        now: 1300 + STYLE_COALESCE_MS + 60,
+        coalesce: false,
+      });
+      expect(state.past).toHaveLength(4);
+    });
+
+    it("makes reset undoable and skips reset when already at DEFAULT_STYLE", () => {
+      const initial = createStyleHistory();
+      expect(styleHistoryReducer(initial, { type: "reset" })).toBe(initial);
+
+      let state = styleHistoryReducer(initial, {
+        type: "push",
+        next: (s) => ({ ...s, fg: "#c22e12", dotStyle: "dots", margin: 7 }),
+        now: 1000,
+      });
+      state = styleHistoryReducer(state, { type: "reset" });
+      expect(isDefaultStyle(state.present)).toBe(true);
+      expect(state.past).toHaveLength(2);
+      expect(state.future).toHaveLength(0);
+
+      // Undoing reset restores the customized style
+      state = styleHistoryReducer(state, { type: "undo" });
+      expect(state.present.fg).toBe("#c22e12");
+      expect(state.present.dotStyle).toBe("dots");
+      expect(state.present.margin).toBe(7);
     });
   });
 });
