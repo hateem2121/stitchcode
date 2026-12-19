@@ -111,8 +111,6 @@ function getBlockMap(version: number, ec: ECLevel): BlockMap {
 export interface InlaySafety {
   /** worst single block's consumed correction budget, in % (0–∞) */
   worstBlockPct: number;
-  /** true when the centered region reaches a finder + separator area */
-  finderOverlap: boolean;
   ok: boolean;
   reason: string | null;
 }
@@ -146,17 +144,16 @@ export function assessInlaySafety(matrix: QRMatrix, ec: ECLevel, regionN: number
   const worstBlockPct = map.blockBudget > 0 ? (worst / map.blockBudget) * 100 : Infinity;
 
   if (finderOverlap) {
-    return { worstBlockPct, finderOverlap, ok: false, reason: "reaches the finder patterns" };
+    return { worstBlockPct, ok: false, reason: "reaches the finder patterns" };
   }
   if (worstBlockPct >= WORST_BLOCK_BUDGET_PCT) {
     return {
       worstBlockPct,
-      finderOverlap,
       ok: false,
       reason: `would erase ${Math.round(worstBlockPct)}% of a correction block's budget (safe limit ${WORST_BLOCK_BUDGET_PCT}%)`,
     };
   }
-  return { worstBlockPct, finderOverlap, ok: true, reason: null };
+  return { worstBlockPct, ok: true, reason: null };
 }
 
 const maxSafeCache = new Map<string, number>();

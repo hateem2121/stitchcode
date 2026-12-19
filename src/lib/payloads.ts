@@ -18,14 +18,14 @@ export const QR_TYPE_META: Record<QRType, { label: string; short: string }> = {
   gs1: { label: "GS1 Digital Link", short: "GS1" },
 };
 
-export interface WifiForm {
+interface WifiForm {
   ssid: string;
   password: string;
   encryption: "WPA" | "WEP" | "nopass";
   hidden: boolean;
 }
 
-export interface VCardForm {
+interface VCardForm {
   firstName: string;
   lastName: string;
   org: string;
@@ -35,19 +35,19 @@ export interface VCardForm {
   website: string;
 }
 
-export interface EmailForm {
+interface EmailForm {
   to: string;
   subject: string;
   body: string;
 }
 
-export interface SmsForm {
+interface SmsForm {
   number: string;
   message: string;
 }
 
 /** GS1 Digital Link URI Syntax 1.6/1.7 (Sunrise 2027 retail & apparel tags). */
-export interface Gs1Form {
+interface Gs1Form {
   /** brand resolver domain, e.g. id.runapparel.com */
   domain: string;
   /** GTIN-8, GTIN-12 (UPC), GTIN-13 (EAN), or GTIN-14 */
@@ -145,7 +145,7 @@ export function gs1CheckDigit(digitsWithoutCheck: string): number {
   return (10 - (sum % 10)) % 10;
 }
 
-export type GtinResult =
+type GtinResult =
   | { ok: true; gtin14: string }
   | { ok: false; reason: string; expectedCheckDigit?: number };
 

@@ -22,16 +22,15 @@ import {
   type QRRenderOptions,
 } from "./qr";
 
-export interface PDFExportOptions {
+interface PDFExportOptions {
   /** Target physical trim width in millimetres (clamped to 20–300 mm). */
   widthMm: number;
   /** Draw registration crop marks & bleed around the trim box. */
   cropMarks: boolean;
-  /** Bleed margin in millimetres when `cropMarks` is enabled (default 3 mm). */
-  bleedMm?: number;
 }
 
 const MM_TO_PT = 72 / 25.4;
+const BLEED_MM = 3;
 const BEZIER_K = 0.55228475;
 
 const p = (n: number) => (Math.round(n * 1000) / 1000).toString();
@@ -156,7 +155,7 @@ export function renderPDF(
   const trimH = trimW * (layout.totalH / layout.totalW);
   const s = trimW / layout.totalW; // pt per module
 
-  const bleedPt = pdfOpts.cropMarks ? Math.max(0, pdfOpts.bleedMm ?? 3) * MM_TO_PT : 0;
+  const bleedPt = pdfOpts.cropMarks ? BLEED_MM * MM_TO_PT : 0;
   const markPadPt = pdfOpts.cropMarks ? 6 * MM_TO_PT : 0;
   const outerPad = bleedPt + markPadPt;
 
