@@ -56,6 +56,16 @@ test.describe("StitchCode Studio E2E", () => {
     // Real decode check succeeds on default code
     await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
 
+    // Built dist/index.html excludes vendor-fflate while dist/sw.js precaches lazy chunks
+    const distHtml = readFileSync("dist/index.html", "utf8");
+    const distSw = readFileSync("dist/sw.js", "utf8");
+    expect(distHtml).not.toMatch(/vendor-fflate/i);
+    expect(distHtml).not.toMatch(/BatchPanel/i);
+    expect(distHtml).not.toMatch(/assets\/pdf-[^"']+\.js/i);
+    expect(distSw).toMatch(/\.\/assets\/vendor-fflate-[^"']+\.js/);
+    expect(distSw).toMatch(/\.\/assets\/BatchPanel-[^"']+\.js/);
+    expect(distSw).toMatch(/\.\/assets\/pdf-[^"']+\.js/);
+
     expect(guards.outbound).toEqual([]);
     expect(guards.consoleErrors).toEqual([]);
     expect(guards.pageErrors).toEqual([]);
@@ -150,8 +160,19 @@ test.describe("StitchCode Studio E2E", () => {
     page,
   }) => {
     const guards = attachTelemetryGuards(page);
+    const lazyChunkRequests: string[] = [];
+
+    page.on("request", (req) => {
+      const url = req.url();
+      if (/\/assets\/(vendor-fflate|BatchPanel|pdf)-[^/]+\.js$/i.test(url)) {
+        lazyChunkRequests.push(url);
+      }
+    });
 
     await page.goto("/");
+
+    // Default Studio load must not fetch lazy Print Pro chunks
+    expect(lazyChunkRequests).toEqual([]);
 
     // Unlock Print Pro mode
     await page.getByRole("radio", { name: "Print Pro", exact: true }).click();
@@ -165,10 +186,15 @@ test.describe("StitchCode Studio E2E", () => {
     ).toBeVisible();
     await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
 
-    // Enable transparent paper + Bottom CTA frame and confirm code still scans
+    // Enable transparent paper + Bottom CTA frame and confirm non-Latin caption warning runs without fetching pdf.ts
     await page.getByRole("checkbox", { name: /Transparent paper/i }).check();
     await page.getByRole("radio", { name: "Bottom", exact: true }).click();
-    await expect(page.getByLabel("Frame caption text")).toBeVisible();
+    const captionInput = page.getByLabel("Frame caption text");
+    await expect(captionInput).toBeVisible();
+    await captionInput.fill("SCAN 🚀");
+    await expect(page.getByText(/PDF captions use Latin-1 Helvetica/i)).toBeVisible();
+    expect(lazyChunkRequests).toEqual([]);
+    await captionInput.fill("SCAN ME");
     await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
 
     // Trigger Save PDF and verify exact %PDF-1.4 binary header & structure
@@ -185,10 +211,16 @@ test.describe("StitchCode Studio E2E", () => {
     expect(pdfText).toContain("/TrimBox");
     expect(pdfText).toContain("%%EOF");
 
+    // pdf chunk was loaded on demand; BatchPanel and vendor-fflate still unloaded
+    expect(lazyChunkRequests.filter((u) => /\/assets\/pdf-[^/]+\.js$/i.test(u))).toHaveLength(1);
+    expect(lazyChunkRequests.some((u) => /BatchPanel|vendor-fflate/i.test(u))).toBe(false);
+
     // Switch to Batch CSV workspace, load 3-row demo, build ZIP, assert PK header
     await page.getByRole("radio", { name: "Batch CSV", exact: true }).click();
     await page.getByRole("button", { name: /Load 3-row demo/i }).click();
     await expect(page.getByText(/3 rows ready/i)).toBeVisible();
+    expect(lazyChunkRequests.some((u) => /BatchPanel/i.test(u))).toBe(true);
+    expect(lazyChunkRequests.some((u) => /vendor-fflate/i.test(u))).toBe(true);
 
     const [zipDownload] = await Promise.all([
       page.waitForEvent("download"),

@@ -11,7 +11,6 @@ import {
   renderCanvas,
   renderSVG,
 } from "../lib/qr";
-import { renderPDF } from "../lib/pdf";
 import {
   exportMargin,
   toExportRenderOptions,
@@ -365,9 +364,15 @@ export function PreviewPanel({
     toast("success", "SVG saved — compact vector paths, sharp at any size");
   };
 
-  const onDownloadPdf = () => {
-    if (!effectiveMatrix) return;
+  const [pdfExporting, setPdfExporting] = useState(false);
+  const pdfExportingRef = useRef(false);
+
+  const onDownloadPdf = async () => {
+    if (!effectiveMatrix || pdfExportingRef.current) return;
+    pdfExportingRef.current = true;
+    setPdfExporting(true);
     try {
+      const { renderPDF } = await import("../lib/pdf");
       const pdfBytes = renderPDF(effectiveMatrix, exportOpts(), {
         widthMm: style.pdfWidthMm,
         cropMarks: style.pdfCropMarks,
@@ -381,6 +386,9 @@ export function PreviewPanel({
       );
     } catch {
       toast("error", "PDF export failed — try again");
+    } finally {
+      pdfExportingRef.current = false;
+      setPdfExporting(false);
     }
   };
 
@@ -708,10 +716,11 @@ export function PreviewPanel({
                 <Pill
                   variant="dark"
                   onClick={onDownloadPdf}
-                  disabled={!effectiveMatrix}
+                  disabled={!effectiveMatrix || pdfExporting}
+                  aria-busy={pdfExporting || undefined}
                   className="px-3.5! py-1.5! text-[10.5px]!"
                 >
-                  <FileText size={13} aria-hidden="true" /> Save PDF
+                  <FileText size={13} aria-hidden="true" /> {pdfExporting ? "Saving PDF…" : "Save PDF"}
                 </Pill>
               </div>
               {setStyle && (

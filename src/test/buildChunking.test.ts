@@ -50,6 +50,9 @@ describe("production bundle chunking", () => {
 
     expect(modulepreloads.some((href) => /dompurify/i.test(href))).toBe(true);
     expect(modulepreloads.some((href) => /barcode-detector|zxing-wasm/i.test(href))).toBe(false);
+    expect(modulepreloads.some((href) => /vendor-fflate/i.test(href))).toBe(false);
+    expect(modulepreloads.some((href) => /BatchPanel/i.test(href))).toBe(false);
+    expect(modulepreloads.some((href) => /assets\/pdf-[^/]+\.js$/i.test(href))).toBe(false);
 
     const entryChunk = outputs.find(
       (item): item is OutputChunk => item.type === "chunk" && item.isEntry,
@@ -59,7 +62,13 @@ describe("production bundle chunking", () => {
     expect(entryChunk!.imports.some((file) => /barcode-detector|zxing-wasm/i.test(file))).toBe(
       false,
     );
+    expect(entryChunk!.imports.some((file) => /vendor-fflate|BatchPanel/i.test(file))).toBe(false);
+    expect(entryChunk!.imports.some((file) => /assets\/pdf-[^/]+\.js$/i.test(file))).toBe(false);
     expect(entryChunk!.dynamicImports.some((file) => /vendor-barcode-detector/.test(file))).toBe(
+      true,
+    );
+    expect(entryChunk!.dynamicImports.some((file) => /BatchPanel/.test(file))).toBe(true);
+    expect(entryChunk!.dynamicImports.some((file) => /assets\/pdf-[^/]+\.js$/i.test(file))).toBe(
       true,
     );
 
@@ -68,5 +77,34 @@ describe("production bundle chunking", () => {
         item.type === "chunk" && /vendor-barcode-detector/.test(item.fileName),
     );
     expect(lazyDecoderChunk).toBeDefined();
+
+    const lazyFflateChunk = outputs.find(
+      (item): item is OutputChunk => item.type === "chunk" && /vendor-fflate/.test(item.fileName),
+    );
+    const lazyBatchChunk = outputs.find(
+      (item): item is OutputChunk => item.type === "chunk" && /BatchPanel/.test(item.fileName),
+    );
+    const lazyPdfChunk = outputs.find(
+      (item): item is OutputChunk =>
+        item.type === "chunk" && /assets\/pdf-[^/]+\.js$/i.test(item.fileName),
+    );
+    expect(lazyFflateChunk).toBeDefined();
+    expect(lazyBatchChunk).toBeDefined();
+    expect(lazyPdfChunk).toBeDefined();
+
+    const swAsset = outputs.find(
+      (item): item is OutputAsset => item.type === "asset" && item.fileName === "sw.js",
+    );
+    expect(swAsset).toBeDefined();
+    const swSource =
+      typeof swAsset!.source === "string"
+        ? swAsset!.source
+        : new TextDecoder().decode(swAsset!.source);
+    const precacheMatch = swSource.match(/const\s+PRECACHE_ASSETS\s*=\s*(\[[^\n]*\]);/);
+    expect(precacheMatch).not.toBeNull();
+    const precacheAssets = JSON.parse(precacheMatch![1]) as string[];
+    expect(precacheAssets).toContain(`./${lazyFflateChunk!.fileName}`);
+    expect(precacheAssets).toContain(`./${lazyBatchChunk!.fileName}`);
+    expect(precacheAssets).toContain(`./${lazyPdfChunk!.fileName}`);
   }, 30_000);
 });

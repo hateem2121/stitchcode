@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PreviewPanel } from "./PreviewPanel";
 import { DEFAULT_STYLE } from "../lib/style";
@@ -271,5 +271,51 @@ describe("PreviewPanel component", () => {
     expect(viewport).not.toHaveClass("bg-checkerboard");
     expect(viewport).toHaveClass("sub-kraft");
     expect(lens).not.toHaveClass("bg-checkerboard");
+  });
+
+  it("dynamically loads pdf.ts on Save PDF, prevents duplicate clicks, and shows error toast on failure", async () => {
+    const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:pdf-test");
+    const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          setStyle={vi.fn()}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+          proMode
+        />
+      </ToastProvider>,
+    );
+
+    const savePdfBtn = screen.getByRole("button", { name: /Save PDF/i });
+    // Trigger two rapid clicks; in-flight guard should only trigger one download
+    fireEvent.click(savePdfBtn);
+    fireEvent.click(savePdfBtn);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Vector PDF saved at 50 mm/i)).toBeInTheDocument();
+    });
+    expect(createUrlSpy).toHaveBeenCalledTimes(1);
+
+    // Simulate failure during PDF export and verify error toast is shown
+    const pdfMod = await import("../lib/pdf");
+    const renderPdfSpy = vi.spyOn(pdfMod, "renderPDF").mockImplementationOnce(() => {
+      throw new Error("chunk or render failure");
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Save PDF/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/PDF export failed — try again/i)).toBeInTheDocument();
+    });
+
+    renderPdfSpy.mockRestore();
+    createUrlSpy.mockRestore();
+    revokeUrlSpy.mockRestore();
   });
 });

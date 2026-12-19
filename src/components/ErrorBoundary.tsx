@@ -3,6 +3,8 @@ import { AlertTriangle, RotateCcw } from "lucide-react";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
+  onReset?: () => void;
+  compact?: boolean;
 }
 
 interface ErrorBoundaryState {
@@ -21,6 +23,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   }
 
   handleReset = () => {
+    this.props.onReset?.();
     this.setState((prev) => ({
       hasError: false,
       resetCount: prev.resetCount + 1,
@@ -33,7 +36,7 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
         <section
           role="alert"
           aria-live="assertive"
-          className="mx-auto max-w-6xl px-5 py-16 sm:px-8"
+          className={this.props.compact ? "w-full" : "mx-auto max-w-6xl px-5 py-16 sm:px-8"}
         >
           <div className="mx-auto max-w-xl overflow-hidden rounded-[14px] border-[1.5px] border-ink bg-surface shadow-brutal">
             <div className="flex h-[7px] w-full items-stretch bg-danger">

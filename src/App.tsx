@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { motion, MotionConfig, animate } from "motion/react";
 import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
 import { sanitizeSvg } from "./lib/sanitizeSvg";
@@ -20,7 +20,6 @@ import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, renderStyledSVG, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
-import { BatchPanel } from "./components/BatchPanel";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
 import { usePrefersReducedMotion } from "./lib/usePrefersReducedMotion";
@@ -39,6 +38,30 @@ import {
   loadHistory,
   saveHistory,
 } from "./lib/history";
+
+const loadBatchPanel = () =>
+  import("./components/BatchPanel").then((m) => ({ default: m.BatchPanel }));
+
+let LazyBatchPanel = lazy(loadBatchPanel);
+
+function resetLazyBatchPanel() {
+  LazyBatchPanel = lazy(loadBatchPanel);
+}
+
+function BatchPanelFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-busy="true"
+      className="rounded-[14px] border-[1.5px] border-ink bg-surface p-6 shadow-brutal-sm"
+    >
+      <p className="font-mono text-[12px] font-bold uppercase tracking-[0.08em] text-ink-dim">
+        Loading Batch CSV workspace…
+      </p>
+    </div>
+  );
+}
 
 /* ------------------------------------------------------------------ */
 /* History helpers                                                     */
@@ -852,7 +875,11 @@ function Workbench() {
         {proMode && workspace === "batch" ? (
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
             <Reveal className="min-w-0">
-              <BatchPanel style={style} />
+              <ErrorBoundary compact onReset={resetLazyBatchPanel}>
+                <Suspense fallback={<BatchPanelFallback />}>
+                  <LazyBatchPanel style={style} />
+                </Suspense>
+              </ErrorBoundary>
             </Reveal>
             <Reveal className="min-w-0">
               <StylePanel

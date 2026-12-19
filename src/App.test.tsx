@@ -101,13 +101,13 @@ describe("App component & progressive disclosure", () => {
 
     // Enter Batch CSV view, then toggle back to Studio — resets cleanly to Single + Link
     fireEvent.click(screen.getByRole("radio", { name: /Batch CSV/i }));
-    expect(screen.getByText(/Load 3-row demo/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Load 3-row demo/i, {}, { timeout: 10_000 })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("radio", { name: /^Studio$/i }));
     expect(window.localStorage.getItem("stitchcode:mode")).toBe("studio");
     expect(screen.queryByText(/Load 3-row demo/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: /GS1/i })).not.toBeInTheDocument();
-  });
+  }, 15_000);
 
   it("auto-activates Print Pro when restoring a saved GS1 or framed build from history", async () => {
     await openVault();

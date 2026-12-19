@@ -3,7 +3,7 @@ import { ArrowDownUp, Upload, Trash2, TriangleAlert, Palette, Sparkles } from "l
 import type { ECLevel, DotStyle, CornerStyle, LogoEdge, FrameStyle } from "../lib/qr";
 import { EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
 import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
-import { sanitizePdfText } from "../lib/pdf";
+import { sanitizePdfText } from "../lib/pdfText";
 import type { StyleState } from "../lib/style";
 import { SAMPLE_LOGO_URL } from "../lib/sample";
 import { ColorField, IndustrialCard, Pill, Seg, SelectField, SliderRow, Tele, Tip, useToast } from "./ui";

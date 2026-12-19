@@ -17,6 +17,9 @@ import {
   type QRMatrix,
   type QRRenderOptions,
 } from "./qr";
+import { sanitizePdfText, stripUnsupportedPdfChars } from "./pdfText";
+
+export { sanitizePdfText } from "./pdfText";
 
 interface PDFExportOptions {
   /** Target physical trim width in millimetres (clamped to 20–300 mm). */
@@ -34,44 +37,6 @@ const p = (n: number) => (Math.round(n * 1000) / 1000).toString();
 function rgbOps(hex: string): string {
   const [r, g, b] = hexToRgb(hex);
   return `${p(r / 255)} ${p(g / 255)} ${p(b / 255)}`;
-}
-
-function isWinAnsiPrintable(ch: string): boolean {
-  const cp = ch.codePointAt(0) ?? 0;
-  return (cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff);
-}
-
-function stripUnsupportedPdfChars(raw: string): string {
-  let out = "";
-  for (const ch of raw) {
-    if (isWinAnsiPrintable(ch)) out += ch;
-  }
-  return out;
-}
-
-/**
- * Sanitizes text for PDF 1.4 Type 1 `/WinAnsiEncoding` strings and escapes
- * PDF string delimiters `(`, `)`, and `\`. Characters outside Latin-1
- * printable range (`0x20–0x7E`, `0xA0–0xFF`) are dropped cleanly and flagged.
- */
-export function sanitizePdfText(raw: string): {
-  text: string;
-  charCount: number;
-  hadUnsupportedChars: boolean;
-} {
-  let out = "";
-  let charCount = 0;
-  let hadUnsupportedChars = false;
-  for (const ch of raw) {
-    if (!isWinAnsiPrintable(ch)) {
-      hadUnsupportedChars = true;
-      continue;
-    }
-    charCount++;
-    if (ch === "\\" || ch === "(" || ch === ")") out += `\\${ch}`;
-    else out += ch;
-  }
-  return { text: out, charCount, hadUnsupportedChars };
 }
 
 function pdfRect(x: number, yTop: number, w: number, h: number, originX: number, trimTop: number, s: number): string {
