@@ -1,13 +1,19 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import App from "../App";
 import { FAQ } from "../components/Sections";
+import { __resetVaultForTests } from "../lib/crypto";
 import {
   DEFAULT_SITE_URL,
   FAQS,
   ORGANIZATION,
+  PAYLOAD_FORMATS,
+  PRINT_PRO_CAPABILITIES,
   buildJsonLdGraph,
+  buildLlmsFullTxt,
+  buildLlmsTxt,
   buildSitemapXml,
   normalizeSiteUrl,
   serializeJsonLd,
@@ -20,7 +26,7 @@ const PACKAGE_JSON = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "u
 };
 
 interface JsonLdNode {
-  "@type": string;
+  "@type": string | string[];
   "@id"?: string;
   [key: string]: unknown;
 }
@@ -30,34 +36,91 @@ interface JsonLdGraph {
   "@graph": JsonLdNode[];
 }
 
+function getTypeKey(type: string | string[]): string {
+  return Array.isArray(type) ? type.join(",") : type;
+}
+
+function assertPrintProFeatureCoverage(text: string) {
+  expect(text).toMatch(/GS1 Digital Link/i);
+  expect(text).toMatch(/Sunrise 2027/i);
+  expect(text).toMatch(/ISO\/IEC 15415:2024/i);
+  expect(text).toMatch(/dot-gain/i);
+  expect(text).toMatch(/CTA frames/i);
+  expect(text).toMatch(/Vector PDF 1\.4/i);
+  expect(text).toMatch(/bleed/i);
+  expect(text).toMatch(/crop marks/i);
+  expect(text).toMatch(/Batch CSV\/TSV/i);
+  expect(text).toMatch(/500/);
+}
+
 function assertValidJsonLdGraph(graph: JsonLdGraph, expectedVersion: string, expectedSiteUrl: string) {
   expect(graph["@context"]).toBe("https://schema.org");
   expect(Array.isArray(graph["@graph"])).toBe(true);
 
   const byType = new Map<string, JsonLdNode>();
   for (const node of graph["@graph"]) {
-    byType.set(node["@type"], node);
+    byType.set(getTypeKey(node["@type"]), node);
   }
 
   expect([...byType.keys()].sort()).toEqual([
     "FAQPage",
     "Organization",
-    "SoftwareApplication",
+    "SoftwareApplication,WebApplication",
     "WebSite",
   ]);
 
   const org = byType.get("Organization")!;
   expect(org.name).toBe(ORGANIZATION.name);
   expect(org["@id"]).toBe(`${expectedSiteUrl}#organization`);
+  expect(org.url).toBe(expectedSiteUrl);
+  expect(org.email).toBeUndefined();
+  expect(org.contactPoint).toEqual({
+    "@type": "ContactPoint",
+    contactType: "technical support",
+    url: ORGANIZATION.contactUrl,
+  });
+  expect(org.logo).toEqual({
+    "@type": "ImageObject",
+    url: `${expectedSiteUrl}icons/icon-512.png`,
+    width: 512,
+    height: 512,
+  });
+  expect(org.sameAs).toEqual([expectedSiteUrl, "https://github.com/RUN-APPAREL/stitchcode"]);
 
   const website = byType.get("WebSite")!;
   expect(website.url).toBe(expectedSiteUrl);
   expect(website.publisher).toEqual({ "@id": `${expectedSiteUrl}#organization` });
 
-  const software = byType.get("SoftwareApplication")!;
+  const software = byType.get("SoftwareApplication,WebApplication")!;
+  expect(software["@type"]).toEqual(["SoftwareApplication", "WebApplication"]);
+  expect(software["@id"]).toBe(`${expectedSiteUrl}#software`);
   expect(software.softwareVersion).toBe(expectedVersion);
   expect(software.url).toBe(expectedSiteUrl);
   expect(software.publisher).toEqual({ "@id": `${expectedSiteUrl}#organization` });
+  expect(software.image).toEqual({
+    "@type": "ImageObject",
+    url: `${expectedSiteUrl}og-image.png`,
+    width: 1200,
+    height: 630,
+  });
+  expect(typeof software.browserRequirements).toBe("string");
+  expect((software.browserRequirements as string).length).toBeGreaterThan(0);
+  expect(software.softwareHelp).toEqual({
+    "@type": "CreativeWork",
+    url: `${expectedSiteUrl}llms-full.txt`,
+  });
+  expect(typeof software.keywords).toBe("string");
+  expect((software.keywords as string).length).toBeGreaterThan(0);
+
+  const serialized = JSON.stringify(graph);
+  expect(serialized).not.toContain("raw.githubusercontent.com");
+  expect(serialized).not.toContain("stitchcode.com");
+
+  const featureList = software.featureList as string[];
+  expect(Array.isArray(featureList)).toBe(true);
+  const featureText = featureList.join("\n");
+  expect(featureText).toMatch(/Eight payload formats/i);
+  assertPrintProFeatureCoverage(featureText);
 
   const faqPage = byType.get("FAQPage")!;
   expect(faqPage.isPartOf).toEqual({ "@id": `${expectedSiteUrl}#website` });
@@ -76,9 +139,30 @@ function assertValidJsonLdGraph(graph: JsonLdGraph, expectedVersion: string, exp
 }
 
 describe("SEO structured data, sitemap, and AI manifests", () => {
-  it("generates a valid linked schema.org @graph synced with package.json and FAQS", () => {
+  const originalMatchMedia = window.matchMedia;
+
+  beforeEach(() => {
+    window.localStorage.clear();
+    __resetVaultForTests();
+  });
+
+  afterEach(() => {
+    window.matchMedia = originalMatchMedia;
+    vi.restoreAllMocks();
+  });
+
+  it("generates a valid linked schema.org @graph synced with package.json, Print Pro capabilities, and FAQS", () => {
+    expect(PAYLOAD_FORMATS).toHaveLength(8);
+    expect(PRINT_PRO_CAPABILITIES.length).toBeGreaterThanOrEqual(5);
     const graph = buildJsonLdGraph(PACKAGE_JSON.version, DEFAULT_SITE_URL) as unknown as JsonLdGraph;
     assertValidJsonLdGraph(graph, PACKAGE_JSON.version, DEFAULT_SITE_URL);
+
+    // Custom siteUrl without trailing slash resolves same-origin assets cleanly without double slashes
+    const customGraph = buildJsonLdGraph(
+      PACKAGE_JSON.version,
+      "https://example.com/stitchcode",
+    ) as unknown as JsonLdGraph;
+    assertValidJsonLdGraph(customGraph, PACKAGE_JSON.version, "https://example.com/stitchcode/");
   });
 
   it("normalizes canonical URLs with a single trailing slash", () => {
@@ -119,23 +203,37 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(screen.getByText(FAQS[0].a)).toBeInTheDocument();
   });
 
-  it("emits valid sitemap.xml markup with canonical absolute URLs", () => {
-    const xml = buildSitemapXml("https://example.com/app", [
-      { path: "/", changefreq: "weekly", priority: "1.0" },
-      { path: "/guide", changefreq: "monthly", priority: "0.8" },
-    ]);
+  it("emits valid sitemap.xml markup with canonical absolute URLs and lastmod timestamps", () => {
+    const xml = buildSitemapXml(
+      "https://example.com/app",
+      [
+        { path: "/", lastmod: "2026-06-15", changefreq: "weekly", priority: "1.0" },
+        { path: "/guide", changefreq: "monthly", priority: "0.8" },
+      ],
+      "2026-06-01",
+    );
 
     expect(xml).toContain('<?xml version="1.0" encoding="UTF-8"?>');
     expect(xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
     expect(xml).toContain("<loc>https://example.com/app/</loc>");
+    expect(xml).toContain("<lastmod>2026-06-15</lastmod>");
     expect(xml).toContain("<loc>https://example.com/app/guide</loc>");
+    expect(xml).toContain("<lastmod>2026-06-01</lastmod>");
     expect(xml).toContain("</urlset>");
+
+    // Omitting lastmod and defaultLastmod falls back to current UTC YYYY-MM-DD
+    const fallbackXml = buildSitemapXml("https://example.com/app", [{ path: "/" }]);
+    expect(fallbackXml).toMatch(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
+    expect(fallbackXml).not.toContain("<lastmod></lastmod>");
   });
 
-  it("keeps robots.txt, llms.txt, and llms-full.txt consistent with canonical URLs", () => {
+  it("generates llms.txt and llms-full.txt from single-source metadata without static public/ duplicates", () => {
+    expect(existsSync(path.join(ROOT, "public/llms.txt"))).toBe(false);
+    expect(existsSync(path.join(ROOT, "public/llms-full.txt"))).toBe(false);
+
     const robots = readFileSync(path.join(ROOT, "public/robots.txt"), "utf8");
-    const llms = readFileSync(path.join(ROOT, "public/llms.txt"), "utf8");
-    const llmsFull = readFileSync(path.join(ROOT, "public/llms-full.txt"), "utf8");
+    const llms = buildLlmsTxt(PACKAGE_JSON.version, DEFAULT_SITE_URL);
+    const llmsFull = buildLlmsFullTxt(PACKAGE_JSON.version, DEFAULT_SITE_URL);
 
     expect(robots).toMatch(/^User-agent:\s*\*/m);
     expect(robots).toMatch(/^Allow:\s*\//m);
@@ -143,16 +241,80 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
 
     expect(llms).toContain("# RUN STITCHCODE");
     expect(llms).toContain(DEFAULT_SITE_URL);
+    expect(llms).toContain(`Version: ${PACKAGE_JSON.version}`);
     expect(llms).toContain("ISO 18004");
     expect(llms).toContain("llms-full.txt");
+    expect(llms).toMatch(/8 payload types/i);
+    assertPrintProFeatureCoverage(llms);
 
     expect(llmsFull).toContain("# RUN STITCHCODE");
     expect(llmsFull).toContain(DEFAULT_SITE_URL);
+    expect(llmsFull).toContain(`Version: ${PACKAGE_JSON.version}`);
+    expect(llmsFull).toContain(ORGANIZATION.contactUrl);
+    expect(llmsFull).not.toContain("support@stitchcode.com");
     expect(llmsFull).toContain("ISO 18004");
+    expect(llmsFull).toContain("llms.txt");
+    expect(llmsFull).toMatch(/Eight Payload Builders/i);
+    assertPrintProFeatureCoverage(llmsFull);
     for (const item of FAQS) {
       expect(llmsFull).toContain(item.q);
+      expect(llmsFull).toContain(item.a);
     }
   });
+
+  it("describes PNG, SVG, Vector PDF, and batch capabilities in manifest.webmanifest", () => {
+    const manifest = JSON.parse(
+      readFileSync(path.join(ROOT, "public/manifest.webmanifest"), "utf8"),
+    ) as { description: string };
+
+    expect(manifest.description).toMatch(/PNG/i);
+    expect(manifest.description).toMatch(/SVG/i);
+    expect(manifest.description).toMatch(/Vector PDF/i);
+    expect(manifest.description).toMatch(/batch/i);
+  });
+
+  it("exposes 8 payload types and a crawlable Print Pro summary in default Studio DOM", async () => {
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: () => true,
+    })) as unknown as typeof window.matchMedia;
+
+    render(<App />);
+    await act(async () => {});
+
+    // Default studioMode stays "studio"
+    expect(screen.getByRole("radio", { name: "Studio" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("radio", { name: "Print Pro" })).toHaveAttribute("aria-checked", "false");
+
+    // Hero stat displays 8 ways to share
+    const waysLabel = screen.getByText("ways to share");
+    expect(waysLabel.parentElement).toHaveTextContent("8");
+
+    // Crawlable Print Pro capability summary is rendered in default Studio mode
+    const summary = screen.getByRole("complementary", { name: /Print Pro capabilities/i });
+    const summaryText = summary.textContent ?? "";
+    expect(summaryText).toMatch(/GS1 Digital Link 1\.6\/1\.7/i);
+    expect(summaryText).toMatch(/Sunrise 2027/i);
+    expect(summaryText).toMatch(/ISO\/IEC 15415:2024/i);
+    expect(summaryText).toMatch(/dot-gain/i);
+    expect(summaryText).toMatch(/CTA frames/i);
+    expect(summaryText).toMatch(/Vector PDF 1\.4/i);
+    expect(summaryText).toMatch(/bleed/i);
+    expect(summaryText).toMatch(/crop marks/i);
+    expect(summaryText).toMatch(/CSV\/TSV/i);
+    expect(summaryText).toMatch(/500/);
+
+    // Direct switch button activates Print Pro
+    fireEvent.click(within(summary).getByRole("button", { name: /Switch to Print Pro/i }));
+    expect(screen.getByRole("radio", { name: "Print Pro" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByRole("tab", { name: /GS1/i })).toBeInTheDocument();
+  }, 15_000);
 
   it("preserves strict script-src CSP without unsafe-inline in index.html and nginx.conf", () => {
     const indexHtml = readFileSync(path.join(ROOT, "index.html"), "utf8");
@@ -195,12 +357,17 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
 
     const distSitemap = readFileSync(path.join(ROOT, "dist/sitemap.xml"), "utf8");
     expect(distSitemap).toContain(`<loc>${DEFAULT_SITE_URL}</loc>`);
+    expect(distSitemap).toMatch(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
     expect(distSitemap).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
 
     const distRobots = readFileSync(path.join(ROOT, "dist/robots.txt"), "utf8");
     expect(distRobots).toContain(`Sitemap: ${DEFAULT_SITE_URL}sitemap.xml`);
 
-    expect(existsSync(path.join(ROOT, "dist/llms.txt"))).toBe(true);
-    expect(existsSync(path.join(ROOT, "dist/llms-full.txt"))).toBe(true);
+    const distLlms = readFileSync(path.join(ROOT, "dist/llms.txt"), "utf8");
+    const distLlmsFull = readFileSync(path.join(ROOT, "dist/llms-full.txt"), "utf8");
+    expect(distLlms).toBe(buildLlmsTxt(PACKAGE_JSON.version, DEFAULT_SITE_URL));
+    expect(distLlmsFull).toBe(buildLlmsFullTxt(PACKAGE_JSON.version, DEFAULT_SITE_URL));
+    assertPrintProFeatureCoverage(distLlms);
+    assertPrintProFeatureCoverage(distLlmsFull);
   });
 });

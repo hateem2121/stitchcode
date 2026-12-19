@@ -19,21 +19,46 @@
   --color-ok: var(--t-ok);
   --color-warn: var(--t-warn);
   --color-danger: var(--t-danger);
+  --color-ok-inv: var(--t-ok-inv);
+  --color-warn-inv: var(--t-warn-inv);
+  --color-danger-inv: var(--t-danger-inv);
+  --color-info-inv: var(--t-info-inv);
 
   --font-display: "Inter Variable", "Inter", system-ui, sans-serif;
   --font-body: "Inter Variable", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
 
-  --shadow-brutal: 4px 4px 0 0 var(--t-ink);
-  --shadow-brutal-sm: 2.5px 2.5px 0 0 var(--t-ink);
+  /* Studio type scale (10px minimum floor) */
+  --text-micro: 0.625rem;
+  --text-micro--line-height: 1.35;
+  --text-label: 0.6875rem;
+  --text-label--line-height: 1.4;
+  --text-caption: 0.75rem;
+  --text-caption--line-height: 1.45;
+  --text-body: 0.8125rem;
+  --text-body--line-height: 1.5;
+  --text-lead: 0.9375rem;
+  --text-lead--line-height: 1.45;
+  --text-title: 1.0625rem;
+  --text-title--line-height: 1.25;
+
+  --shadow-brutal: 4px 4px 0 0 var(--t-shadow, var(--t-ink));
+  --shadow-brutal-sm: 2.5px 2.5px 0 0 var(--t-shadow, var(--t-ink));
   --shadow-brutal-accent: 4px 4px 0 0 var(--t-accent);
 }
 
-/* Semantic tokens shared across every palette (tuned for ≥ 4.5:1 on light fields) */
+/* Semantic tokens shared across light palettes (tuned for ≥ 4.5:1 on light fields) */
 :root {
   --t-ok: #0b6e42;
   --t-warn: #8a5000;
   --t-danger: #b33632;
+  /* Inverted status tokens tuned for dark bg-ink surfaces (toasts, banners) */
+  --t-ok-inv: #4ade80;
+  --t-warn-inv: #fbbf24;
+  --t-danger-inv: #f87171;
+  --t-info-inv: var(--t-accent);
+  --t-checker-a: #e7e5dc;
+  --t-checker-b: #f7f6f1;
 }
 
 /* ---------------------- 1 · Comelea Alpine (default) ---------------- */
@@ -120,6 +145,34 @@
   --t-accent2: #005151;
   --t-glow: rgba(232, 69, 40, 0.4);
   color-scheme: light;
+}
+
+/* ---------------------- 6 · Charcoal & Coral (dark) ----------------- */
+[data-theme="charcoal"] {
+  --t-bg: #121316;
+  --t-surface: #1c1e24;
+  --t-surface2: #23262e;
+  --t-ink: #f3f4f6;
+  --t-ink-dim: #c5cad3;
+  --t-ink-muted: #9ca3af; /* ≥ 6:1 on --t-bg, --t-surface, --t-surface2 */
+  --t-line: rgba(243, 244, 246, 0.34); /* ≥ 3.3:1 UI border contrast on dark surfaces */
+  --t-line-soft: rgba(243, 244, 246, 0.14);
+  --t-accent: #ff5a36;
+  --t-accent-ink: #0b0c0e; /* ≥ 6.3:1 on --t-accent */
+  --t-accent2: #7aa2ff; /* ≥ 6.5:1 on --t-bg and --t-surface */
+  --t-glow: rgba(255, 90, 54, 0.42);
+  --t-shadow: #0b0c0e;
+  --t-ok: #34d399;
+  --t-warn: #fbbf24;
+  --t-danger: #f87171;
+  /* Inverted status tokens tuned for light bg-ink surfaces in dark mode */
+  --t-ok-inv: #047857;
+  --t-warn-inv: #92400e;
+  --t-danger-inv: #b91c1c;
+  --t-info-inv: #c23616;
+  --t-checker-a: #2a2d35;
+  --t-checker-b: #363a45;
+  color-scheme: dark;
 }
 
 /* ------------------------------------------------------------------ */
@@ -242,7 +295,7 @@ body {
   border-radius: 999px;
   background: var(--t-accent);
   border: 2px solid var(--t-ink);
-  box-shadow: 2px 2px 0 0 var(--t-ink);
+  box-shadow: 2px 2px 0 0 var(--t-shadow, var(--t-ink));
   cursor: grab;
   transition: transform 0.15s ease;
 }
@@ -265,7 +318,7 @@ body {
   border-radius: 999px;
   background: var(--t-accent);
   border: 2px solid var(--t-ink);
-  box-shadow: 2px 2px 0 0 var(--t-ink);
+  box-shadow: 2px 2px 0 0 var(--t-shadow, var(--t-ink));
   cursor: grab;
 }
 
@@ -311,6 +364,78 @@ body {
     repeating-linear-gradient(90deg, rgba(140, 150, 166, 0.14) 0 2px, transparent 2px 4px);
 }
 
+/* Transparency checkerboard cue (adapts to light & dark themes) */
+.bg-checkerboard {
+  background-color: var(--t-checker-a);
+  background-image:
+    linear-gradient(45deg, var(--t-checker-b) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--t-checker-b) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--t-checker-b) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--t-checker-b) 75%);
+  background-size: 20px 20px;
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+}
+.bg-checkerboard-sm {
+  background-color: var(--t-checker-a);
+  background-image:
+    linear-gradient(45deg, var(--t-checker-b) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--t-checker-b) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--t-checker-b) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--t-checker-b) 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+}
+
+/* Service-worker update banner — themed with studio tokens */
+.sw-update-bar {
+  position: fixed;
+  top: 76px;
+  right: 16px;
+  z-index: 85;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 999px;
+  border: 1.5px solid var(--t-ink);
+  background-color: var(--t-ink);
+  color: var(--t-bg);
+  font-family: var(--font-body);
+  font-size: var(--text-body);
+  font-weight: 700;
+  box-shadow: var(--shadow-brutal-accent);
+}
+.sw-update-btn {
+  border: 1.5px solid var(--t-bg);
+  background-color: var(--t-accent);
+  color: var(--t-accent-ink);
+  border-radius: 999px;
+  padding: 4px 12px;
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+.sw-update-dismiss {
+  border: none;
+  background: transparent;
+  color: var(--t-bg);
+  opacity: 0.78;
+  cursor: pointer;
+  font-family: var(--font-mono);
+  font-size: var(--text-label);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+}
+.sw-update-dismiss:hover {
+  opacity: 1;
+}
+
 /* ------------------------------------------------------------------ */
 /* Motion keyframes                                                    */
 /* ------------------------------------------------------------------ */
@@ -339,11 +464,26 @@ body {
   animation: popin 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 @keyframes pulse-dot {
-  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 var(--t-glow); }
-  50% { opacity: 0.55; box-shadow: 0 0 0 5px transparent; }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+@keyframes pulse-dot-ring {
+  0% { transform: scale(1); opacity: 0.75; }
+  50% { transform: scale(2.4); opacity: 0; }
+  100% { transform: scale(2.4); opacity: 0; }
 }
 .pulse-dot {
+  position: relative;
   animation: pulse-dot 1.8s ease-in-out infinite;
+}
+.pulse-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: var(--t-glow);
+  pointer-events: none;
+  animation: pulse-dot-ring 1.8s ease-in-out infinite;
 }
 @keyframes spin-slow {
   to { transform: rotate(360deg); }
@@ -362,14 +502,15 @@ body {
 }
 /* Periodic scan sweep across the live proof */
 @keyframes scan-sweep {
-  0% { top: -20%; opacity: 0; }
+  0% { transform: translateY(-100%); opacity: 0; }
   7% { opacity: 1; }
-  24% { top: 104%; opacity: 0; }
-  100% { top: 104%; opacity: 0; }
+  24% { transform: translateY(520%); opacity: 0; }
+  100% { transform: translateY(520%); opacity: 0; }
 }
 .scan-sweep::after {
   content: "";
   position: absolute;
+  top: 0;
   left: 5%;
   right: 5%;
   height: 20%;
@@ -380,6 +521,8 @@ body {
     color-mix(in srgb, var(--t-accent2) 32%, transparent),
     transparent
   );
+  opacity: 0;
+  transform: translateY(-100%);
   animation: scan-sweep 7.5s ease-in-out 2.4s infinite;
   pointer-events: none;
   z-index: 1;
@@ -388,7 +531,7 @@ body {
   from { opacity: 0; transform: translateY(18px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.reveal {
+.reveal.reveal-pending {
   opacity: 0;
 }
 .reveal.is-in {
@@ -396,7 +539,7 @@ body {
 }
 
 /* Staggered children inside a revealed block */
-.stagger > * {
+.stagger.reveal-pending > * {
   opacity: 0;
 }
 .stagger.is-in > * {
@@ -410,6 +553,26 @@ body {
 .stagger.is-in > *:nth-child(6) { animation-delay: 0.44s; }
 .stagger.is-in > *:nth-child(7) { animation-delay: 0.52s; }
 .stagger.is-in > *:nth-child(8) { animation-delay: 0.6s; }
+
+/* Decode heading overlay — keeps DOM textContent clean */
+.decode-text {
+  position: relative;
+  display: inline-block;
+}
+.decode-text[data-decode] {
+  color: transparent;
+}
+.decode-text[data-decode]::after {
+  content: attr(data-decode);
+  position: absolute;
+  inset: 0;
+  color: var(--t-ink);
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  word-break: break-all;
+  letter-spacing: -0.04em;
+}
 
 /* Respect OS motion preferences */
 @media (prefers-reduced-motion: reduce) {
@@ -429,13 +592,26 @@ body {
   .animate-drift,
   .qr-pop,
   .pulse-dot,
-  .scan-sweep::after,
   .reveal,
+  .reveal.reveal-pending,
   .reveal.is-in,
   .stagger > *,
+  .stagger.reveal-pending > *,
   .stagger.is-in > * {
     animation: none;
     opacity: 1;
+  }
+  .scan-sweep::after,
+  .pulse-dot::after {
+    animation: none;
+    display: none;
+    opacity: 0;
+  }
+  .decode-text[data-decode] {
+    color: inherit;
+  }
+  .decode-text[data-decode]::after {
+    content: none;
   }
   .qr-slider::-webkit-slider-thumb,
   .qr-slider::-webkit-slider-thumb:hover,

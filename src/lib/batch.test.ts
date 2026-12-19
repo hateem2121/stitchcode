@@ -12,13 +12,13 @@ import {
 
 describe("batch.ts", () => {
   it("parses RFC 4180 CSV with quoted commas, escaped quotes, CRLF, and auto-detects TSV", () => {
-    const csv = 'sku,url,caption\r\n"TEE, 01","https://stitchcode.run/a","Say ""Hi"""\r\nTEE-02,https://stitchcode.run/b,Scan';
+    const csv = 'sku,url,caption\r\n"TEE, 01","https://example.com/a","Say ""Hi"""\r\nTEE-02,https://example.com/b,Scan';
     const parsed = parseBatchTable(csv, true);
     expect(parsed.delimiter).toBe(",");
     expect(parsed.headers).toEqual(["sku", "url", "caption"]);
     expect(parsed.rows).toEqual([
-      ["TEE, 01", "https://stitchcode.run/a", 'Say "Hi"'],
-      ["TEE-02", "https://stitchcode.run/b", "Scan"],
+      ["TEE, 01", "https://example.com/a", 'Say "Hi"'],
+      ["TEE-02", "https://example.com/b", "Scan"],
     ]);
     expect(parsed.totalRowCount).toBe(2);
     expect(parsed.truncated).toBe(false);
@@ -31,13 +31,13 @@ describe("batch.ts", () => {
     expect(headerOnly.truncated).toBe(false);
 
     // > BATCH_MAX_ROWS flags truncation honestly
-    const many = ["sku,url", ...Array.from({ length: BATCH_MAX_ROWS + 5 }, (_, i) => `S${i},https://stitchcode.run/${i}`)].join("\n");
+    const many = ["sku,url", ...Array.from({ length: BATCH_MAX_ROWS + 5 }, (_, i) => `S${i},https://example.com/${i}`)].join("\n");
     const parsedMany = parseBatchTable(many, true);
     expect(parsedMany.rows).toHaveLength(BATCH_MAX_ROWS);
     expect(parsedMany.totalRowCount).toBe(BATCH_MAX_ROWS + 5);
     expect(parsedMany.truncated).toBe(true);
 
-    const tsv = "sku\turl\nA1\thttps://stitchcode.run/1\nA2\thttps://stitchcode.run/2";
+    const tsv = "sku\turl\nA1\thttps://example.com/1\nA2\thttps://example.com/2";
     const parsedTsv = parseBatchTable(tsv, true);
     expect(parsedTsv.delimiter).toBe("\t");
     expect(parsedTsv.rows).toHaveLength(2);
@@ -50,10 +50,10 @@ describe("batch.ts", () => {
     expect(sanitizeFilename("CON", 4)).not.toMatch(/^con$/i);
 
     const rows = [
-      ["tag", "https://stitchcode.run/1"],
-      ["tag", "https://stitchcode.run/2"],
-      ["tag-2", "https://stitchcode.run/3"],
-      ["Tag", "https://stitchcode.run/4"],
+      ["tag", "https://example.com/1"],
+      ["tag", "https://example.com/2"],
+      ["tag-2", "https://example.com/3"],
+      ["Tag", "https://example.com/4"],
       ["../../evil", "=CMD|' /C calc'!A0"],
     ];
     const mapping: BatchMapping = {
@@ -79,10 +79,10 @@ describe("batch.ts", () => {
 
   it("isolates invalid/over-capacity rows without aborting valid rows and outputs valid PDF/SVG ZIP", async () => {
     const rows = [
-      ["ok-1", "https://stitchcode.run/1"],
+      ["ok-1", "https://example.com/1"],
       ["empty-row", ""],
       ["too-big", "x".repeat(4000)],
-      ["ok-2", "https://stitchcode.run/2"],
+      ["ok-2", "https://example.com/2"],
     ];
     const mapping: BatchMapping = {
       mode: "raw",
@@ -111,7 +111,7 @@ describe("batch.ts", () => {
       payloadCol: 1, // deliberately different from gs1GtinCol
       filenameCol: 2,
       captionCol: null,
-      gs1Domain: "id.runapparel.com",
+      gs1Domain: "id.example.com",
       gs1GtinCol: 0,
       gs1LotCol: 1,
       gs1SerialCol: 2,
@@ -121,7 +121,7 @@ describe("batch.ts", () => {
       verifyDecode: false,
     });
     expect(results[0].status).toBe("ok");
-    expect(results[0].payload).toBe("https://id.runapparel.com/01/09506000134352/10/LOT42/21/SN001");
+    expect(results[0].payload).toBe("https://id.example.com/01/09506000134352/10/LOT42/21/SN001");
     expect(results[1].status).toBe("error");
     expect(results[1].payload).toBe("9506000134359");
     expect(results[1].error).toContain("2");
@@ -133,7 +133,7 @@ describe("batch.ts", () => {
       .mockRejectedValue(new decodeMod.DecodeUnavailableError("offline wasm missing"));
     try {
       const { results } = await generateBatchZip(
-        [["ok-1", "https://stitchcode.run/1"]],
+        [["ok-1", "https://example.com/1"]],
         { mode: "raw", payloadCol: 1, filenameCol: 0, captionCol: null },
         DEFAULT_STYLE,
         { format: "svg", verifyDecode: true },
@@ -147,7 +147,7 @@ describe("batch.ts", () => {
 
   it("aborts cleanly when AbortSignal fires mid-batch", async () => {
     const ac = new AbortController();
-    const rows = Array.from({ length: 10 }, (_, i) => [`item-${i}`, `https://stitchcode.run/${i}`]);
+    const rows = Array.from({ length: 10 }, (_, i) => [`item-${i}`, `https://example.com/${i}`]);
     const mapping: BatchMapping = {
       mode: "raw",
       payloadCol: 1,

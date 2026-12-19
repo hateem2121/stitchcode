@@ -131,7 +131,7 @@ export function StylePanel({
                   title={p.name}
                   aria-pressed={active}
                   onClick={() => patch({ fg: p.fg, bg: p.bg })}
-                  className={`flex min-h-[28px] items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
+                  className={`flex min-h-[28px] items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-[color,background-color,border-color,box-shadow] ${
                     active
                       ? "border-ink bg-ink text-bg shadow-brutal-accent"
                       : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
@@ -232,7 +232,7 @@ export function StylePanel({
             setDragging(false);
             onLogoFile(e.dataTransfer.files?.[0]);
           }}
-          className={`mt-5 rounded-[12px] border-[1.5px] border-dashed p-3.5 transition-all duration-200 ${
+          className={`mt-5 rounded-[12px] border-[1.5px] border-dashed p-3.5 transition-[transform,color,background-color,border-color,box-shadow] duration-200 ${
             dragging
               ? "scale-[1.015] border-accent2 bg-accent2/10 shadow-brutal-sm"
               : "border-line bg-surface2/50"
@@ -326,7 +326,7 @@ export function StylePanel({
                       type="button"
                       onClick={() => patch({ logoScale: p / 100 })}
                       aria-pressed={Math.round(style.logoScale * 100) === p}
-                      className={`min-h-[24px] rounded-full border-[1.5px] px-2.5 py-1 font-mono text-[9.5px] font-bold transition-all ${
+                      className={`min-h-[24px] rounded-full border-[1.5px] px-2.5 py-1 font-mono text-micro font-bold transition-[color,background-color,border-color,box-shadow] ${
                         Math.round(style.logoScale * 100) === p
                           ? "border-ink bg-ink text-surface shadow-brutal-accent"
                           : "border-line text-ink-muted hover:border-ink hover:text-ink"
