@@ -5,18 +5,20 @@ interface FaqItem {
 
 interface SitemapEntry {
   readonly path: string;
+  readonly lastmod?: string;
   readonly changefreq?: "always" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "never";
   readonly priority?: string;
 }
 
 export const DEFAULT_SITE_URL = "https://run-apparel.github.io/stitchcode/";
 
+const REPOSITORY_URL = "https://github.com/RUN-APPAREL/stitchcode";
+
 export const ORGANIZATION = {
   name: "RUN-APPAREL",
-  url: "https://github.com/RUN-APPAREL/stitchcode",
-  email: "support@stitchcode.com",
-  logoUrl: "https://raw.githubusercontent.com/RUN-APPAREL/stitchcode/main/docs/assets/og-image.png",
-  sameAs: ["https://github.com/RUN-APPAREL/stitchcode"],
+  url: DEFAULT_SITE_URL,
+  contactUrl: `${REPOSITORY_URL}/issues`,
+  sameAs: [DEFAULT_SITE_URL, REPOSITORY_URL],
 } as const;
 
 const SITE_INFO = {
@@ -26,9 +28,8 @@ const SITE_INFO = {
   description:
     "RUN STITCHCODE — a 100% offline QR code studio. Stitch a logo into the matrix, proof it on real print materials, and export crisp PNG or vector SVG.",
   inLanguage: "en",
-  repositoryUrl: "https://github.com/RUN-APPAREL/stitchcode",
-  licenseUrl: "https://github.com/RUN-APPAREL/stitchcode/blob/main/LICENSE",
-  imageUrl: "https://raw.githubusercontent.com/RUN-APPAREL/stitchcode/main/docs/assets/og-image.png",
+  repositoryUrl: REPOSITORY_URL,
+  licenseUrl: `${REPOSITORY_URL}/blob/main/LICENSE`,
 } as const;
 
 const SOFTWARE_INFO = {
@@ -36,6 +37,10 @@ const SOFTWARE_INFO = {
   alternateName: "Stitchcode QR Code Studio",
   applicationCategory: "DesignApplication",
   operatingSystem: "Web, Windows, macOS, Linux",
+  browserRequirements:
+    "Requires a modern web browser with JavaScript, HTML5 Canvas, and WebAssembly support",
+  keywords:
+    "QR code generator, offline QR code studio, logo QR code, SVG QR code, ISO 18004, GS1 Digital Link, apparel hangtag QR, textile proofing, print proof sheet",
   featureList: [
     "100% offline client-side QR code generation with zero server uploads",
     "Logo stitching and inlay with protected ISO 18004 functional patterns",
@@ -97,6 +102,8 @@ export function buildJsonLdGraph(version: string, rawSiteUrl?: string) {
   const softwareId = `${siteUrl}#software`;
   const faqId = `${siteUrl}#faq`;
 
+  const orgSameAs = Array.from(new Set([siteUrl, SITE_INFO.repositoryUrl]));
+
   return {
     "@context": "https://schema.org",
     "@graph": [
@@ -104,13 +111,19 @@ export function buildJsonLdGraph(version: string, rawSiteUrl?: string) {
         "@type": "Organization",
         "@id": orgId,
         name: ORGANIZATION.name,
-        url: ORGANIZATION.url,
-        email: ORGANIZATION.email,
+        url: siteUrl,
+        contactPoint: {
+          "@type": "ContactPoint",
+          contactType: "technical support",
+          url: ORGANIZATION.contactUrl,
+        },
         logo: {
           "@type": "ImageObject",
-          url: ORGANIZATION.logoUrl,
+          url: `${siteUrl}icons/icon-512.png`,
+          width: 512,
+          height: 512,
         },
-        sameAs: [...ORGANIZATION.sameAs],
+        sameAs: orgSameAs,
       },
       {
         "@type": "WebSite",
@@ -124,7 +137,7 @@ export function buildJsonLdGraph(version: string, rawSiteUrl?: string) {
         },
       },
       {
-        "@type": "SoftwareApplication",
+        "@type": ["SoftwareApplication", "WebApplication"],
         "@id": softwareId,
         name: SOFTWARE_INFO.name,
         alternateName: SOFTWARE_INFO.alternateName,
@@ -132,8 +145,19 @@ export function buildJsonLdGraph(version: string, rawSiteUrl?: string) {
         description: SITE_INFO.description,
         applicationCategory: SOFTWARE_INFO.applicationCategory,
         operatingSystem: SOFTWARE_INFO.operatingSystem,
+        browserRequirements: SOFTWARE_INFO.browserRequirements,
         softwareVersion: version,
-        image: SITE_INFO.imageUrl,
+        softwareHelp: {
+          "@type": "CreativeWork",
+          url: `${siteUrl}llms-full.txt`,
+        },
+        keywords: SOFTWARE_INFO.keywords,
+        image: {
+          "@type": "ImageObject",
+          url: `${siteUrl}og-image.png`,
+          width: 1200,
+          height: 630,
+        },
         license: SITE_INFO.licenseUrl,
         codeRepository: SITE_INFO.repositoryUrl,
         isAccessibleForFree: true,
@@ -195,13 +219,20 @@ function escapeXml(value: string): string {
 export function buildSitemapXml(
   rawSiteUrl?: string,
   entries: readonly SitemapEntry[] = SITEMAP_ENTRIES,
+  defaultLastmod?: string,
 ): string {
   const siteUrl = normalizeSiteUrl(rawSiteUrl);
+  const fallbackLastmod = defaultLastmod?.trim() || new Date().toISOString().slice(0, 10);
   const urls = entries
     .map((entry) => {
       const relative = entry.path.replace(/^\/+/, "");
       const loc = new URL(relative, siteUrl).toString();
-      const lines = [`  <url>`, `    <loc>${escapeXml(loc)}</loc>`];
+      const lastmod = entry.lastmod?.trim() || fallbackLastmod;
+      const lines = [
+        `  <url>`,
+        `    <loc>${escapeXml(loc)}</loc>`,
+        `    <lastmod>${escapeXml(lastmod)}</lastmod>`,
+      ];
       if (entry.changefreq) {
         lines.push(`    <changefreq>${escapeXml(entry.changefreq)}</changefreq>`);
       }

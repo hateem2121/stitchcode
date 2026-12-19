@@ -6,7 +6,7 @@
 - Concise Manifest: https://run-apparel.github.io/stitchcode/llms.txt
 - Sitemap: https://run-apparel.github.io/stitchcode/sitemap.xml
 - Organization: RUN-APPAREL
-- Contact: support@stitchcode.com
+- Contact: https://github.com/RUN-APPAREL/stitchcode/issues
 - Source Repository: https://github.com/RUN-APPAREL/stitchcode
 - License: MIT (https://github.com/RUN-APPAREL/stitchcode/blob/main/LICENSE)
 

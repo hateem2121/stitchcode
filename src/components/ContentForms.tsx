@@ -110,7 +110,7 @@ const PRO_IDEA: (typeof IDEAS)[number] = {
   apply: (f) => ({
     ...f,
     gs1: {
-      domain: "id.runapparel.com",
+      domain: "id.example.com",
       gtin: "9506000134352",
       cpv: "AW26",
       lot: "LOT42",
@@ -507,7 +507,7 @@ export function ContentForms({
                     }}
                     onBlur={() => touch("gs1.domain")}
                     error={fieldError("gs1.domain")}
-                    placeholder="id.runapparel.com"
+                    placeholder="id.example.com"
                     tip="Your GS1 Digital Link resolver host (Sunrise 2027). We prepend https:// automatically."
                   />
                   <TextInput

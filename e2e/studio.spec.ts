@@ -82,7 +82,7 @@ test.describe("StitchCode Studio E2E", () => {
 
     // Edit the URL so the local ZXing WASM path actually re-decodes a fresh QR matrix
     const linkInput = page.getByPlaceholder("your-site.com");
-    await linkInput.fill("https://stitchcode.run/local-wasm-csp-check");
+    await linkInput.fill("https://example.com/local-wasm-csp-check");
     await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
 
     expect(wasmResponses.length).toBeGreaterThan(0);
@@ -135,7 +135,7 @@ test.describe("StitchCode Studio E2E", () => {
 
       const linkInput = page.getByPlaceholder("your-site.com");
       await expect(linkInput).toBeVisible({ timeout: 10_000 });
-      await linkInput.fill("https://stitchcode.run/offline-sw-verified");
+      await linkInput.fill("https://example.com/offline-sw-verified");
       await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
     } finally {
       await context.setOffline(false);
@@ -161,7 +161,7 @@ test.describe("StitchCode Studio E2E", () => {
     await page.getByRole("tab", { name: /GS1/i }).click();
     await page.getByRole("button", { name: /Garment hangtag/i }).click();
     await expect(
-      page.getByText("https://id.runapparel.com/01/09506000134352/22/AW26/10/LOT42/21/SN0001"),
+      page.getByText("https://id.example.com/01/09506000134352/22/AW26/10/LOT42/21/SN0001"),
     ).toBeVisible();
     await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
 

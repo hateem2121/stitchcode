@@ -119,7 +119,7 @@ describe("App component & progressive disclosure", () => {
         forms: {
           ...DEFAULT_FORMS,
           gs1: {
-            domain: "id.runapparel.com",
+            domain: "id.example.com",
             gtin: "9506000134352",
             cpv: "",
             lot: "LOT1",
@@ -128,7 +128,7 @@ describe("App component & progressive disclosure", () => {
           },
         },
         style: { ...DEFAULT_STYLE, frameStyle: "bottom", frameText: "HANGTAG" },
-        payload: "https://id.runapparel.com/01/09506000134352/10/LOT1",
+        payload: "https://id.example.com/01/09506000134352/10/LOT1",
       },
     ]);
 
