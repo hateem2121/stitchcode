@@ -321,4 +321,87 @@ test.describe("StitchCode Studio E2E", () => {
     expect(guards.consoleErrors).toEqual([]);
     expect(guards.pageErrors).toEqual([]);
   });
+
+  test("maintains WCAG AA contrast (>= 4.5:1) on the footer tagline across all themes including mint", async ({
+    page,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+    const measureFooterTaglineContrast = async () =>
+      page.evaluate(() => {
+        const footer = document.querySelector("footer");
+        if (!footer) throw new Error("Missing <footer> element");
+        const tagline = Array.from(footer.querySelectorAll("span")).find(
+          (el) => el.textContent?.trim().toLowerCase() === "built local-first",
+        );
+        if (!tagline) throw new Error("Missing footer tagline element");
+
+        const bgColor = getComputedStyle(footer).backgroundColor;
+        const fgColor = getComputedStyle(tagline).color;
+
+        // Use a 1x1 canvas so the browser natively resolves color-mix/oklab and alpha-composites fg over bg
+        const canvas = document.createElement("canvas");
+        canvas.width = 1;
+        canvas.height = 1;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("Could not acquire 2d canvas context");
+
+        ctx.clearRect(0, 0, 1, 1);
+        ctx.fillStyle = bgColor;
+        ctx.fillRect(0, 0, 1, 1);
+        const [bgR, bgG, bgB] = ctx.getImageData(0, 0, 1, 1).data;
+
+        ctx.fillStyle = fgColor;
+        ctx.fillRect(0, 0, 1, 1);
+        const [fgR, fgG, fgB] = ctx.getImageData(0, 0, 1, 1).data;
+
+        const relLuminance = (r: number, g: number, b: number) => {
+          const toLinear = (c: number) => {
+            const s = c / 255;
+            return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+          };
+          return 0.2126 * toLinear(r) + 0.7152 * toLinear(g) + 0.0722 * toLinear(b);
+        };
+
+        const l1 = relLuminance(fgR, fgG, fgB);
+        const l2 = relLuminance(bgR, bgG, bgB);
+        const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+
+        return {
+          classList: Array.from(tagline.classList),
+          ratio,
+        };
+      });
+
+    const themes = ["mint", "alpine", "teal", "chartreuse", "cinnabar", "charcoal"] as const;
+    for (const theme of themes) {
+      await page.evaluate((t) => {
+        document.documentElement.dataset.theme = t;
+      }, theme);
+      const { classList, ratio } = await measureFooterTaglineContrast();
+      expect(classList, `Theme "${theme}" should not use text-bg/50`).not.toContain("text-bg/50");
+      expect(classList, `Theme "${theme}" should use text-bg/70`).toContain("text-bg/70");
+      expect(ratio, `Theme "${theme}" footer tagline contrast ratio`).toBeGreaterThanOrEqual(4.5);
+    }
+
+    // Confirm footer tagline contrast also holds in Print Pro -> Batch CSV view under mint
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = "mint";
+    });
+    await page.getByRole("radio", { name: "Print Pro", exact: true }).click();
+    await page.getByRole("radio", { name: "Batch CSV", exact: true }).click();
+    await page.getByRole("button", { name: /Load 3-row demo/i }).click();
+    await expect(page.getByText(/3 rows ready/i)).toBeVisible();
+
+    const batchResult = await measureFooterTaglineContrast();
+    expect(batchResult.classList).not.toContain("text-bg/50");
+    expect(batchResult.ratio).toBeGreaterThanOrEqual(4.5);
+
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
 });
