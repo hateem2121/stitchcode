@@ -271,5 +271,72 @@ describe("PreviewPanel component", () => {
     expect(viewport).not.toHaveClass("bg-checkerboard");
     expect(viewport).toHaveClass("sub-kraft");
     expect(lens).not.toHaveClass("bg-checkerboard");
+    expect(screen.getByText(/transparent · on kraft/i)).toBeInTheDocument();
+  });
+
+  it("renders custom paper colour in live SVG and loupe when opaque, and unifies contrast checks on non-white substrates", async () => {
+    const user = userEvent.setup();
+    const honeyStyle = {
+      ...DEFAULT_STYLE,
+      fg: "#7a4a00",
+      bg: "#ffe9b8",
+      transparentBg: false,
+    };
+
+    const { container, rerender } = render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={honeyStyle}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    // Live preview SVG includes the Honey paper colour (#ffe9b8)
+    const liveQr = container.querySelector(".qr-pop");
+    expect(liveQr?.innerHTML).toContain("#ffe9b8");
+    expect(screen.getByText(/solid paper · on white/i)).toBeInTheDocument();
+    expect(screen.getByText(/paper colour ✓/i)).toBeInTheDocument();
+
+    // Magnifier loupe uses #ffe9b8 backing and renders the Honey SVG
+    await user.click(screen.getByRole("button", { name: /Magnify QR code/i }));
+    const lens = screen.getByTestId("qr-loupe-lens");
+    expect(lens.style.background).toMatch(/#ffe9b8|rgb\(255,\s*233,\s*184\)/i);
+    expect(lens.innerHTML).toContain("#ffe9b8");
+
+    // Switching substrate to Kraft while opaque keeps Stands out on aligned with Dark vs light (paper colour)
+    await user.click(screen.getByRole("button", { name: "Kraft" }));
+    expect(screen.getByText(/solid paper · on kraft/i)).toBeInTheDocument();
+    expect(screen.getByText("6:1")).toBeInTheDocument();
+    expect(screen.getByText(/paper colour ✓/i)).toBeInTheDocument();
+    expect(screen.getByText(/The code stands out clearly from the background/i)).toBeInTheDocument();
+
+    // Toggling Transparent paper removes #ffe9b8 from live preview SVG, shows transparency cue on Kraft,
+    // and scores both Stands out on and Dark vs light against Kraft (#bd8a52)
+    rerender(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={{ ...honeyStyle, transparentBg: true }}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    expect(liveQr?.innerHTML).not.toContain("#ffe9b8");
+    expect(screen.getByText(/transparent · on kraft/i)).toBeInTheDocument();
+    expect(screen.getByText("2:1")).toBeInTheDocument();
+    expect(screen.getByText(/kraft — a bit faint/i)).toBeInTheDocument();
+    expect(screen.getByText(/Transparent export is faint on kraft/i)).toBeInTheDocument();
+    expect(lens.style.background).toMatch(/#bd8a52|rgb\(189,\s*138,\s*82\)/i);
   });
 });

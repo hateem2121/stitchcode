@@ -123,14 +123,14 @@ export function StylePanel({
           <span className="mb-2 block text-[12px] font-bold text-ink-dim">Quick colours</span>
           <div className="flex flex-wrap gap-1.5">
             {PRESETS.map((p) => {
-              const active = style.fg === p.fg && style.bg === p.bg;
+              const active = !style.transparentBg && style.fg === p.fg && style.bg === p.bg;
               return (
                 <button
                   key={p.name}
                   type="button"
                   title={p.name}
                   aria-pressed={active}
-                  onClick={() => patch({ fg: p.fg, bg: p.bg })}
+                  onClick={() => patch({ fg: p.fg, bg: p.bg, transparentBg: false })}
                   className={`flex min-h-[28px] items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-[color,background-color,border-color,box-shadow] ${
                     active
                       ? "border-ink bg-ink text-bg shadow-brutal-accent"

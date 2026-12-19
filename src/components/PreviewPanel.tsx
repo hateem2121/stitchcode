@@ -138,9 +138,8 @@ export function PreviewPanel({
   };
   const sub = SUBSTRATES.find((s) => s.id === substrate)!;
   const showCheckerboard = style.transparentBg && substrate === "white";
-
-  /* style state → renderer options (merged-logo grid included) */
-  const renderOpts = (bg: string) => toRenderOptions(style, logoGrid, logoN, bg);
+  const effectiveBg = style.transparentBg ? sub.color : style.bg;
+  const contrastBgLabel = style.transparentBg ? sub.label.toLowerCase() : "paper colour";
 
   /* spec floor: every EXPORT (PNG/SVG/PDF/print sheet) carries at least the
      4-module quiet zone from ISO 18004. The live preview shows exactly what
@@ -205,10 +204,9 @@ export function PreviewPanel({
         : null
       : { status: decodeRes.status, ms: decodeRes.ms };
 
-  /* transparent-bg render so the code sits ON the substrate */
+  /* render with the true export background (style.bg when opaque, transparent when transparentBg is enabled) */
   const printedSVG = useMemo(
-    () => (effectiveMatrix ? renderSVG(effectiveMatrix, renderOpts("transparent"), 640) : ""),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => (effectiveMatrix ? renderSVG(effectiveMatrix, toRenderOptions(style, logoGrid, logoN), 640) : ""),
     [effectiveMatrix, style, logoGrid, logoN],
   );
   
@@ -216,13 +214,12 @@ export function PreviewPanel({
   const printed = useMemo(() => sanitizeSvg(printedSVG), [printedSVG]);
 
   const subContrast = useMemo(
-    () => (effectiveMatrix ? contrastRatio(style.fg, sub.color) : 0),
-    [effectiveMatrix, style.fg, sub.color],
+    () => (effectiveMatrix ? contrastRatio(style.fg, effectiveBg) : 0),
+    [effectiveMatrix, style.fg, effectiveBg],
   );
 
   const checks = useMemo<Check[]>(() => {
     if (!effectiveMatrix) return [];
-    const effectiveBg = style.transparentBg ? sub.color : style.bg;
     const ratio = contrastRatio(style.fg, effectiveBg);
     const polarity = luminance(style.fg) < luminance(effectiveBg);
     const list: Check[] = [
@@ -326,7 +323,7 @@ export function PreviewPanel({
       pass: effectiveMatrix.version <= 20,
     });
     return list;
-  }, [effectiveMatrix, style, payload, logoN, inlaySafety, inlayClamped, sub.color, sub.label]);
+  }, [effectiveMatrix, style, payload, logoN, inlaySafety, inlayClamped, effectiveBg, sub.label]);
 
   const passed = checks.filter((c) => c.pass).length;
   /* fold the real decode test into the headline pass count */
@@ -469,8 +466,18 @@ export function PreviewPanel({
           }`}
         >
           <div className="relative z-[2] mb-3 flex w-full items-center justify-between gap-2">
-            <span className="-rotate-1 border border-ink/25 bg-surface/90 px-2 py-[3px] font-mono text-micro font-bold uppercase tracking-[0.16em] text-ink-dim">
-              {showCheckerboard ? "transparent · paper" : `on ${sub.label.toLowerCase()} · ${sub.finish}`}
+            <span className="inline-flex -rotate-1 items-center gap-1.5 border border-ink/25 bg-surface/90 px-2 py-[3px] font-mono text-micro font-bold uppercase tracking-[0.16em] text-ink-dim">
+              {style.transparentBg && (
+                <span
+                  aria-hidden="true"
+                  className="bg-checkerboard-sm inline-block h-2.5 w-2.5 shrink-0 rounded-[2px] border border-ink/35"
+                />
+              )}
+              {style.transparentBg
+                ? showCheckerboard
+                  ? "transparent · paper"
+                  : `transparent · on ${sub.label.toLowerCase()}`
+                : `solid paper · on ${sub.label.toLowerCase()}`}
             </span>
             {effectiveMatrix && (
               <button
@@ -495,7 +502,11 @@ export function PreviewPanel({
                 ref={scopeRef}
                 role="img"
                 aria-label={`Live QR code preview on ${sub.label.toLowerCase()} ${sub.finish} for ${payload.length > 80 ? `${payload.slice(0, 77)}…` : payload}`}
-                className={`qr-pop qr-live ${loupeOn ? "touch-none cursor-crosshair" : ""}`}
+                className={`qr-pop qr-live ${
+                  style.transparentBg
+                    ? ""
+                    : "overflow-hidden rounded-[4px] ring-1 ring-black/15 shadow-[0_8px_22px_rgba(0,0,0,0.12)]"
+                } ${loupeOn ? "touch-none cursor-crosshair" : ""}`}
                 dangerouslySetInnerHTML={{ __html: printed }}
                 onPointerDown={onScopeDown}
                 onPointerMove={onScopeMove}
@@ -512,7 +523,7 @@ export function PreviewPanel({
                       ? { transform: `translate3d(${lens.x - 66}px, ${lens.y - 66}px, 0)` }
                       : {
                           transform: `translate3d(${lens.x - 66}px, ${lens.y - 66}px, 0)`,
-                          background: sub.color,
+                          background: effectiveBg,
                         }
                   }
                   aria-hidden
@@ -583,7 +594,7 @@ export function PreviewPanel({
               label="Stands out on"
               value={`${subContrast.toFixed(0)}:1`}
               tone={subContrast >= 4.5 ? "ok" : subContrast >= 3 ? "warn" : "danger"}
-              hint={subContrast >= 4.5 ? `${sub.label.toLowerCase()} ✓` : `${sub.label.toLowerCase()} — a bit faint`}
+              hint={subContrast >= 4.5 ? `${contrastBgLabel} ✓` : `${contrastBgLabel} — a bit faint`}
             />
             <SpecCell
               label="Blank border"
