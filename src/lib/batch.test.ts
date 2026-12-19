@@ -165,4 +165,39 @@ describe("batch.ts", () => {
     expect(results.length).toBeLessThan(10);
     expect(results.length).toBeGreaterThanOrEqual(2);
   });
+
+  it("auto-enables bottom frame for mapped captions when frameStyle is none, while preserving explicit frameStyle", async () => {
+    const rows = [
+      ["TEE-BLK-S", "https://example.com/tag/TEE-BLK-S", "SCAN FOR CARE"],
+      ["HOODIE-OLV-L", "https://example.com/tag/HOODIE-OLV-L", "AUTHENTICITY"],
+    ];
+    const mapping: BatchMapping = {
+      mode: "raw",
+      payloadCol: 1,
+      filenameCol: 0,
+      captionCol: 2,
+    };
+
+    // Default style has frameStyle: "none" — mapped captions must still render in SVG and PDF
+    const svgOut = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+      format: "svg",
+      verifyDecode: false,
+    });
+    const svgEntries = unzipSync(svgOut.zip);
+    expect(strFromU8(svgEntries["TEE-BLK-S.svg"])).toContain("SCAN FOR CARE");
+    expect(strFromU8(svgEntries["HOODIE-OLV-L.svg"])).toContain("AUTHENTICITY");
+
+    // PDF export respects pdfWidthMm and pdfCropMarks and includes mapped captions
+    const pdfOut = await generateBatchZip(
+      rows,
+      mapping,
+      { ...DEFAULT_STYLE, pdfWidthMm: 75, pdfCropMarks: false },
+      { format: "pdf", verifyDecode: false },
+    );
+    const pdfEntries = unzipSync(pdfOut.zip);
+    const pdfText = strFromU8(pdfEntries["TEE-BLK-S.pdf"]);
+    expect(pdfText).toContain("SCAN FOR CARE");
+    // 75mm = 75 * 72 / 25.4 ≈ 212.598 pt MediaBox width (no bleed/crop marks)
+    expect(pdfText).toMatch(/\/MediaBox \[0 0 212\.598 /);
+  });
 });

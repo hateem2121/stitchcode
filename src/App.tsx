@@ -21,6 +21,7 @@ import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, renderStyledSVG, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { BatchPanel } from "./components/BatchPanel";
+import type { BatchFormat } from "./lib/batch";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
 import { usePrefersReducedMotion } from "./lib/usePrefersReducedMotion";
@@ -564,6 +565,7 @@ function Workbench() {
       if (type === "gs1") setType("url");
     }
   };
+  const [batchFormat, setBatchFormat] = useState<BatchFormat>("svg");
   const [history, setHistory] = useState<HistoryItem[]>([]);
   /* autosave waits for the initial load so a fresh first save can never
      clobber stored builds with a single-entry list */
@@ -862,7 +864,12 @@ function Workbench() {
         {proMode && workspace === "batch" ? (
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
             <div className="min-w-0">
-              <BatchPanel style={style} />
+              <BatchPanel
+                style={style}
+                setStyle={setStyle}
+                format={batchFormat}
+                onFormatChange={setBatchFormat}
+              />
             </div>
             <div className="min-w-0">
               <StylePanel
@@ -873,6 +880,7 @@ function Workbench() {
                 inlaySafety={inlaySafety}
                 inlayClamped={inlayClamped}
                 proMode={proMode}
+                hideExportPx={batchFormat === "pdf"}
               />
             </div>
           </div>

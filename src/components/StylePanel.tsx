@@ -27,6 +27,7 @@ export function StylePanel({
   inlaySafety,
   inlayClamped,
   proMode = false,
+  hideExportPx = false,
 }: {
   style: StyleState;
   setStyle: (fn: (s: StyleState) => StyleState) => void;
@@ -40,6 +41,8 @@ export function StylePanel({
   inlayClamped?: boolean;
   /** reveals Print Pro frame & ISO 15415:2024 dot-gain controls */
   proMode?: boolean;
+  /** hides raster pixel export size when Batch CSV is in vector PDF mode */
+  hideExportPx?: boolean;
 }) {
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -520,20 +523,22 @@ export function StylePanel({
         )}
 
         {/* export size */}
-        <div className="mt-5">
-          <SelectField<string>
-            label="Picture size for saving"
-            tip="How big the picture you save will be. 1024 is perfect for printing, 2048 for really big posters."
-            value={String(style.exportPx)}
-            onChange={(v) => patch({ exportPx: Number(v) })}
-            options={[
-              { value: "256", label: "256 px — small screens" },
-              { value: "512", label: "512 px — web & small print" },
-              { value: "1024", label: "1024 px — printing (best)" },
-              { value: "2048", label: "2048 px — big posters" },
-            ]}
-          />
-        </div>
+        {!hideExportPx && (
+          <div className="mt-5">
+            <SelectField<string>
+              label="Picture size for saving"
+              tip="How big the picture you save will be. 1024 is perfect for printing, 2048 for really big posters."
+              value={String(style.exportPx)}
+              onChange={(v) => patch({ exportPx: Number(v) })}
+              options={[
+                { value: "256", label: "256 px — small screens" },
+                { value: "512", label: "512 px — web & small print" },
+                { value: "1024", label: "1024 px — printing (best)" },
+                { value: "2048", label: "2048 px — big posters" },
+              ]}
+            />
+          </div>
+        )}
       </div>
     </IndustrialCard>
   );

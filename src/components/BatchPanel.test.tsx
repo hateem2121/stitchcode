@@ -72,4 +72,64 @@ describe("BatchPanel component", () => {
     createUrlSpy.mockRestore();
     revokeUrlSpy.mockRestore();
   });
+
+  it("renders inline live sample proof with mapped captions, row stepping, caption frame bar, PDF controls, and zero-row notice", () => {
+    let currentStyle = { ...DEFAULT_STYLE };
+    const setStyle = vi.fn((fn: (s: typeof DEFAULT_STYLE) => typeof DEFAULT_STYLE) => {
+      currentStyle = fn(currentStyle);
+    });
+
+    const { rerender } = render(
+      <ToastProvider>
+        <BatchPanel style={currentStyle} setStyle={setStyle} />
+      </ToastProvider>,
+    );
+
+    // Header-only CSV shows amber zero-row message and keeps Build & download ZIP disabled
+    fireEvent.change(screen.getByLabelText(/CSV or TSV batch input/i), {
+      target: { value: "sku,url,caption" },
+    });
+    expect(screen.getByText(/0 data rows/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Build & download ZIP/i })).toBeDisabled();
+    expect(screen.queryByTestId("batch-live-proof")).not.toBeInTheDocument();
+
+    // Load 3-row demo -> live sample proof shows row 1 with SCAN FOR CARE in bottom frame
+    fireEvent.click(screen.getByRole("button", { name: /Load 3-row demo/i }));
+    const proof = screen.getByTestId("batch-live-proof");
+    expect(proof).toHaveTextContent(/ROW 1 OF 3 · TEE-BLK-S\.svg/i);
+    expect(proof).toHaveTextContent(/https:\/\/example\.com\/tag\/TEE-BLK-S/i);
+    expect(proof.innerHTML).toContain("SCAN FOR CARE");
+
+    // Inline caption frame notice appears when captionCol is mapped and frameStyle is none
+    const captionBar = screen.getByTestId("batch-caption-frame-bar");
+    expect(captionBar).toHaveTextContent(/auto-enabled for mapped captions/i);
+
+    // Step to row 3 -> HOODIE-OLV-L with AUTHENTICITY
+    const nextBtn = screen.getByRole("button", { name: /Next row/i });
+    fireEvent.click(nextBtn);
+    fireEvent.click(nextBtn);
+    expect(proof).toHaveTextContent(/ROW 3 OF 3 · HOODIE-OLV-L\.svg/i);
+    expect(proof.innerHTML).toContain("AUTHENTICITY");
+    expect(nextBtn).toBeDisabled();
+
+    // Switch caption frame to Top via quick selector
+    fireEvent.click(screen.getByRole("button", { name: /^Top$/i }));
+    expect(currentStyle.frameStyle).toBe("top");
+
+    // Switch format to PDF -> reveals Vector PDF · exact mm pills and Crop marks + 3mm bleed
+    fireEvent.click(screen.getByRole("radio", { name: /^PDF$/i }));
+    const pdfControls = screen.getByTestId("batch-pdf-controls");
+    expect(pdfControls).toHaveTextContent(/Vector PDF · exact mm/i);
+    fireEvent.click(screen.getByRole("button", { name: /^75mm$/i }));
+    expect(currentStyle.pdfWidthMm).toBe(75);
+    fireEvent.click(screen.getByLabelText(/Crop marks \+ 3mm bleed/i));
+    expect(currentStyle.pdfCropMarks).toBe(false);
+
+    rerender(
+      <ToastProvider>
+        <BatchPanel style={currentStyle} setStyle={setStyle} />
+      </ToastProvider>,
+    );
+    expect(screen.getByTestId("batch-live-proof")).toHaveTextContent(/75mm PDF · Top frame active/i);
+  });
 });

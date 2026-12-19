@@ -463,4 +463,31 @@ describe("App component & progressive disclosure", () => {
     expect(innerQr?.style.left).toBe("");
     expect(innerQr?.style.top).toBe("");
   }, 15_000);
+
+  it("hides Picture size for saving in StylePanel during Batch PDF mode and updates inline proof live on style changes", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
+    await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
+    await user.click(screen.getByRole("button", { name: /Load 3-row demo/i }));
+
+    // SVG mode still shows Picture size for saving in StylePanel
+    expect(screen.getByRole("combobox", { name: /Picture size for saving/i })).toBeInTheDocument();
+
+    // Changing colour preset in StylePanel immediately updates the inline sample proof SVG
+    const proof = screen.getByTestId("batch-live-proof");
+    expect(proof.innerHTML).toContain("#1c1c1a");
+    await user.click(screen.getByRole("button", { name: /Hot red/i }));
+    expect(proof.innerHTML).toContain("#c22e12");
+
+    // Switching Batch format to PDF reveals PDF controls and hides Picture size for saving
+    await user.click(screen.getByRole("radio", { name: /^PDF$/i }));
+    expect(screen.getByTestId("batch-pdf-controls")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("combobox", { name: /Picture size for saving/i }),
+    ).not.toBeInTheDocument();
+    expect(proof).toHaveTextContent(/50mm PDF/i);
+  }, 15_000);
 });

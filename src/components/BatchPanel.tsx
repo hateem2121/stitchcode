@@ -8,17 +8,24 @@ import {
   CircleCheck,
   TriangleAlert,
   Archive,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import {
   BATCH_MAX_ROWS,
   generateBatchZip,
   parseBatchTable,
+  resolveBatchFilenames,
+  resolveBatchRowStyle,
+  resolveRowPayload,
   type BatchFormat,
   type BatchMapping,
   type BatchRowResult,
 } from "../lib/batch";
-import { downloadBlob } from "../lib/qr";
-import type { StyleState } from "../lib/style";
+import { createMatrix, downloadBlob, renderSVG, type FrameStyle, type QRMatrix } from "../lib/qr";
+import { sanitizeSvg } from "../lib/sanitizeSvg";
+import { toRenderOptions, type StyleState } from "../lib/style";
+import { useLogoGrid } from "../lib/useLogoGrid";
 import { IndustrialCard, Pill, Seg, SelectField, Tele, useToast } from "./ui";
 
 const DEMO_CSV = [
@@ -35,7 +42,25 @@ const DEMO_GS1_CSV = [
   "9506000134352,AW26-01,SN0003,SCAN HANGTAG",
 ].join("\n");
 
-export function BatchPanel({ style }: { style: StyleState }) {
+const FRAME_LABELS: Record<Exclude<FrameStyle, "none">, string> = {
+  bottom: "Bottom",
+  top: "Top",
+  box: "Box",
+};
+
+const PDF_WIDTH_PRESETS = [25, 35, 50, 75, 100] as const;
+
+export function BatchPanel({
+  style,
+  setStyle,
+  format: controlledFormat,
+  onFormatChange,
+}: {
+  style: StyleState;
+  setStyle?: (fn: (s: StyleState) => StyleState) => void;
+  format?: BatchFormat;
+  onFormatChange?: (format: BatchFormat) => void;
+}) {
   const toast = useToast();
   const payloadModeId = useId();
   const exportFormatId = useId();
@@ -52,8 +77,15 @@ export function BatchPanel({ style }: { style: StyleState }) {
   const [gs1GtinCol, setGs1GtinCol] = useState(0);
   const [gs1LotCol, setGs1LotCol] = useState<string>("1");
   const [gs1SerialCol, setGs1SerialCol] = useState<string>("2");
-  const [format, setFormat] = useState<BatchFormat>("svg");
+  const [uncontrolledFormat, setUncontrolledFormat] = useState<BatchFormat>("svg");
   const [verifyDecode, setVerifyDecode] = useState(true);
+  const [sampleIndex, setSampleIndex] = useState(0);
+
+  const format = controlledFormat ?? uncontrolledFormat;
+  const setFormat = (next: BatchFormat) => {
+    if (onFormatChange) onFormatChange(next);
+    else setUncontrolledFormat(next);
+  };
 
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
@@ -76,9 +108,129 @@ export function BatchPanel({ style }: { style: StyleState }) {
     return Number.isInteger(n) && n >= 0 && n < parsed.headers.length ? n : null;
   };
 
+  const resolvedCaptionCol = parseOptCol(captionCol);
+  const effectiveCaptionFrame: Exclude<FrameStyle, "none"> =
+    style.frameStyle === "none" ? "bottom" : style.frameStyle;
+
+  const mapping: BatchMapping = useMemo(
+    () => ({
+      mode,
+      payloadCol: Math.min(Math.max(0, payloadCol), Math.max(0, parsed.headers.length - 1)),
+      filenameCol:
+        filenameCol === "none"
+          ? null
+          : Number.isInteger(Number(filenameCol)) &&
+              Number(filenameCol) >= 0 &&
+              Number(filenameCol) < parsed.headers.length
+            ? Number(filenameCol)
+            : null,
+      captionCol: resolvedCaptionCol,
+      gs1Domain,
+      gs1GtinCol: Math.min(Math.max(0, gs1GtinCol), Math.max(0, parsed.headers.length - 1)),
+      gs1LotCol:
+        gs1LotCol === "none"
+          ? null
+          : Number.isInteger(Number(gs1LotCol)) &&
+              Number(gs1LotCol) >= 0 &&
+              Number(gs1LotCol) < parsed.headers.length
+            ? Number(gs1LotCol)
+            : null,
+      gs1SerialCol:
+        gs1SerialCol === "none"
+          ? null
+          : Number.isInteger(Number(gs1SerialCol)) &&
+              Number(gs1SerialCol) >= 0 &&
+              Number(gs1SerialCol) < parsed.headers.length
+            ? Number(gs1SerialCol)
+            : null,
+    }),
+    [
+      mode,
+      payloadCol,
+      filenameCol,
+      resolvedCaptionCol,
+      gs1Domain,
+      gs1GtinCol,
+      gs1LotCol,
+      gs1SerialCol,
+      parsed.headers.length,
+    ],
+  );
+
+  const filenames = useMemo(
+    () => resolveBatchFilenames(parsed.rows, mapping.filenameCol),
+    [parsed.rows, mapping.filenameCol],
+  );
+
+  const activeSampleIndex =
+    parsed.rows.length > 0 ? Math.min(Math.max(0, sampleIndex), parsed.rows.length - 1) : 0;
+  const sampleRow = parsed.rows[activeSampleIndex] ?? null;
+  const sampleFilename = filenames[activeSampleIndex] ?? "";
+  const sampleExtension = format === "svg+png" ? ".svg + .png" : `.${format}`;
+
+  const samplePayloadResult = useMemo(
+    () => (sampleRow ? resolveRowPayload(sampleRow, mapping) : null),
+    [sampleRow, mapping],
+  );
+
+  const sampleCaption =
+    sampleRow && mapping.captionCol !== null ? (sampleRow[mapping.captionCol] ?? "") : "";
+  const sampleRowStyle = useMemo(
+    () => resolveBatchRowStyle(style, sampleCaption),
+    [style, sampleCaption],
+  );
+
+  const sampleMatrixResult = useMemo<{ matrix: QRMatrix | null; error: string | null }>(() => {
+    if (!samplePayloadResult) return { matrix: null, error: null };
+    if (!samplePayloadResult.ok) return { matrix: null, error: samplePayloadResult.error };
+    try {
+      return { matrix: createMatrix(samplePayloadResult.payload, style.ec), error: null };
+    } catch {
+      return { matrix: null, error: `Payload exceeds level ${style.ec} QR capacity` };
+    }
+  }, [samplePayloadResult, style.ec]);
+
+  const sampleLogo = useLogoGrid(style.logo, sampleMatrixResult.matrix, {
+    scale: style.logoScale,
+    threshold: style.logoThreshold,
+    edge: style.logoEdge,
+    bg: style.transparentBg ? "transparent" : style.bg,
+    mode: style.logoMode,
+    ec: style.ec,
+    brightness: style.logoBrightness,
+    contrast: style.logoContrast,
+    fade: style.logoFade,
+  });
+
+  const sampleSvg = useMemo(() => {
+    if (!sampleMatrixResult.matrix) return "";
+    return sanitizeSvg(
+      renderSVG(
+        sampleMatrixResult.matrix,
+        toRenderOptions(sampleRowStyle, sampleLogo.grid, sampleLogo.n),
+        180,
+      ),
+    );
+  }, [sampleMatrixResult.matrix, sampleRowStyle, sampleLogo.grid, sampleLogo.n]);
+
+  const sampleFormatSummary =
+    format === "pdf"
+      ? `${style.pdfWidthMm}mm PDF${style.pdfCropMarks ? " · crop marks" : ""}`
+      : format === "svg"
+        ? "SVG"
+        : format === "png"
+          ? `${style.exportPx}px PNG`
+          : `SVG + ${style.exportPx}px PNG`;
+
+  const sampleFrameSummary =
+    sampleRowStyle.frameStyle === "none"
+      ? "No frame"
+      : `${FRAME_LABELS[sampleRowStyle.frameStyle]} frame active`;
+
   const loadDemo = (kind: "raw" | "gs1") => {
     setHasHeader(true);
     setResults(null);
+    setSampleIndex(0);
     if (kind === "gs1") {
       setMode("gs1");
       setRawText(DEMO_GS1_CSV);
@@ -115,6 +267,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
     reader.onload = () => {
       setRawText(String(reader.result ?? ""));
       setResults(null);
+      setSampleIndex(0);
       toast("success", `Loaded ${file.name}`);
     };
     reader.onerror = () => toast("error", "Couldn't read that CSV file");
@@ -128,17 +281,6 @@ export function BatchPanel({ style }: { style: StyleState }) {
     setRunning(true);
     setResults(null);
     setProgress({ done: 0, total: parsed.rows.length });
-
-    const mapping: BatchMapping = {
-      mode,
-      payloadCol: clampedCol(payloadCol),
-      filenameCol: parseOptCol(filenameCol),
-      captionCol: parseOptCol(captionCol),
-      gs1Domain,
-      gs1GtinCol: clampedCol(gs1GtinCol),
-      gs1LotCol: parseOptCol(gs1LotCol),
-      gs1SerialCol: parseOptCol(gs1SerialCol),
-    };
 
     try {
       const { zip, results: rowResults } = await generateBatchZip(parsed.rows, mapping, style, {
@@ -228,6 +370,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
           onChange={(e) => {
             setRawText(e.target.value);
             setResults(null);
+            setSampleIndex(0);
           }}
           rows={5}
           aria-label="CSV or TSV batch input"
@@ -245,12 +388,20 @@ export function BatchPanel({ style }: { style: StyleState }) {
             />
             First row is column headers
           </label>
-          {parsed.rows.length > 0 && (
+          {parsed.rows.length > 0 ? (
             <span className="font-mono text-[10.5px] uppercase tracking-[0.08em] text-ok">
               ✓ {parsed.rows.length} row{parsed.rows.length === 1 ? "" : "s"} ready (
               {parsed.delimiter === "\t" ? "TSV" : "CSV"})
             </span>
-          )}
+          ) : parsed.headers.length > 0 ? (
+            <span
+              role="status"
+              className="inline-flex items-center gap-1.5 font-mono text-[10.5px] font-bold text-warn"
+            >
+              <TriangleAlert size={12} className="shrink-0" aria-hidden="true" />
+              0 data rows — add rows below or uncheck "First row is column headers"
+            </span>
+          ) : null}
         </div>
         {parsed.truncated && (
           <p className="mt-2 flex items-center gap-1.5 rounded-[10px] border-[1.5px] border-warn/40 bg-warn/10 px-3 py-1.5 text-[11px] font-bold text-warn">
@@ -363,6 +514,84 @@ export function BatchPanel({ style }: { style: StyleState }) {
               </div>
             )}
 
+            {resolvedCaptionCol !== null && (
+              <div
+                data-testid="batch-caption-frame-bar"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-line bg-surface/80 px-3 py-2"
+              >
+                <div className="text-[11.5px] font-semibold text-ink-dim">
+                  <span className="font-extrabold text-ink">Caption frame:</span>{" "}
+                  <span>
+                    {FRAME_LABELS[effectiveCaptionFrame]}
+                    {style.frameStyle === "none" ? " (auto-enabled for mapped captions)" : ""}
+                  </span>
+                </div>
+                <div
+                  role="group"
+                  aria-label="Caption frame style"
+                  className="inline-flex items-center rounded-full border-[1.5px] border-ink bg-surface2 p-0.5"
+                >
+                  {(["bottom", "top", "box"] as const).map((frame) => {
+                    const active = effectiveCaptionFrame === frame;
+                    return (
+                      <button
+                        key={frame}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setStyle?.((s) => ({ ...s, frameStyle: frame }))}
+                        className={`min-h-[24px] rounded-full px-2.5 py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                          active ? "bg-ink text-bg" : "text-ink-dim hover:text-ink"
+                        }`}
+                      >
+                        {FRAME_LABELS[frame]}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {format === "pdf" && (
+              <div
+                data-testid="batch-pdf-controls"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-line bg-surface/80 px-3 py-2"
+              >
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-dim">
+                    Vector PDF · exact mm
+                  </span>
+                  <div className="inline-flex flex-wrap items-center gap-1">
+                    {PDF_WIDTH_PRESETS.map((mm) => (
+                      <button
+                        key={mm}
+                        type="button"
+                        onClick={() => setStyle?.((s) => ({ ...s, pdfWidthMm: mm }))}
+                        aria-pressed={style.pdfWidthMm === mm}
+                        className={`min-h-[26px] rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-micro font-bold transition-colors ${
+                          style.pdfWidthMm === mm
+                            ? "border-ink bg-ink text-bg"
+                            : "border-line bg-surface text-ink-muted hover:border-ink hover:text-ink"
+                        }`}
+                      >
+                        {mm}mm
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-ink-dim">
+                  <input
+                    type="checkbox"
+                    checked={style.pdfCropMarks}
+                    onChange={(e) =>
+                      setStyle?.((s) => ({ ...s, pdfCropMarks: e.target.checked }))
+                    }
+                    className="h-3.5 w-3.5 accent-[var(--t-accent)]"
+                  />
+                  Crop marks + 3mm bleed
+                </label>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
               <label className="flex cursor-pointer items-center gap-2 text-[11.5px] font-bold text-ink-dim">
                 <input
@@ -392,6 +621,99 @@ export function BatchPanel({ style }: { style: StyleState }) {
                     : "Build & download ZIP"}
                 </Pill>
               </div>
+            </div>
+          </div>
+        )}
+
+        {parsed.rows.length > 0 && sampleRow && (
+          <div
+            data-testid="batch-live-proof"
+            className="mt-4 flex flex-wrap items-center gap-3.5 rounded-[12px] border-[1.5px] border-ink bg-surface p-3 sm:flex-nowrap"
+          >
+            <div
+              className={`flex w-[92px] shrink-0 items-center justify-center overflow-hidden rounded-[8px] border border-line p-1.5 ${
+                style.transparentBg ? "bg-checkerboard" : "bg-white"
+              }`}
+            >
+              {sampleSvg ? (
+                <div
+                  role="img"
+                  aria-label={`Live sample proof for row ${activeSampleIndex + 1}, ${sampleFilename}${sampleExtension}`}
+                  className="w-full [&_svg]:block [&_svg]:h-auto [&_svg]:w-full"
+                  dangerouslySetInnerHTML={{ __html: sampleSvg }}
+                />
+              ) : (
+                <div className="flex aspect-square w-full items-center justify-center text-danger">
+                  <TriangleAlert size={22} aria-hidden="true" />
+                </div>
+              )}
+            </div>
+
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="rounded border border-line bg-surface2 px-1.5 py-0.5 font-mono text-[9.5px] font-extrabold uppercase tracking-[0.1em] text-ink-dim">
+                    Live sample proof
+                  </span>
+                  <span className="truncate font-mono text-[11.5px] font-bold text-ink">
+                    ROW {activeSampleIndex + 1} OF {parsed.rows.length} · {sampleFilename}
+                    {sampleExtension}
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    aria-label="Previous row"
+                    disabled={activeSampleIndex <= 0}
+                    onClick={() => setSampleIndex((i) => Math.max(0, i - 1))}
+                    className="flex h-6 w-6 items-center justify-center rounded-[6px] border border-line bg-surface2 text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronLeft size={14} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Next row"
+                    disabled={activeSampleIndex >= parsed.rows.length - 1}
+                    onClick={() =>
+                      setSampleIndex((i) => Math.min(parsed.rows.length - 1, i + 1))
+                    }
+                    className="flex h-6 w-6 items-center justify-center rounded-[6px] border border-line bg-surface2 text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronRight size={14} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+
+              <div
+                className="mt-1.5 truncate font-mono text-[11.5px] font-medium text-ink-dim"
+                title={
+                  samplePayloadResult?.ok
+                    ? samplePayloadResult.payload
+                    : (sampleMatrixResult.error ?? "")
+                }
+              >
+                {samplePayloadResult?.ok
+                  ? samplePayloadResult.payload
+                  : (sampleRow[
+                      mapping.mode === "gs1"
+                        ? (mapping.gs1GtinCol ?? mapping.payloadCol)
+                        : mapping.payloadCol
+                    ] || "(empty)")}
+              </div>
+
+              {sampleMatrixResult.error ? (
+                <div className="mt-1 flex items-center gap-1.5 font-mono text-[10.5px] font-bold text-danger">
+                  <TriangleAlert size={12} className="shrink-0" aria-hidden="true" />
+                  <span className="truncate">{sampleMatrixResult.error}</span>
+                </div>
+              ) : (
+                <div className="mt-1 flex items-center gap-1.5 font-mono text-[10.5px] font-bold text-ok">
+                  <span className="inline-block h-1.5 w-1.5 shrink-0 rounded-full bg-ok" />
+                  <span className="truncate">
+                    {sampleFormatSummary} · {sampleFrameSummary}
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         )}

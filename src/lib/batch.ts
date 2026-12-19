@@ -160,7 +160,7 @@ interface BatchRunOptions {
   onProgress?: (done: number, total: number) => void;
 }
 
-function resolveRowPayload(row: string[], mapping: BatchMapping): { ok: true; payload: string } | { ok: false; error: string } {
+export function resolveRowPayload(row: string[], mapping: BatchMapping): { ok: true; payload: string } | { ok: false; error: string } {
   if (mapping.mode === "gs1") {
     const domain = (mapping.gs1Domain ?? "").trim();
     if (!domain) return { ok: false, error: "GS1 resolver domain is required" };
@@ -186,6 +186,41 @@ function resolveRowPayload(row: string[], mapping: BatchMapping): { ok: true; pa
   return { ok: true, payload: raw };
 }
 
+/**
+ * Resolves sanitized, case-insensitively deduplicated filenames for a batch of
+ * rows so live sample proofs and exported ZIP entries always match.
+ */
+export function resolveBatchFilenames(rows: string[][], filenameCol: number | null | undefined): string[] {
+  const usedLower = new Set<string>();
+  return rows.map((row, i) => {
+    const rawName = filenameCol !== null && filenameCol !== undefined ? (row[filenameCol] ?? "") : "";
+    const baseName = sanitizeFilename(rawName, i + 1);
+    let filename = baseName;
+    let suffix = 2;
+    while (usedLower.has(filename.toLowerCase())) {
+      filename = `${baseName}-${suffix}`;
+      suffix++;
+    }
+    usedLower.add(filename.toLowerCase());
+    return filename;
+  });
+}
+
+/**
+ * Applies a per-row caption override to the active style. When a non-empty
+ * caption is mapped and `style.frameStyle` is `"none"`, falls back to
+ * `"bottom"` so mapped captions are never silently dropped.
+ */
+export function resolveBatchRowStyle(style: StyleState, captionOverride: string): StyleState {
+  const trimmed = captionOverride.trim();
+  if (!trimmed) return style;
+  return {
+    ...style,
+    frameText: trimmed,
+    frameStyle: style.frameStyle === "none" ? "bottom" : style.frameStyle,
+  };
+}
+
 function yieldTick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -200,7 +235,7 @@ export async function generateBatchZip(
   const total = capped.length;
   const results: BatchRowResult[] = [];
   const files: Zippable = {};
-  const usedLower = new Set<string>();
+  const filenames = resolveBatchFilenames(capped, mapping.filenameCol);
 
   /* Cache rasterised logo grids by matrix size so multi-hundred-row batches
      at the same QR version only rasterise the logo once. */
@@ -231,19 +266,7 @@ export async function generateBatchZip(
     if (opts.signal?.aborted) break;
     const row = capped[i];
     const rowIndex = i + 1;
-
-    const rawName =
-      mapping.filenameCol !== null && mapping.filenameCol !== undefined
-        ? (row[mapping.filenameCol] ?? "")
-        : "";
-    const baseName = sanitizeFilename(rawName, rowIndex);
-    let filename = baseName;
-    let suffix = 2;
-    while (usedLower.has(filename.toLowerCase())) {
-      filename = `${baseName}-${suffix}`;
-      suffix++;
-    }
-    usedLower.add(filename.toLowerCase());
+    const filename = filenames[i];
 
     const resolved = resolveRowPayload(row, mapping);
     if (!resolved.ok) {
@@ -282,11 +305,9 @@ export async function generateBatchZip(
 
     const captionOverride =
       mapping.captionCol !== null && mapping.captionCol !== undefined
-        ? (row[mapping.captionCol] ?? "").trim()
+        ? (row[mapping.captionCol] ?? "")
         : "";
-    const rowStyle: StyleState = captionOverride
-      ? { ...style, frameText: captionOverride }
-      : style;
+    const rowStyle = resolveBatchRowStyle(style, captionOverride);
 
     try {
       const { grid, n } = await getCachedLogo(matrix);
