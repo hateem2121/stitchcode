@@ -6,6 +6,8 @@ import tailwindcss from "@tailwindcss/vite";
 import {
   DEFAULT_SITE_URL,
   buildJsonLdGraph,
+  buildLlmsFullTxt,
+  buildLlmsTxt,
   buildSitemapXml,
   normalizeSiteUrl,
   serializeJsonLd,
@@ -67,8 +69,9 @@ function resolveConfiguredSiteUrl(config: ResolvedConfig): string {
 
 /**
  * Injects the single-source schema.org JSON-LD @graph into index.html and
- * emits sitemap.xml using the canonical site URL (while keeping `base: "./"`
- * intact for Electron and portable builds).
+ * emits sitemap.xml, llms.txt, and llms-full.txt using the canonical site URL
+ * and package version (while keeping `base: "./"` intact for Electron and
+ * portable builds).
  */
 function seoMetadataPlugin(): Plugin {
   let version = "0.0.0";
@@ -100,6 +103,16 @@ function seoMetadataPlugin(): Plugin {
         type: "asset",
         fileName: "sitemap.xml",
         source: buildSitemapXml(siteUrl, undefined, buildDate),
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: "llms.txt",
+        source: buildLlmsTxt(version, siteUrl),
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: "llms-full.txt",
+        source: buildLlmsFullTxt(version, siteUrl),
       });
     },
   };

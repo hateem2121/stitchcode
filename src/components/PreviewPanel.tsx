@@ -137,6 +137,7 @@ export function PreviewPanel({
     }
   };
   const sub = SUBSTRATES.find((s) => s.id === substrate)!;
+  const showCheckerboard = style.transparentBg && substrate === "white";
 
   /* style state → renderer options (merged-logo grid included) */
   const renderOpts = (bg: string) => toRenderOptions(style, logoGrid, logoN, bg);
@@ -463,11 +464,13 @@ export function PreviewPanel({
 
         {/* QR viewport on substrate */}
         <div
-          className={`scan-sweep relative mx-5 mt-3.5 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-5 pb-6 pt-3.5 ${sub.cls}`}
+          className={`scan-sweep relative mx-5 mt-3.5 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-5 pb-6 pt-3.5 ${
+            showCheckerboard ? "bg-checkerboard" : sub.cls
+          }`}
         >
           <div className="relative z-[2] mb-3 flex w-full items-center justify-between gap-2">
-            <span className="-rotate-1 border border-ink/25 bg-surface/90 px-2 py-[3px] font-mono text-[8.5px] font-bold uppercase tracking-[0.16em] text-ink-dim">
-              on {sub.label.toLowerCase()} · {sub.finish}
+            <span className="-rotate-1 border border-ink/25 bg-surface/90 px-2 py-[3px] font-mono text-micro font-bold uppercase tracking-[0.16em] text-ink-dim">
+              {showCheckerboard ? "transparent · paper" : `on ${sub.label.toLowerCase()} · ${sub.finish}`}
             </span>
             {effectiveMatrix && (
               <button
@@ -501,8 +504,14 @@ export function PreviewPanel({
               {lens && (
                 <div
                   data-testid="qr-loupe-lens"
-                  className="pointer-events-none absolute z-20 h-[132px] w-[132px] overflow-hidden rounded-full border-[1.5px] border-ink shadow-brutal"
-                  style={{ left: lens.x - 66, top: lens.y - 66, background: sub.color }}
+                  className={`pointer-events-none absolute z-20 h-[132px] w-[132px] overflow-hidden rounded-full border-[1.5px] border-ink shadow-brutal ${
+                    showCheckerboard ? "bg-checkerboard" : ""
+                  }`}
+                  style={
+                    showCheckerboard
+                      ? { left: lens.x - 66, top: lens.y - 66 }
+                      : { left: lens.x - 66, top: lens.y - 66, background: sub.color }
+                  }
                   aria-hidden
                 >
                   <div
@@ -515,13 +524,13 @@ export function PreviewPanel({
                 </div>
               )}
               {loupeOn ? (
-                <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+                <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] rounded bg-surface/85 px-1.5 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim">
                   tap or drag to move
                 </span>
               ) : (
                 finePointer &&
                 !lens && (
-                  <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+                  <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] rounded bg-surface/85 px-1.5 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim">
                     hover to magnify
                   </span>
                 )
@@ -713,7 +722,7 @@ export function PreviewPanel({
                       type="button"
                       onClick={() => setStyle((s) => ({ ...s, pdfWidthMm: mm }))}
                       aria-pressed={style.pdfWidthMm === mm}
-                      className={`min-h-[28px] rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-[9.5px] font-bold transition-all ${
+                      className={`min-h-[28px] rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-micro font-bold transition-all ${
                         style.pdfWidthMm === mm
                           ? "border-ink bg-ink text-bg"
                           : "border-line text-ink-muted hover:border-ink hover:text-ink"
@@ -868,7 +877,7 @@ function PrintSheet({
                   <p className="font-display text-[20px] font-black leading-none tracking-tight">
                     RUN STITCHCODE
                   </p>
-                  <p className="mt-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.28em] text-neutral-500">
+                  <p className="mt-1.5 font-mono text-micro font-bold uppercase tracking-[0.28em] text-neutral-500">
                     Print proof
                   </p>
                 </div>
@@ -913,7 +922,7 @@ function PrintSheet({
                 <Meta label="Content" value={excerpt} />
               </div>
 
-              <div className="mt-8 flex items-center justify-between gap-3 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-neutral-600">
+              <div className="mt-8 flex items-center justify-between gap-3 font-mono text-micro font-bold uppercase tracking-[0.14em] text-neutral-600">
                 <span>Print at 100% scale — never “fit to page”</span>
                 <span>generated locally · nothing sent</span>
               </div>
@@ -928,7 +937,7 @@ function PrintSheet({
 function Meta({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0">
-      <p className="font-mono text-[8.5px] font-bold uppercase tracking-[0.18em] text-neutral-600">
+      <p className="font-mono text-micro font-bold uppercase tracking-[0.18em] text-neutral-600">
         {label}
       </p>
       <p className="mt-0.5 truncate font-mono text-[11px] font-bold text-neutral-800">{value}</p>

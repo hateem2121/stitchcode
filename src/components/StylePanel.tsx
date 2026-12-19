@@ -326,7 +326,7 @@ export function StylePanel({
                       type="button"
                       onClick={() => patch({ logoScale: p / 100 })}
                       aria-pressed={Math.round(style.logoScale * 100) === p}
-                      className={`min-h-[24px] rounded-full border-[1.5px] px-2.5 py-1 font-mono text-[9.5px] font-bold transition-all ${
+                      className={`min-h-[24px] rounded-full border-[1.5px] px-2.5 py-1 font-mono text-micro font-bold transition-all ${
                         Math.round(style.logoScale * 100) === p
                           ? "border-ink bg-ink text-surface shadow-brutal-accent"
                           : "border-line text-ink-muted hover:border-ink hover:text-ink"

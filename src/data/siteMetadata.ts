@@ -10,6 +10,36 @@ interface SitemapEntry {
   readonly priority?: string;
 }
 
+export interface CapabilityItem {
+  readonly id: string;
+  readonly tier: "studio" | "pro";
+  readonly title: string;
+  readonly summary: string;
+  readonly featureListEntry: string;
+  readonly studioSummaryTitle?: string;
+  readonly studioSummaryDetail?: string;
+}
+
+export interface PayloadFormatItem {
+  readonly id: string;
+  readonly name: string;
+  readonly detail: string;
+  readonly tier: "studio" | "pro";
+}
+
+export interface ExportFormatItem {
+  readonly id: string;
+  readonly name: string;
+  readonly detail: string;
+  readonly tier: "studio" | "pro";
+}
+
+export interface UseCaseItem {
+  readonly title: string;
+  readonly summary: string;
+  readonly detail: string;
+}
+
 export const DEFAULT_SITE_URL = "https://run-apparel.github.io/stitchcode/";
 
 const REPOSITORY_URL = "https://github.com/RUN-APPAREL/stitchcode";
@@ -26,11 +56,193 @@ const SITE_INFO = {
   shortName: "RUN STITCHCODE",
   alternateName: "Stitchcode QR Code Studio",
   description:
-    "RUN STITCHCODE — a 100% offline QR code studio. Stitch a logo into the matrix, proof it on real print materials, and export crisp PNG or vector SVG.",
+    "RUN STITCHCODE — a 100% offline QR code studio. Stitch a logo into the matrix, proof it on real print materials, and export crisp PNG, vector SVG, press-ready Vector PDF, or batch ZIPs.",
   inLanguage: "en",
   repositoryUrl: REPOSITORY_URL,
   licenseUrl: `${REPOSITORY_URL}/blob/main/LICENSE`,
 } as const;
+
+export const PAYLOAD_FORMATS: readonly PayloadFormatItem[] = [
+  { id: "url", name: "Link (URL)", detail: "Web links and landing pages", tier: "studio" },
+  { id: "text", name: "Text", detail: "Plain UTF-8 notes and identifiers", tier: "studio" },
+  { id: "wifi", name: "Wi-Fi", detail: "SSID, security type, and password", tier: "studio" },
+  { id: "vcard", name: "Contact Card (vCard)", detail: "Name, organization, phone, email, and URL", tier: "studio" },
+  { id: "email", name: "Email", detail: "mailto link with subject and body", tier: "studio" },
+  { id: "sms", name: "SMS / Message", detail: "Phone number with prefilled message", tier: "studio" },
+  { id: "phone", name: "Phone Number", detail: "Direct tel: dialer payload", tier: "studio" },
+  {
+    id: "gs1",
+    name: "GS1 Digital Link 1.6/1.7 (Print Pro)",
+    detail:
+      "8th payload tab built for Sunrise 2027 with GTIN-8/12/13/14 check-digit validation, canonical /01/<GTIN-14>/22/<CPV>/10/<LOT>/21/<SERIAL>?17=<YYMMDD> URI builder, and one-tap Garment hangtag starter",
+    tier: "pro",
+  },
+] as const;
+
+export const EXPORT_FORMATS: readonly ExportFormatItem[] = [
+  {
+    id: "svg",
+    name: "Compact Vector SVG",
+    detail:
+      "Resolution-independent true vector SVG with merged contiguous dark-module paths, transparent paper support, and even-odd hollow finder rings ready for Illustrator, Figma, or Inkscape.",
+    tier: "studio",
+  },
+  {
+    id: "png",
+    name: "High-Resolution PNG",
+    detail: "Crisp raster exports up to 2048×2048 px with 300-DPI physical size guidance.",
+    tier: "studio",
+  },
+  {
+    id: "proof",
+    name: "Print Proof Sheet",
+    detail: "Crop-marked, true-size proof sheet enforcing a 2 cm minimum print width for physical scanner sign-off.",
+    tier: "studio",
+  },
+  {
+    id: "pdf",
+    name: "Zero-Dependency Vector PDF 1.4 (Print Pro)",
+    detail:
+      "Pure TypeScript vector PDF 1.4 writer with exact-millimetre MediaBox/TrimBox (20–300 mm), optional 3 mm bleed, 8 registration crop marks, even-odd hollow finders, merged module paths, and Helvetica-Bold captions.",
+    tier: "pro",
+  },
+  {
+    id: "batch",
+    name: "Offline Batch CSV/TSV to ZIP (Print Pro)",
+    detail:
+      "Generate up to 500 QR codes locally (SVG, PNG, PDF, or SVG+PNG) into a DEFLATE ZIP archive with raw URL or GS1 Digital Link mapping, logo raster caching, optional live decode verification, and formula-safe manifest.csv.",
+    tier: "pro",
+  },
+] as const;
+
+export const CAPABILITIES: readonly CapabilityItem[] = [
+  {
+    id: "offline",
+    tier: "studio",
+    title: "100% Offline & Privacy-First Architecture",
+    summary:
+      "Zero server requests, zero accounts, zero telemetry. Fonts and the local ZXing-WASM decoder travel inside the app as an installable PWA, Docker/nginx container with strict CSP (`script-src 'self' 'wasm-unsafe-eval' blob:`), or cross-platform Electron desktop app (Windows, macOS, Linux).",
+    featureListEntry:
+      "100% offline client-side QR code generation and local ZXing-WASM decoding with zero server uploads",
+  },
+  {
+    id: "stitch-inlay",
+    tier: "studio",
+    title: "Logo Stitching, Inlay & Transparent Paper",
+    summary:
+      'Embed brand marks either behind the QR lattice ("Behind the code" 3x fine dithered, halftone, or crisp pattern) or inlaid into data modules ("Into the code" with Reed-Solomon block budget tracking) while strictly protecting ISO 18004 functional patterns, with transparent paper support and even-odd hollow finders.',
+    featureListEntry:
+      "Logo stitching and inlay with protected ISO 18004 functional patterns, transparent paper, and hollow finders",
+  },
+  {
+    id: "verification",
+    tier: "studio",
+    title: "ISO 18004 Verification & Live Decode",
+    summary:
+      'Evaluates Reed-Solomon error correction capacity (L/M/Q/H), weakest-block codeword damage budget, quiet-zone width (>= 4 modules), foreground/background polarity and contrast, and decodes the rendered code live using a bundled local barcode decoder with one-click "Fix it for me" recovery.',
+    featureListEntry:
+      "Live local-decoder verification and ISO 18004 Reed-Solomon scan-safety diagnostics",
+  },
+  {
+    id: "substrates",
+    tier: "studio",
+    title: "Textile & Print Substrate Proofing",
+    summary:
+      "Preview QR codes directly on White paper, Kraft (brown paper), Knit (soft fabric), Cotton (t-shirt fabric), and Nylon (jacket fabric), with a print-shop loupe magnifier, 300-DPI physical size readout, and crop-marked print proof sheet enforcing a 2 cm minimum print size.",
+    featureListEntry:
+      "Textile and print substrate proofing on paper, kraft, knit, cotton, and nylon with 300-DPI readout and loupe",
+  },
+  {
+    id: "payloads-gs1",
+    tier: "pro",
+    title: "Eight Payload Formats & GS1 Digital Link 1.6/1.7 (Print Pro)",
+    summary:
+      "Supports 8 payload types: URL/Link, Text, Wi-Fi, vCard/Contact, Email, SMS, Phone, plus GS1 Digital Link 1.6/1.7 (8th payload tab, Sunrise 2027 ready) with GTIN-8/12/13/14 check-digit validation, canonical /01/<GTIN-14>/22/<CPV>/10/<LOT>/21/<SERIAL>?17=<YYMMDD> URI builder, and one-tap Garment hangtag starter.",
+    featureListEntry:
+      "Eight payload formats: URL, text, Wi-Fi, vCard, email, SMS, phone, and GS1 Digital Link 1.6/1.7 (Sunrise 2027)",
+    studioSummaryTitle: "GS1 Digital Link 1.6/1.7",
+    studioSummaryDetail: "8th payload tab for Sunrise 2027 GTINs, lot/serial URIs, and garment hangtags",
+  },
+  {
+    id: "dot-gain",
+    tier: "pro",
+    title: "ISO/IEC 15415:2024 Dot-Gain Compensation (Print Pro)",
+    summary:
+      "Adjustable 0–12% dark-module inset compensating for physical ink bleed on screen printing, knitwear, cotton, and flexo presses, verified in real time by round-trip barcode decoding.",
+    featureListEntry:
+      "ISO/IEC 15415:2024 dot-gain compensation (0 to 12%) for screen printing, knitwear, cotton, and flexo",
+    studioSummaryTitle: "ISO/IEC 15415:2024 dot-gain (0–12%)",
+    studioSummaryDetail: "Dark-module inset tuned for screen print, cotton, knitwear, and flexo presses",
+  },
+  {
+    id: "cta-frames",
+    tier: "pro",
+    title: "CTA Frames & Captions (Print Pro)",
+    summary:
+      "Configurable None, Bottom, Top, and Box call-to-action frame strips with custom captions placed strictly outside the 4-module quiet zone so scan reliability stays untouched.",
+    featureListEntry:
+      "CTA frames and captions (None, Bottom, Top, Box) positioned strictly outside the 4-module quiet zone",
+    studioSummaryTitle: "CTA frames",
+    studioSummaryDetail: "Top, bottom, or box call-to-action captions placed outside the 4-module quiet zone",
+  },
+  {
+    id: "vector-pdf",
+    tier: "pro",
+    title: "Production Exports & Zero-Dependency Vector PDF 1.4 (Print Pro)",
+    summary:
+      "Export compact merged-path vector SVG, up to 2048px PNG, crop-marked print proof sheets, and exact-millimetre Vector PDF 1.4 (20–300 mm trim, optional 3 mm bleed and 8 registration crop marks).",
+    featureListEntry:
+      "Compact vector SVG, 2048px PNG, print proof sheet, and zero-dependency Vector PDF 1.4 export with 3 mm bleed and crop marks",
+    studioSummaryTitle: "Vector PDF 1.4 export",
+    studioSummaryDetail: "Exact-mm trim (20–300 mm) with optional 3 mm bleed and 8 registration crop marks",
+  },
+  {
+    id: "batch-zip",
+    tier: "pro",
+    title: "Offline Batch CSV/TSV to ZIP Generation (Print Pro)",
+    summary:
+      "Generate up to 500 QR codes locally from CSV or TSV spreadsheets into a DEFLATE ZIP archive (SVG, PNG, PDF, or SVG+PNG) with raw URL or GS1 Digital Link mapping, logo raster caching, optional decode verification, and formula-safe manifest.csv.",
+    featureListEntry:
+      "Offline Batch CSV/TSV to ZIP generation up to 500 codes (SVG, PNG, PDF) with formula-safe manifest.csv",
+    studioSummaryTitle: "Offline CSV/TSV batch to ZIP",
+    studioSummaryDetail: "Generate up to 500 codes locally (SVG, PNG, or PDF) with GS1 mapping and manifest.csv",
+  },
+] as const;
+
+export const PRINT_PRO_CAPABILITIES: readonly CapabilityItem[] = CAPABILITIES.filter(
+  (item) => item.tier === "pro",
+);
+
+export const B2B_USE_CASES: readonly UseCaseItem[] = [
+  {
+    title: "Garment Hangtags & Packaging",
+    summary:
+      "Garment hangtags, woven or heat-transfer care labels, and neck-label branding with embedded team marks, GS1 Digital Link URIs, CTA frames, and press-ready Vector PDF 1.4.",
+    detail:
+      "Generate branded, scannable hangtag QR codes on white or kraft stock with GS1 Digital Link 1.6/1.7 (Sunrise 2027), CTA frames, and exact-mm Vector PDF 1.4 exports with 3 mm bleed and crop marks.",
+  },
+  {
+    title: "Woven, Printed & Heat-Transfer Care Labels",
+    summary:
+      "Woven, screen-printed, and heat-transfer care labels compensated with ISO/IEC 15415:2024 dot-gain (0–12%) and proofed on cotton, knit, and nylon substrates.",
+    detail:
+      "Proof high-error-correction QR codes on cotton, knit, and nylon substrates while applying ISO/IEC 15415:2024 dot-gain compensation (0–12%) for wash-resistant scannability.",
+  },
+  {
+    title: "Digital Product Passports (DPP) & Batch Traceability",
+    summary:
+      "Digital Product Passports (DPP), serialized SKU batch runs (up to 500 codes from CSV/TSV to ZIP), and factory-floor carton/polybag labeling without internet dependency.",
+    detail:
+      "Create serialized or batch-level QR artwork offline (up to 500 codes per CSV/TSV to ZIP run) on factory-floor workstations without exposing proprietary SKUs, GTINs, or URLs to third-party SaaS generators.",
+  },
+  {
+    title: "Teamwear & Merchandise Authentication",
+    summary:
+      "Sportswear authentication, fan engagement, and event teamwear QR proofs tested on knit, cotton, and nylon substrates before press runs.",
+    detail:
+      "Stitch club crests or sportswear brand marks directly into high-contrast QR matrices while preserving instant smartphone decode reliability.",
+  },
+] as const;
 
 const SOFTWARE_INFO = {
   name: "RUN STITCHCODE",
@@ -41,14 +253,7 @@ const SOFTWARE_INFO = {
     "Requires a modern web browser with JavaScript, HTML5 Canvas, and WebAssembly support",
   keywords:
     "QR code generator, offline QR code studio, logo QR code, SVG QR code, ISO 18004, GS1 Digital Link, apparel hangtag QR, textile proofing, print proof sheet",
-  featureList: [
-    "100% offline client-side QR code generation with zero server uploads",
-    "Logo stitching and inlay with protected ISO 18004 functional patterns",
-    "Live real-decoder verification and scan-safety diagnostics",
-    "Textile and print substrate proofing on paper, kraft, knit, cotton, and nylon",
-    "True vector SVG, high-resolution 2048px PNG, and crop-marked print proof sheet exports",
-    "Seven payload formats: URL, text, Wi-Fi, vCard, email, SMS, and phone",
-  ],
+  featureList: CAPABILITIES.map((c) => c.featureListEntry),
 } as const;
 
 export const FAQS: readonly FaqItem[] = [
@@ -250,5 +455,168 @@ export function buildSitemapXml(
     urls,
     "</urlset>",
     "",
+  ].join("\n");
+}
+
+/**
+ * Generates the concise AI discovery manifest (llms.txt) from the single-source
+ * capability catalog, canonical site URL, and release version.
+ */
+export function buildLlmsTxt(version: string, rawSiteUrl?: string): string {
+  const siteUrl = normalizeSiteUrl(rawSiteUrl);
+  const capabilityLines = CAPABILITIES.map((cap) => `- **${cap.title}**: ${cap.summary}`);
+  const useCaseLines = B2B_USE_CASES.map((item) => `- ${item.summary}`);
+
+  return [
+    `# ${SITE_INFO.shortName}`,
+    "",
+    `> ${SITE_INFO.shortName} (v${version}) is a 100% offline, client-side QR code studio built by ${ORGANIZATION.name} for sportswear, apparel manufacturing, and print production teams. It weaves logos into QR matrices, verifies ISO 18004 scan safety with a bundled local decoder, proofs codes on textile and print substrates, and ships a Print Pro workspace with GS1 Digital Link 1.6/1.7 (Sunrise 2027), ISO/IEC 15415:2024 dot-gain compensation (0–12%), CTA frames, Vector PDF 1.4 export, and offline Batch CSV/TSV to ZIP generation up to 500 codes without uploading any data to a server.`,
+    "",
+    `- Canonical URL: ${siteUrl}`,
+    `- Version: ${version}`,
+    `- Publisher: ${ORGANIZATION.name}`,
+    `- Source Code: ${SITE_INFO.repositoryUrl}`,
+    "- License: MIT",
+    `- Full Technical Manifest: ${siteUrl}llms-full.txt`,
+    `- Sitemap: ${siteUrl}sitemap.xml`,
+    "",
+    "## Core & Print Pro Capabilities",
+    "",
+    ...capabilityLines,
+    "",
+    "## B2B Apparel & Sportswear Use Cases",
+    "",
+    ...useCaseLines,
+    "",
+    "## Documentation & Resources",
+    "",
+    `- [Live Studio](${siteUrl})`,
+    `- [Full Technical Specification (llms-full.txt)](${siteUrl}llms-full.txt)`,
+    `- [GitHub Repository & README](${SITE_INFO.repositoryUrl})`,
+    `- [How It Works](${SITE_INFO.repositoryUrl}/blob/main/docs/HOW_IT_WORKS.md)`,
+    `- [Scan Safety Guide](${SITE_INFO.repositoryUrl}/blob/main/docs/SCAN_SAFETY.md)`,
+    `- [Self-Hosting Guide](${SITE_INFO.repositoryUrl}/blob/main/docs/SELF_HOSTING.md)`,
+    "",
+  ].join("\n");
+}
+
+/**
+ * Generates the full technical AI discovery manifest (llms-full.txt) from the
+ * single-source capability catalog, B2B use cases, payload/export lists, and shared FAQS.
+ */
+export function buildLlmsFullTxt(version: string, rawSiteUrl?: string): string {
+  const siteUrl = normalizeSiteUrl(rawSiteUrl);
+  const printProLines = PRINT_PRO_CAPABILITIES.map((cap) => `- **${cap.title}**: ${cap.summary}`);
+  const useCaseLines = B2B_USE_CASES.map((item) => `- **${item.title}**: ${item.detail}`);
+  const payloadLines = PAYLOAD_FORMATS.map(
+    (item, idx) => `${idx + 1}. **${item.name}**: ${item.detail}`,
+  );
+  const exportLines = EXPORT_FORMATS.map((item) => `- **${item.name}**: ${item.detail}`);
+  const faqLines = FAQS.flatMap((item) => [`### ${item.q}`, item.a, ""]);
+
+  return [
+    `# ${SITE_INFO.shortName} — Full Technical & Manufacturing Specification`,
+    "",
+    `> ${SITE_INFO.shortName} (v${version}) is a 100% offline, client-side QR Code Studio developed by ${ORGANIZATION.name}. It enables sportswear brands, apparel manufacturers, print shops, and makers to stitch brand logos directly into QR matrices, validate ISO 18004 scan safety with a bundled local decoder, proof legibility on textile and packaging substrates, and unlock Print Pro tools for GS1 Digital Link 1.6/1.7 (Sunrise 2027), ISO/IEC 15415:2024 dot-gain compensation (0–12%), CTA frames, Vector PDF 1.4 export, and offline Batch CSV/TSV to ZIP generation up to 500 codes.`,
+    "",
+    `- Canonical Site URL: ${siteUrl}`,
+    `- Version: ${version}`,
+    `- Concise Manifest: ${siteUrl}llms.txt`,
+    `- Sitemap: ${siteUrl}sitemap.xml`,
+    `- Organization: ${ORGANIZATION.name}`,
+    `- Contact: ${ORGANIZATION.contactUrl}`,
+    `- Source Repository: ${SITE_INFO.repositoryUrl}`,
+    `- License: MIT (${SITE_INFO.licenseUrl})`,
+    "",
+    "---",
+    "",
+    "## 1. Architecture & Privacy Guarantees",
+    "",
+    "- **100% Client-Side Execution**: QR encoding, image rasterization/dithering, SVG/PNG/PDF rendering, batch ZIP generation, live barcode decoding, and encrypted IndexedDB build history happen entirely in the user's browser or desktop container.",
+    "- **Zero Data Transmission**: No payload text, GTINs, logos, or generated codes are ever uploaded to a remote server. Fonts (`Inter`, `JetBrains Mono`) and the local barcode decoder (`barcode-detector` / bundled `zxing_reader.wasm`) travel inside the app.",
+    "- **Deployment Targets**:",
+    "  - **Web / PWA**: Installable Progressive Web App with offline service worker precaching of the app shell, JS, CSS, Latin fonts, and local WASM binary.",
+    "  - **Docker / nginx**: Static SPA container with OWASP security headers and strict Content-Security-Policy (`script-src 'self' 'wasm-unsafe-eval' blob:`, no `'unsafe-inline'` or `'unsafe-eval'`).",
+    "  - **Desktop (Electron)**: Cross-platform packages for Windows (NSIS), macOS (DMG/ZIP), and Linux (AppImage/DEB).",
+    "",
+    "---",
+    "",
+    "## 2. Logo Stitching & ISO 18004 Matrix Protection",
+    "",
+    "RUN STITCHCODE never pastes an opaque image blindly on top of a QR code. It implements two spec-aware integration modes while treating all ISO 18004 functional patterns as immutable:",
+    "",
+    "### Protected Structural Regions",
+    "- **Finder Patterns (Corner Squares)**: Three 7×7 corner squares and their light separator rings remain untouched (rendered as true even-odd hollow rings in transparent mode) so camera detectors lock on immediately.",
+    "- **Timing Patterns (Counting Lines)**: Alternating dark/light rows and columns remain untouched so decoders measure module pitch accurately.",
+    "- **Alignment Patterns (Straighten Dots)**: 5×5 targets on Version 2+ symbols remain untouched to correct perspective distortion on curved bottles, garments, or angled scans.",
+    "- **Format & Version Information**: Error-correction level, mask pattern, and symbol version bits remain intact.",
+    "",
+    "### Logo Integration Modes",
+    "1. **Behind the Code (Stitch Mode)**:",
+    "   - Converts the uploaded logo or photo into a 3× finer binary lattice using one of three art styles: photo-soft dithering, comic-screen halftone, or razor-crisp threshold.",
+    "   - Draws the artwork into the background lattice and repaints every dark and light QR module on top so the image peeks through the gaps without occluding critical data.",
+    "   - Safe at any logo scale, including full-bleed across the entire code.",
+    "2. **Into the Code (Inlay Mode)**:",
+    "   - Replaces selected data modules with logo artwork for a bolder visual mark.",
+    "   - Automatically tracks weakest Reed-Solomon block codeword occupancy and auto-clamps logo coverage within safe error-correction budgets.",
+    "",
+    "---",
+    "",
+    "## 3. ISO 18004 Verification & Real-Decoder Proofing",
+    "",
+    "Every change triggers live compliance and scannability diagnostics:",
+    "",
+    "- **ISO 18004 Codeword Analysis**: Reconstructs ISO 18004 zig-zag codeword placement to verify how many Reed-Solomon blocks are affected by styling or inlay.",
+    "- **Error Correction Levels**: Supports L (7%), M (15%), Q (25%), and H (30%), recommending High/Max (Q/H) for printed apparel and packaging.",
+    "- **Quiet Zone (Clear Border)**: Measures the blank border around the matrix and warns whenever it drops below the ISO 18004 minimum of 4 modules.",
+    "- **Contrast & Polarity**: Checks dark-on-light contrast ratios (including transparent paper substrate checks) and warns against inverted (light-on-dark) codes that fail on mobile cameras.",
+    '- **Live Real-Decoder Roundtrip**: Renders the current styled QR code and runs the local bundled barcode decoder against it in real time, reporting a verified pass or fail status plus a one-click "Fix it for me" recovery action.',
+    "",
+    "---",
+    "",
+    "## 4. Textile & Print Substrate Proofing",
+    "",
+    "Before sending artwork to screen printing, heat transfer, embroidery, sublimation, or offset presses, users can proof their QR code directly on simulated physical substrates:",
+    "",
+    "- **White** (coated paper / standard label stock)",
+    "- **Kraft** (brown paper / eco hangtags and shipping cartons)",
+    "- **Knit** (soft fabric / athletic jerseys and performance knitwear)",
+    "- **Cotton** (t-shirt fabric / screen-printed or DTG garments)",
+    "- **Nylon** (jacket fabric / outerwear shells and technical bags)",
+    "",
+    "Additional prepress tools include:",
+    "- **Print-Shop Magnifier (Loupe)**: Hover inspection of individual QR modules and dithered sub-dots.",
+    "- **300-DPI Physical Size Readout**: Displays exact printed dimensions and enforces a 2 cm minimum print-width guideline.",
+    "- **Print Proof Sheet**: Generates a crop-marked, true-size proof sheet for physical test scans across multiple phones and lighting conditions.",
+    "",
+    "---",
+    "",
+    "## 5. Print Pro Prepress & Batch Production",
+    "",
+    "Progressive-disclosure **Print Pro** mode unlocks B2B apparel, packaging, and press-ready production tools while keeping the default Studio workspace clean for casual users:",
+    "",
+    ...printProLines,
+    "",
+    "---",
+    "",
+    "## 6. B2B Sportswear & Apparel Manufacturing Use Cases",
+    "",
+    ...useCaseLines,
+    "",
+    "---",
+    "",
+    "## 7. Supported Payloads & Export Formats",
+    "",
+    `### Eight Payload Builders (${PAYLOAD_FORMATS.length} Formats)`,
+    ...payloadLines,
+    "",
+    "### Export Outputs",
+    ...exportLines,
+    "",
+    "---",
+    "",
+    "## 8. Frequently Asked Questions",
+    "",
+    ...faqLines,
   ].join("\n");
 }
