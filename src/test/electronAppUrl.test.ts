@@ -10,28 +10,56 @@ const appUrlModulePath = path.resolve(__dirname, "../../electron/appUrl.cjs");
 const mainModulePath = path.resolve(__dirname, "../../electron/main.cjs");
 
 interface AppUrlModule {
+  parseDevUrl: (devUrl: string | undefined) => string | undefined;
   parseDevOrigin: (devUrl: string | undefined) => string | null;
   createIsAppUrl: (devUrl: string | undefined) => (url: string) => boolean;
   isAppUrl: (url: string, devUrl?: string) => boolean;
 }
 
-const { parseDevOrigin, createIsAppUrl, isAppUrl } =
+const { parseDevUrl, parseDevOrigin, createIsAppUrl, isAppUrl } =
   require(appUrlModulePath) as AppUrlModule;
 
 describe("electron/appUrl.cjs", () => {
+  describe("parseDevUrl", () => {
+    it("returns normalized URL for valid http/https loopback dev URLs", () => {
+      expect(parseDevUrl("http://localhost:3000")).toBe("http://localhost:3000/");
+      expect(parseDevUrl("http://localhost:3000/app?x=1")).toBe("http://localhost:3000/app?x=1");
+      expect(parseDevUrl("https://127.0.0.1:8443/")).toBe("https://127.0.0.1:8443/");
+      expect(parseDevUrl("http://[::1]:3000")).toBe("http://[::1]:3000/");
+      expect(parseDevUrl("http://LOCALHOST:3000/")).toBe("http://localhost:3000/");
+    });
+
+    it("returns undefined for unset, malformed, non-http(s), non-loopback, or credentialed dev URLs", () => {
+      expect(parseDevUrl(undefined)).toBeUndefined();
+      expect(parseDevUrl("")).toBeUndefined();
+      expect(parseDevUrl("   ")).toBeUndefined();
+      expect(parseDevUrl("not-a-url")).toBeUndefined();
+      expect(parseDevUrl("file:///tmp/canary.html")).toBeUndefined();
+      expect(parseDevUrl("javascript:alert(1)")).toBeUndefined();
+      expect(parseDevUrl("app://local")).toBeUndefined();
+      expect(parseDevUrl("https://canary.invalid")).toBeUndefined();
+      expect(parseDevUrl("http://localhost.evil.com:3000")).toBeUndefined();
+      expect(parseDevUrl("http://user:pass@localhost:3000")).toBeUndefined();
+    });
+  });
+
   describe("parseDevOrigin", () => {
-    it("extracts normalized origin for valid http/https dev URLs", () => {
+    it("extracts normalized origin for valid http/https loopback dev URLs", () => {
       expect(parseDevOrigin("http://localhost:3000")).toBe("http://localhost:3000");
       expect(parseDevOrigin("http://localhost:3000/app?x=1")).toBe("http://localhost:3000");
       expect(parseDevOrigin("https://127.0.0.1:8443/")).toBe("https://127.0.0.1:8443");
+      expect(parseDevOrigin("http://[::1]:3000/")).toBe("http://[::1]:3000");
     });
 
-    it("returns null for unset, malformed, non-http(s), or credentialed dev URLs", () => {
+    it("returns null for unset, malformed, non-http(s), non-loopback, or credentialed dev URLs", () => {
       expect(parseDevOrigin(undefined)).toBeNull();
       expect(parseDevOrigin("")).toBeNull();
       expect(parseDevOrigin("not-a-url")).toBeNull();
+      expect(parseDevOrigin("file:///tmp/canary.html")).toBeNull();
       expect(parseDevOrigin("javascript:alert(1)")).toBeNull();
       expect(parseDevOrigin("app://local")).toBeNull();
+      expect(parseDevOrigin("https://canary.invalid")).toBeNull();
+      expect(parseDevOrigin("http://localhost.evil.com:3000")).toBeNull();
       expect(parseDevOrigin("http://user:pass@localhost:3000")).toBeNull();
     });
   });
@@ -73,6 +101,10 @@ describe("electron/appUrl.cjs", () => {
       const jsDev = createIsAppUrl("javascript:alert(1)");
       expect(jsDev("javascript:alert(1)")).toBe(false);
       expect(jsDev("app://local/index.html")).toBe(false);
+
+      const remoteDev = createIsAppUrl("https://canary.invalid");
+      expect(remoteDev("https://canary.invalid/")).toBe(false);
+      expect(remoteDev("app://local/index.html")).toBe(false);
     });
   });
 
@@ -107,13 +139,21 @@ describe("electron/appUrl.cjs", () => {
 interface MockElectronHarness {
   emitWebContentsCreated: (url: string) => boolean;
   invokeAppProtocol: (requestUrl: string) => Promise<Response> | Response;
+  isAppUrl: (url: string) => boolean;
+  loadedUrls: string[];
   netFetch: ReturnType<typeof vi.fn>;
   cleanup: () => void;
 }
 
+interface MockElectronOptions {
+  isPackaged?: boolean;
+}
+
 async function loadMainWithMockElectron(
   rendererUrl: string | undefined,
+  options: MockElectronOptions = {},
 ): Promise<MockElectronHarness> {
+  const { isPackaged = false } = options;
   const prevRendererUrl = process.env.ELECTRON_RENDERER_URL;
   if (rendererUrl === undefined) {
     delete process.env.ELECTRON_RENDERER_URL;
@@ -124,12 +164,13 @@ async function loadMainWithMockElectron(
   const appListeners = new Map<string, Array<(...args: unknown[]) => void>>();
   let appProtocolHandler: ((request: { url: string }) => Response | Promise<Response>) | null =
     null;
+  const loadedUrls: string[] = [];
   const netFetch = vi.fn(async () => new Response("ok", { status: 200 }));
 
   const mockElectron = {
     app: {
       name: "StitchCode",
-      isPackaged: false,
+      isPackaged,
       on: (event: string, listener: (...args: unknown[]) => void) => {
         const list = appListeners.get(event) ?? [];
         list.push(listener);
@@ -140,7 +181,9 @@ async function loadMainWithMockElectron(
     },
     BrowserWindow: class {
       webContents = { setWindowOpenHandler: vi.fn() };
-      loadURL = vi.fn();
+      loadURL = vi.fn((url: string) => {
+        loadedUrls.push(url);
+      });
       static getAllWindows() {
         return [];
       }
@@ -189,8 +232,9 @@ async function loadMainWithMockElectron(
   };
 
   delete require.cache[mainModulePath];
+  let exportedMain: { isAppUrl: (url: string) => boolean };
   try {
-    require(mainModulePath);
+    exportedMain = require(mainModulePath) as { isAppUrl: (url: string) => boolean };
     // Let app.whenReady().then(...) register protocol.handle('app', ...)
     await Promise.resolve();
     await Promise.resolve();
@@ -229,6 +273,8 @@ async function loadMainWithMockElectron(
       }
       return appProtocolHandler({ url: requestUrl });
     },
+    isAppUrl: exportedMain.isAppUrl,
+    loadedUrls,
     netFetch,
     cleanup() {
       delete require.cache[mainModulePath];
@@ -254,15 +300,72 @@ describe("electron/main.cjs integration", () => {
     const harness = await loadMainWithMockElectron("http://localhost:3000");
     cleanups.push(harness.cleanup);
 
+    expect(harness.loadedUrls).toEqual(["http://localhost:3000/"]);
     expect(harness.emitWebContentsCreated("http://localhost:3000@example.test/")).toBe(true);
     expect(harness.emitWebContentsCreated("http://localhost:30001/")).toBe(true);
     expect(harness.emitWebContentsCreated("http://localhost:3000/")).toBe(false);
+  });
+
+  it("ignores ELECTRON_RENDERER_URL in packaged builds and locks to app://local", async () => {
+    for (const overrideUrl of [
+      "https://canary.invalid",
+      "file:///tmp/canary.html",
+      "http://localhost:3000",
+    ]) {
+      const harness = await loadMainWithMockElectron(overrideUrl, { isPackaged: true });
+      cleanups.push(harness.cleanup);
+
+      expect(harness.loadedUrls).toEqual(["app://local/index.html"]);
+      expect(harness.isAppUrl(overrideUrl)).toBe(false);
+      expect(harness.isAppUrl("https://canary.invalid/index.html")).toBe(false);
+      expect(harness.isAppUrl("app://local/index.html")).toBe(true);
+      expect(harness.emitWebContentsCreated(overrideUrl)).toBe(true);
+      expect(harness.emitWebContentsCreated("app://local/index.html")).toBe(false);
+    }
+  });
+
+  it("falls back to app://local/index.html for invalid, non-http(s), and non-loopback dev URLs", async () => {
+    for (const invalidUrl of [
+      "",
+      "not-a-url",
+      "file:///tmp/canary.html",
+      "javascript:alert(1)",
+      "https://canary.invalid",
+      "http://localhost.evil.com:3000",
+      "http://user:pass@localhost:3000",
+    ]) {
+      const harness = await loadMainWithMockElectron(invalidUrl, { isPackaged: false });
+      cleanups.push(harness.cleanup);
+
+      expect(harness.loadedUrls).toEqual(["app://local/index.html"]);
+      expect(harness.isAppUrl("app://local/index.html")).toBe(true);
+      if (invalidUrl) {
+        expect(harness.isAppUrl(invalidUrl)).toBe(false);
+        expect(harness.emitWebContentsCreated(invalidUrl)).toBe(true);
+      }
+      expect(harness.emitWebContentsCreated("app://local/index.html")).toBe(false);
+    }
+  });
+
+  it("loads validated IPv4 and IPv6 loopback dev URLs in unpackaged mode", async () => {
+    for (const [input, expected] of [
+      ["http://127.0.0.1:3000", "http://127.0.0.1:3000/"],
+      ["http://[::1]:3000", "http://[::1]:3000/"],
+    ]) {
+      const harness = await loadMainWithMockElectron(input, { isPackaged: false });
+      cleanups.push(harness.cleanup);
+
+      expect(harness.loadedUrls).toEqual([expected]);
+      expect(harness.emitWebContentsCreated(expected)).toBe(false);
+      expect(harness.emitWebContentsCreated("app://local/index.html")).toBe(true);
+    }
   });
 
   it("blocks untrusted app:// hosts and allows app://local/index.html in prod mode", async () => {
     const harness = await loadMainWithMockElectron(undefined);
     cleanups.push(harness.cleanup);
 
+    expect(harness.loadedUrls).toEqual(["app://local/index.html"]);
     expect(harness.emitWebContentsCreated("app://untrusted.example/index.html")).toBe(true);
     expect(harness.emitWebContentsCreated("app://local/index.html")).toBe(false);
   });

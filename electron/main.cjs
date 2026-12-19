@@ -15,10 +15,11 @@
 const { app, BrowserWindow, Menu, net, protocol, session, shell } = require('electron');
 const path = require('path');
 const { createAppProtocolHandler } = require('./appProtocol.cjs');
-const { createIsAppUrl } = require('./appUrl.cjs');
+const { createIsAppUrl, parseDevUrl } = require('./appUrl.cjs');
 
-/* electron:dev sets this (cross-env) — the packaged app loads the build */
-const DEV_URL = process.env.ELECTRON_RENDERER_URL;
+/* electron:dev sets this (cross-env) — packaged builds always load app://local */
+const DEV_URL =
+  app.isPackaged === false ? parseDevUrl(process.env.ELECTRON_RENDERER_URL) : undefined;
 const DIST_ROOT = path.resolve(__dirname, '../dist');
 const isAppUrl = createIsAppUrl(DEV_URL);
 
