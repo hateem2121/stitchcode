@@ -288,6 +288,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
                     { value: "svg", label: "SVG" },
                     { value: "png", label: "PNG" },
                     { value: "pdf", label: "PDF" },
+                    { value: "eps", label: "EPS" },
                     { value: "svg+png", label: "SVG+PNG" },
                   ]}
                 />

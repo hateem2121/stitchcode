@@ -72,4 +72,36 @@ describe("BatchPanel component", () => {
     createUrlSpy.mockRestore();
     revokeUrlSpy.mockRestore();
   });
+
+  it("allows selecting EPS format and generates a batch ZIP of EPS files", async () => {
+    const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:batch-eps");
+    const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    const genSpy = vi.spyOn(batchMod, "generateBatchZip");
+
+    render(
+      <ToastProvider>
+        <BatchPanel style={{ ...DEFAULT_STYLE, pdfWidthMm: 45, pdfCropMarks: true }} />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Load 3-row demo/i }));
+    const epsRadio = screen.getByRole("radio", { name: "EPS" });
+    fireEvent.click(epsRadio);
+    expect(epsRadio).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: /Build & download ZIP/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/3 of 3 generated/i)).toBeInTheDocument();
+    });
+    expect(genSpy).toHaveBeenCalledWith(
+      expect.any(Array),
+      expect.any(Object),
+      expect.objectContaining({ pdfWidthMm: 45, pdfCropMarks: true }),
+      expect.objectContaining({ format: "eps" }),
+    );
+
+    genSpy.mockRestore();
+    createUrlSpy.mockRestore();
+    revokeUrlSpy.mockRestore();
+  });
 });

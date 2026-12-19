@@ -12,8 +12,10 @@ import {
   type QRMatrix,
 } from "./qr";
 import { renderPDF } from "./pdf";
+import { renderEPS } from "./eps";
 import { buildGs1DigitalLink, normalizeGtin14, sanitizeText } from "./payloads";
 import {
+  clampExportPx,
   rasterizeLogoGrid,
   resolveLogoRegion,
   toExportRenderOptions,
@@ -131,7 +133,7 @@ function csvCell(value: string): string {
   return safe;
 }
 
-export type BatchFormat = "svg" | "png" | "pdf" | "svg+png";
+export type BatchFormat = "svg" | "png" | "pdf" | "eps" | "svg+png";
 
 export interface BatchMapping {
   mode: "raw" | "gs1";
@@ -301,12 +303,14 @@ export async function generateBatchZip(
         decodedStatus = check.status;
       }
 
+      const safeExportPx = clampExportPx(rowStyle.exportPx);
+
       if (opts.format === "svg" || opts.format === "svg+png") {
-        const svg = renderSVG(matrix, exportOpts, rowStyle.exportPx);
+        const svg = renderSVG(matrix, exportOpts, safeExportPx);
         files[`${filename}.svg`] = [strToU8(svg), { level: 6 }];
       }
       if (opts.format === "png" || opts.format === "svg+png") {
-        const canvas = await renderCanvas(matrix, exportOpts, rowStyle.exportPx);
+        const canvas = await renderCanvas(matrix, exportOpts, safeExportPx);
         const blob = await canvasToBlob(canvas);
         const buf = new Uint8Array(await blob.arrayBuffer());
         // PNG is already zlib-compressed — level 0 avoids wasted CPU
@@ -318,6 +322,13 @@ export async function generateBatchZip(
           cropMarks: rowStyle.pdfCropMarks,
         });
         files[`${filename}.pdf`] = [pdfBytes, { level: 6 }];
+      }
+      if (opts.format === "eps") {
+        const epsBytes = renderEPS(matrix, exportOpts, {
+          widthMm: rowStyle.pdfWidthMm,
+          cropMarks: rowStyle.pdfCropMarks,
+        });
+        files[`${filename}.eps`] = [epsBytes, { level: 6 }];
       }
 
       results.push({
