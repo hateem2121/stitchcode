@@ -77,8 +77,8 @@ jobs:
           path: dist
           retention-days: ${{ github.ref == 'refs/heads/main' && 14 || 1 }}
 
-  osv:
-    name: Dependency vulnerability scan
+  npm-audit:
+    name: Production dependency audit
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -94,13 +94,19 @@ jobs:
       - name: Gate on production dependency vulnerabilities
         run: npm audit --omit=dev --audit-level=moderate
 
-      - name: Scan full lockfile with OSV-Scanner (informational for dev-only packaging deps)
-        continue-on-error: true
-        uses: google/osv-scanner-action@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
-        with:
-          scan-args: |-
-            -r
-            ./
+  osv:
+    name: Dependency vulnerability scan
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: google/osv-scanner-action/.github/workflows/osv-scanner-reusable.yml@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
+    with:
+      scan-args: |-
+        -r
+        ./
+      fail-on-vuln: false
+      upload-sarif: ${{ github.event_name != 'pull_request' }}
 
   e2e:
     name: Playwright E2E (offline, CSP & local WASM)

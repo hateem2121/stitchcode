@@ -24,6 +24,9 @@ npm run test:run
 # Unit & integration tests with coverage (matches CI)
 npm run test:coverage
 
+# Production dependency vulnerability audit (matches CI)
+npm audit --omit=dev --audit-level=moderate
+
 # Production web build (Vite + tsc)
 npm run build
 
@@ -45,7 +48,7 @@ docker run --rm stitchcode:local nginx -t
 
 ## CI Workflow Notes
 
-- `.github/workflows/ci.yml` runs `lint`, `build` (tests with coverage + Vite build), `e2e` (reusing the `dist` artifact uploaded by the Node 26 `build` leg with Playwright Chromium cached in `~/.cache/ms-playwright`), `osv`, and `docker-build` (two-stage `Dockerfile` build + `nginx -t` check) on every pull request and push to `main`.
+- `.github/workflows/ci.yml` runs `lint`, `build` (tests with coverage + Vite build), `e2e` (reusing the `dist` artifact uploaded by the Node 26 `build` leg with Playwright Chromium cached in `~/.cache/ms-playwright`), `npm-audit` (production dependency vulnerability gate), `osv` (full-lockfile OSV-Scanner reusable workflow), and `docker-build` (two-stage `Dockerfile` build + `nginx -t` check) on every pull request and push to `main`.
 - Concurrency in `ci.yml` cancels superseded runs only on `pull_request` events so in-progress `main` runs are not cancelled mid-flight.
 - The `changes` path-detection job runs only on `pull_request` events. The multi-OS unpacked Electron packaging matrix (`ubuntu-latest`, `macos-latest`, `windows-latest`) runs directly on pushes to `main` and `workflow_dispatch` (skipping `changes`), and on pull requests that modify:
   - `electron/**`
