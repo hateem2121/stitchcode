@@ -80,6 +80,11 @@ if (typeof window !== "undefined" && !window.IntersectionObserver) {
   } as unknown as typeof IntersectionObserver;
 }
 
+// Polyfill Element.prototype.scrollIntoView for jsdom
+if (typeof Element !== "undefined" && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = () => {};
+}
+
 // Ensure Web Crypto API is available in test environment
 if (typeof window !== "undefined" && !window.crypto?.subtle) {
   Object.defineProperty(window, "crypto", {

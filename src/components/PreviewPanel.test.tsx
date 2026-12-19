@@ -52,4 +52,25 @@ describe("PreviewPanel component", () => {
     );
     expect(screen.getByText(/48% of weakest correction block/i)).toBeInTheDocument();
   });
+
+  it("evaluates transparent background contrast against active substrate and shows Save PDF in Print Pro mode", () => {
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={{ ...DEFAULT_STYLE, transparentBg: true }}
+          setStyle={vi.fn()}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+          proMode
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByText(/Transparent export/i)).toBeInTheDocument();
+    expect(screen.getByText(/Save PDF/i)).toBeInTheDocument();
+    expect(screen.getByText(/Crop marks/i)).toBeInTheDocument();
+  });
 });

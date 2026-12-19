@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog as RadixDialog } from "radix-ui";
 import DOMPurify from "dompurify";
 import { decodeQR } from "../lib/decode";
-import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2 } from "lucide-react";
+import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2, FileText } from "lucide-react";
 import type { QRMatrix } from "../lib/qr";
 import {
   canvasToBlob,
@@ -12,6 +12,7 @@ import {
   renderCanvas,
   renderSVG,
 } from "../lib/qr";
+import { renderPDF } from "../lib/pdf";
 import { toRenderOptions, type StyleState } from "../lib/style";
 import { INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
 import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
@@ -38,6 +39,7 @@ export function PreviewPanel({
   payload,
   matrix,
   style,
+  setStyle,
   filenameBase,
   logoGrid,
   logoN,
@@ -45,10 +47,12 @@ export function PreviewPanel({
   inlayClamped,
   onAutoFix,
   validationErrors,
+  proMode = false,
 }: {
   payload: string;
   matrix: QRMatrix | null;
   style: StyleState;
+  setStyle?: (fn: (s: StyleState) => StyleState) => void;
   filenameBase: string;
   logoGrid: Uint8Array | null;
   logoN: number;
@@ -60,6 +64,8 @@ export function PreviewPanel({
   validationErrors?: string[];
   /** applies safer picture settings when the decode test fails */
   onAutoFix?: () => void;
+  /** shows Print Pro vector PDF export controls */
+  proMode?: boolean;
 }) {
   const toast = useToast();
   const [substrate, setSubstrate] = useState<SubstrateId>("white");
@@ -99,23 +105,26 @@ export function PreviewPanel({
   /* style state → renderer options (merged-logo grid included) */
   const renderOpts = (bg: string) => toRenderOptions(style, logoGrid, logoN, bg);
 
-  /* spec floor: every EXPORT (PNG/SVG/print sheet) carries at least the
+  /* spec floor: every EXPORT (PNG/SVG/PDF/print sheet) carries at least the
      4-module quiet zone from ISO 18004. The live preview shows exactly what
      was built; downloads never violate the spec. */
   const exportOpts = () => {
-    const o = renderOpts(style.bg);
+    const o = toRenderOptions(style, logoGrid, logoN);
     return { ...o, margin: Math.max(4, o.margin) };
   };
 
   /* Real decode test: render the exact export to a canvas and scan it back,
-     confirming the payload round-trips. Debounced + request-id guarded. */
+     confirming the payload round-trips. When transparentBg is enabled,
+     composite over the active substrate colour so contrast is tested realistically. */
   useEffect(() => {
     if (!matrix) return;
     const id = ++decodeReq.current;
     const epoch = decodeEpoch;
     const t = window.setTimeout(async () => {
       try {
-        const canvas = await renderCanvas(matrix, exportOpts(), 768);
+        const eo = exportOpts();
+        const scanOpts = eo.bg === "transparent" ? { ...eo, bg: sub.color } : eo;
+        const canvas = await renderCanvas(matrix, scanOpts, 768);
         const ctx = canvas.getContext("2d");
         if (!ctx) {
           if (decodeReq.current === id) setDecodeRes({ epoch, status: "error" });
@@ -131,12 +140,13 @@ export function PreviewPanel({
             : { epoch, status: "fail" },
         );
       } catch {
+        // DecodeUnavailableError (or canvas error) surfaces honestly as "error", never false "fail"
         if (decodeReq.current === id) setDecodeRes({ epoch, status: "error" });
       }
     }, 450);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matrix, style, logoGrid, logoN, payload]);
+  }, [matrix, style, logoGrid, logoN, payload, sub.color]);
 
   /* Bump the epoch during render whenever the scanned inputs change, so the
      previous result is derived stale immediately (no effect round-trip). */
@@ -181,8 +191,9 @@ export function PreviewPanel({
 
   const checks = useMemo<Check[]>(() => {
     if (!matrix) return [];
-    const ratio = contrastRatio(style.fg, style.bg);
-    const polarity = luminance(style.fg) < luminance(style.bg);
+    const effectiveBg = style.transparentBg ? sub.color : style.bg;
+    const ratio = contrastRatio(style.fg, effectiveBg);
+    const polarity = luminance(style.fg) < luminance(effectiveBg);
     const list: Check[] = [
       {
         label: "Blank border",
@@ -194,8 +205,11 @@ export function PreviewPanel({
       },
       {
         label: "Dark vs light",
-        detail:
-          ratio >= 4.5
+        detail: style.transparentBg
+          ? ratio >= 4.5
+            ? `Transparent export — checked against ${sub.label.toLowerCase()} preview (${ratio.toFixed(1)}:1); test on your real material`
+            : `Transparent export is faint on ${sub.label.toLowerCase()} (${ratio.toFixed(1)}:1) — use a darker ink`
+          : ratio >= 4.5
             ? "The code stands out clearly from the background"
             : "Too faint — make the code darker or the background lighter",
         pass: ratio >= 4.5,
@@ -281,7 +295,7 @@ export function PreviewPanel({
       pass: matrix.version <= 20,
     });
     return list;
-  }, [matrix, style, payload, logoN, inlaySafety, inlayClamped]);
+  }, [matrix, style, payload, logoN, inlaySafety, inlayClamped, sub.color, sub.label]);
 
   const passed = checks.filter((c) => c.pass).length;
   /* fold the real decode test into the headline pass count */
@@ -316,7 +330,26 @@ export function PreviewPanel({
       type: "image/svg+xml",
     });
     downloadBlob(blob, `${filenameBase}.svg`);
-    toast("success", "SVG saved — it stays sharp at any size");
+    toast("success", "SVG saved — compact vector paths, sharp at any size");
+  };
+
+  const onDownloadPdf = () => {
+    if (!matrix) return;
+    try {
+      const pdfBytes = renderPDF(matrix, exportOpts(), {
+        widthMm: style.pdfWidthMm,
+        cropMarks: style.pdfCropMarks,
+      });
+      const copy = new Uint8Array(pdfBytes.byteLength);
+      copy.set(pdfBytes);
+      downloadBlob(new Blob([copy], { type: "application/pdf" }), `${filenameBase}.pdf`);
+      toast(
+        "success",
+        `Vector PDF saved at ${style.pdfWidthMm} mm${style.pdfCropMarks ? " + crop marks" : ""}`,
+      );
+    } catch {
+      toast("error", "PDF export failed — try again");
+    }
   };
 
   const onCopy = async () => {
@@ -400,7 +433,7 @@ export function PreviewPanel({
           {matrix ? (
             <div className="relative w-full max-w-[300px]">
               <div
-                key={`${payload}:${style.fg}:${style.bg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
+                key={`${payload}:${style.fg}:${style.bg}:${style.transparentBg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.dotGain}:${style.frameStyle}:${style.frameText}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
                 className="qr-pop qr-live"
                 dangerouslySetInnerHTML={{ __html: printed }}
                 onPointerMove={onScopeMove}
@@ -579,6 +612,53 @@ export function PreviewPanel({
               <Printer size={15} /> <span className="hidden sm:inline">Print it</span>
             </Pill>
           </div>
+          {proMode && (
+            <div className="mt-3 rounded-[12px] border-[1.5px] border-ink/25 bg-surface2/55 p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-ink-dim">
+                  Vector PDF · exact mm
+                </span>
+                <Pill
+                  variant="dark"
+                  onClick={onDownloadPdf}
+                  disabled={!matrix}
+                  className="!px-3.5 !py-1.5 !text-[10.5px]"
+                >
+                  <FileText size={13} /> Save PDF
+                </Pill>
+              </div>
+              {setStyle && (
+                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                  {[25, 35, 50, 75, 100].map((mm) => (
+                    <button
+                      key={mm}
+                      type="button"
+                      onClick={() => setStyle((s) => ({ ...s, pdfWidthMm: mm }))}
+                      aria-pressed={style.pdfWidthMm === mm}
+                      className={`rounded-full border-[1.5px] px-2 py-0.5 font-mono text-[9.5px] font-bold transition-all ${
+                        style.pdfWidthMm === mm
+                          ? "border-ink bg-ink text-surface"
+                          : "border-line text-ink-muted hover:border-ink hover:text-ink"
+                      }`}
+                    >
+                      {mm}mm
+                    </button>
+                  ))}
+                  <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-ink-dim">
+                    <input
+                      type="checkbox"
+                      checked={style.pdfCropMarks}
+                      onChange={(e) =>
+                        setStyle((s) => ({ ...s, pdfCropMarks: e.target.checked }))
+                      }
+                      className="h-3.5 w-3.5 accent-[var(--t-accent)]"
+                    />
+                    Crop marks + 3mm bleed
+                  </label>
+                </div>
+              )}
+            </div>
+          )}
           {matrix && (
             <p className="mt-2.5 flex items-center justify-between text-[10.5px] font-semibold text-ink-muted">
               <span>
@@ -738,6 +818,7 @@ function PrintSheet({
                         style={{ background: style.fg }}
                       />
                       {style.fg}
+                      {style.transparentBg ? " · transparent bg" : ""}
                     </span>
                   }
                 />
