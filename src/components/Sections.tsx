@@ -282,9 +282,9 @@ export function Anatomy() {
       <div className="grid items-start gap-6 lg:grid-cols-[400px_minmax(0,1fr)]">
         {/* the specimen */}
         <Reveal>
-          <div className="relative rounded-[16px] border-[1.5px] border-ink bg-white p-6 shadow-brutal">
+          <div className="relative rounded-[16px] border-[1.5px] border-ink bg-surface p-6 shadow-brutal">
             <div className="relative">
-              <div className="qr-live" dangerouslySetInnerHTML={{ __html: svg }} />
+              <div className="qr-live overflow-hidden rounded-[8px] border border-line-soft" dangerouslySetInnerHTML={{ __html: svg }} />
 
               {/* highlight region for the active part */}
               <AnimatePresence mode="wait">
@@ -340,7 +340,7 @@ export function Anatomy() {
                 );
               })}
             </div>
-            <p className="mt-4 border-t border-dashed border-neutral-300 pt-3 text-center font-mono text-[9.5px] font-bold uppercase tracking-[0.14em] text-neutral-500">
+            <p className="mt-4 border-t border-dashed border-line pt-3 text-center font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-muted">
               a real version {version} code · {size}×{size} squares
             </p>
           </div>

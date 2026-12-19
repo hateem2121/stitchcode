@@ -53,9 +53,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               transition={{ type: "spring", stiffness: 420, damping: 28 }}
               className="pointer-events-auto flex items-center gap-2.5 rounded-full border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[12.5px] font-bold text-bg shadow-brutal-accent"
             >
-              {t.kind === "success" && <CircleCheck size={15} className="shrink-0 text-ok" />}
-              {t.kind === "error" && <TriangleAlert size={15} className="shrink-0 text-danger" />}
-              {t.kind === "info" && <Info size={15} className="shrink-0 text-accent" />}
+              {t.kind === "success" && <CircleCheck size={15} className="shrink-0 text-ok-inv" />}
+              {t.kind === "error" && <TriangleAlert size={15} className="shrink-0 text-danger-inv" />}
+              {t.kind === "info" && <Info size={15} className="shrink-0 text-info-inv" />}
               <span className="truncate">{t.msg}</span>
             </motion.div>
           ))}
@@ -542,7 +542,7 @@ export function SpecCell({
   }[tone];
   return (
     <div className="flex flex-col gap-1 rounded-[10px] border border-line bg-surface2/70 px-3 py-2.5">
-      <span className="font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+      <span className="font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-muted">
         {label}
       </span>
       <span className={`font-mono text-[14px] font-bold leading-tight ${valueTone}`}>{value}</span>
@@ -811,7 +811,7 @@ export function SelectField<T extends string>({
 export function PassFail({ pass, children }: { pass: boolean; children: ReactNode }) {
   return (
     <span
-      className={`inline-flex w-[52px] shrink-0 items-center justify-center rounded-full border px-1.5 py-[2px] font-mono text-[9px] font-bold uppercase tracking-[0.1em] ${
+      className={`inline-flex w-[52px] shrink-0 items-center justify-center rounded-full border px-1.5 py-[2px] font-mono text-micro font-bold uppercase tracking-[0.1em] ${
         pass ? "border-ok/50 bg-ok/10 text-ok" : "border-danger/50 bg-danger/10 text-danger"
       }`}
     >

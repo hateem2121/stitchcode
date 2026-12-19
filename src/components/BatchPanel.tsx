@@ -427,12 +427,12 @@ export function BatchPanel({ style }: { style: StyleState }) {
                     )}
                     <span className="font-mono font-bold text-ink">{r.filename}</span>
                     {scanFail && (
-                      <span className="shrink-0 rounded-full border border-danger/40 bg-danger/10 px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase text-danger">
+                      <span className="shrink-0 rounded-full border border-danger/40 bg-danger/10 px-2 py-0.5 font-mono text-micro font-bold uppercase text-danger">
                         scan failed
                       </span>
                     )}
                     {scanErr && (
-                      <span className="shrink-0 rounded-full border border-warn/40 bg-warn/10 px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase text-warn">
+                      <span className="shrink-0 rounded-full border border-warn/40 bg-warn/10 px-2 py-0.5 font-mono text-micro font-bold uppercase text-warn">
                         scan n/a
                       </span>
                     )}
