@@ -1,4 +1,6 @@
-import type { ECLevel, DotStyle, CornerStyle, QRRenderOptions, LogoEdge } from "./qr";
+import type { ECLevel, DotStyle, CornerStyle, QRRenderOptions, LogoEdge, FrameStyle } from "./qr";
+
+export type { FrameStyle };
 
 /**
  * Style state shared between the StylePanel, PreviewPanel and history —
@@ -10,6 +12,8 @@ export interface StyleState {
   margin: number;
   fg: string;
   bg: string;
+  /** when true, exports omit the paper fill (true transparency) */
+  transparentBg: boolean;
   dotStyle: DotStyle;
   cornerStyle: CornerStyle;
   /** uploaded mark, as a data URL */
@@ -20,7 +24,7 @@ export interface StyleState {
    * "inlay" — the mark replaces the data modules (needs level H).
    */
   logoMode: "stitch" | "inlay";
-  /** logo region as a fraction of the code width (0.1 – 0.5) */
+  /** logo region as a fraction of the code width (0.1 – 1.0) */
   logoScale: number;
   /** luminance cutoff — below it, a pixel becomes dark */
   logoThreshold: number;
@@ -36,6 +40,16 @@ export interface StyleState {
    * (hard 1-bit cut).
    */
   logoEdge: LogoEdge;
+  /** optional Print Pro call-to-action frame rendered outside the quiet zone */
+  frameStyle: FrameStyle;
+  /** Print Pro caption inside the frame bar (max 32 chars) */
+  frameText: string;
+  /** ISO/IEC 15415:2024 Print Growth compensation: module inset fraction (0–0.12) */
+  dotGain: number;
+  /** target physical width in mm for Print Pro vector PDF exports (20–300) */
+  pdfWidthMm: number;
+  /** whether Print Pro vector PDF exports include crop marks & 3 mm bleed */
+  pdfCropMarks: boolean;
   exportPx: number;
 }
 
@@ -44,6 +58,7 @@ export const DEFAULT_STYLE: StyleState = {
   margin: 4,
   fg: "#1c1c1a",
   bg: "#ffffff",
+  transparentBg: false,
   dotStyle: "square",
   cornerStyle: "square",
   logo: null,
@@ -54,6 +69,11 @@ export const DEFAULT_STYLE: StyleState = {
   logoContrast: 1.2,
   logoFade: 0.25,
   logoEdge: "dither",
+  frameStyle: "none",
+  frameText: "SCAN ME",
+  dotGain: 0,
+  pdfWidthMm: 50,
+  pdfCropMarks: true,
   exportPx: 1024,
 };
 
@@ -68,7 +88,7 @@ export function toRenderOptions(
     ec: s.ec,
     margin: s.margin,
     fg: s.fg,
-    bg: bgOverride ?? s.bg,
+    bg: bgOverride ?? (s.transparentBg ? "transparent" : s.bg),
     dotStyle: s.dotStyle,
     cornerStyle: s.cornerStyle,
     logoGrid,
@@ -76,5 +96,8 @@ export function toRenderOptions(
     logoRes: s.logoMode === "stitch" ? 3 : 1,
     logoMode: s.logoMode,
     logoScale: s.logoScale,
+    dotGain: s.dotGain,
+    frameStyle: s.frameStyle,
+    frameText: s.frameText,
   };
 }

@@ -14,6 +14,7 @@ import {
   Map,
   BookOpen,
   Globe,
+  Tag,
 } from "lucide-react";
 import type { QRType, FormState } from "../lib/payloads";
 import { QR_TYPE_META } from "../lib/payloads";
@@ -27,6 +28,7 @@ const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
   email: Mail,
   sms: MessageSquare,
   phone: Phone,
+  gs1: Tag,
 };
 
 const ORDER: QRType[] = ["url", "text", "wifi", "vcard", "email", "sms", "phone"];

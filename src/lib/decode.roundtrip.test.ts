@@ -84,4 +84,26 @@ describe("decode round-trip (render → scan)", () => {
     const svg = renderSVG(m, opts, 512);
     expect(await decodeQR(svgToImageData(svg, { scale: 12, substrateBg: [239, 235, 224] }))).toBe(payload);
   });
+
+  it("decodes a bottom CTA-framed QR code cleanly (quiet zone preserved)", async () => {
+    const payload = "https://id.runapparel.com/01/09506000134352";
+    const m = createMatrix(payload, "H");
+    const opts: QRRenderOptions = {
+      ec: "H",
+      margin: 4,
+      fg: "#1c1c1a",
+      bg: "#ffffff",
+      dotStyle: "square",
+      cornerStyle: "square",
+      logoGrid: null,
+      logoN: 0,
+      logoRes: 1,
+      logoMode: "stitch",
+      logoScale: 0.34,
+      frameStyle: "bottom",
+      frameText: "SCAN ME",
+    };
+    const svg = renderSVG(m, opts, 512);
+    expect(await decodeQR(svgToImageData(svg, { scale: 10 }))).toBe(payload);
+  });
 });

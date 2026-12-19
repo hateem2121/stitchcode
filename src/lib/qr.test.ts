@@ -6,8 +6,10 @@ import {
   contrastRatio,
   renderSVG,
   buildMergedRuns,
+  layoutMetrics,
   type QRRenderOptions,
 } from "./qr";
+import { DEFAULT_STYLE } from "./style";
 
 describe("qr.ts", () => {
   describe("createMatrix", () => {
@@ -185,6 +187,64 @@ describe("qr.ts", () => {
         { x: 3, y: 0, w: 1 },
         { x: 1, y: 1, w: 3 },
       ]);
+    });
+
+    it("layoutMetrics keeps full quiet zone untouched around QR for bottom, top, and box frames", () => {
+      const none = layoutMetrics(25, 4, "none");
+      expect(none.totalW).toBe(33);
+      expect(none.totalH).toBe(33);
+      expect(none.qrOffsetX).toBe(4);
+      expect(none.qrOffsetY).toBe(4);
+
+      const bottom = layoutMetrics(25, 4, "bottom");
+      expect(bottom.totalW).toBe(33);
+      expect(bottom.totalH).toBeGreaterThan(33);
+      expect(bottom.barY).toBeGreaterThanOrEqual(33); // strictly outside quiet zone
+
+      const top = layoutMetrics(25, 4, "top");
+      expect(top.qrOffsetY).toBeGreaterThanOrEqual(top.barH + 4);
+
+      const box = layoutMetrics(25, 4, "box");
+      expect(box.totalW).toBeGreaterThan(33);
+      expect(box.totalH).toBeGreaterThan(box.totalW);
+    });
+
+    it("renders CTA frame outside quiet zone and escapes frameText XML", () => {
+      const m = createMatrix("https://stitchcode.run", "M");
+      const svg = renderSVG(
+        m,
+        { ...renderOpts, frameStyle: "bottom", frameText: 'SCAN <script>"1"</script>' },
+        512,
+      );
+      expect(svg).toContain("&lt;script&gt;&quot;1&quot;&lt;/script&gt;");
+      expect(svg).not.toContain("<script>");
+      const vb = svg.match(/viewBox="0 0 ([0-9.]+) ([0-9.]+)"/);
+      expect(Number(vb?.[2])).toBeGreaterThan(Number(vb?.[1]));
+    });
+
+    it("merges legacy v1.3.0 style objects cleanly with DEFAULT_STYLE", () => {
+      const legacy = {
+        ec: "H" as const,
+        margin: 4,
+        fg: "#000000",
+        bg: "#ffffff",
+        dotStyle: "square" as const,
+        cornerStyle: "square" as const,
+        logo: null,
+        logoMode: "stitch" as const,
+        logoScale: 0.34,
+        logoThreshold: 0.5,
+        logoBrightness: 1.5,
+        logoContrast: 1.2,
+        logoFade: 0.25,
+        logoEdge: "dither" as const,
+        exportPx: 1024,
+      };
+      const merged = { ...DEFAULT_STYLE, ...legacy };
+      expect(merged.transparentBg).toBe(false);
+      expect(merged.frameStyle).toBe("none");
+      expect(merged.dotGain).toBe(0);
+      expect(merged.pdfWidthMm).toBe(50);
     });
   });
 });

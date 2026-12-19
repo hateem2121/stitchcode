@@ -7,6 +7,7 @@ import { qrcodegen } from "./qrcodegen/qrcodegen";
 export type ECLevel = "L" | "M" | "Q" | "H";
 export type DotStyle = "square" | "rounded" | "dots";
 export type CornerStyle = "square" | "rounded";
+export type FrameStyle = "none" | "bottom" | "top" | "box";
 
 export interface QRRenderOptions {
   ec: ECLevel;
@@ -34,6 +35,10 @@ export interface QRRenderOptions {
   logoScale: number;
   /** ISO/IEC 15415:2024 Print Growth compensation: module inset fraction (0–0.12) */
   dotGain?: number;
+  /** Optional Print Pro call-to-action frame rendered outside the quiet zone */
+  frameStyle?: FrameStyle;
+  /** Optional caption rendered inside the frame bar */
+  frameText?: string;
 }
 
 /**
@@ -453,6 +458,93 @@ export function clampDotGain(dotGain?: number): number {
   return Math.max(0, Math.min(0.12, dotGain));
 }
 
+export interface LayoutMetrics {
+  /** QR matrix + 2×margin (the complete ISO quiet-zone box) */
+  qrTotal: number;
+  /** full artwork width in module units */
+  totalW: number;
+  /** full artwork height in module units */
+  totalH: number;
+  /** X origin of the QR matrix (excluding quiet zone) inside total artwork */
+  qrOffsetX: number;
+  /** Y origin of the QR matrix (excluding quiet zone) inside total artwork */
+  qrOffsetY: number;
+  /** Y origin of the CTA caption bar (0 when frameStyle === "none") */
+  barY: number;
+  /** Height of the CTA caption bar in module units (0 when none) */
+  barH: number;
+  /** Outer frame stroke / padding for "box" frame in module units */
+  pad: number;
+}
+
+/**
+ * Shared layout geometry (in module units) for SVG, Canvas, and PDF.
+ * Every CTA frame sits strictly OUTSIDE `qrTotal` so the 4-module quiet zone
+ * around the QR code is never encroached upon.
+ */
+export function layoutMetrics(
+  matrixSize: number,
+  margin: number,
+  frameStyle: FrameStyle = "none",
+): LayoutMetrics {
+  const qrTotal = matrixSize + margin * 2;
+  if (frameStyle === "none") {
+    return {
+      qrTotal,
+      totalW: qrTotal,
+      totalH: qrTotal,
+      qrOffsetX: margin,
+      qrOffsetY: margin,
+      barY: 0,
+      barH: 0,
+      pad: 0,
+    };
+  }
+  const barH = Math.max(4.5, Math.round(qrTotal * 0.15 * 10) / 10);
+  if (frameStyle === "bottom") {
+    return {
+      qrTotal,
+      totalW: qrTotal,
+      totalH: qrTotal + barH,
+      qrOffsetX: margin,
+      qrOffsetY: margin,
+      barY: qrTotal,
+      barH,
+      pad: 0,
+    };
+  }
+  if (frameStyle === "top") {
+    return {
+      qrTotal,
+      totalW: qrTotal,
+      totalH: qrTotal + barH,
+      qrOffsetX: margin,
+      qrOffsetY: barH + margin,
+      barY: 0,
+      barH,
+      pad: 0,
+    };
+  }
+  // "box": crisp outer border surrounding the full quiet zone + integrated bottom bar
+  const pad = Math.max(1, Math.round(qrTotal * 0.035 * 10) / 10);
+  return {
+    qrTotal,
+    totalW: qrTotal + pad * 2,
+    totalH: qrTotal + pad + barH,
+    qrOffsetX: pad + margin,
+    qrOffsetY: pad + margin,
+    barY: pad + qrTotal,
+    barH,
+    pad,
+  };
+}
+
+/** High-contrast caption ink for the solid `fg` frame bar. */
+export function frameCaptionInk(fg: string, bg: string): string {
+  if (bg !== "transparent" && contrastRatio(fg, bg) >= 4.5) return bg;
+  return luminance(fg) < 0.4 ? "#ffffff" : "#1c1c1a";
+}
+
 function hasActiveLogo(m: QRMatrix, o: QRRenderOptions): boolean {
   if (!o.logoGrid || o.logoN < 3 || o.logoN > m.size) return false;
   if (o.logoMode === "stitch") {
@@ -525,19 +617,21 @@ function mergedLogoSVG(
   m: QRMatrix,
   o: QRRenderOptions,
   centers: Array<[number, number]>,
-  mg: number,
+  ox0: number,
+  oy0: number,
   gain: number,
 ): string {
   if (!hasActiveLogo(m, o)) return "";
-  if (o.logoMode === "stitch") return stitchLogoSVG(m, o, centers, mg, gain);
-  return inlayLogoSVG(m, o, centers, mg, gain);
+  if (o.logoMode === "stitch") return stitchLogoSVG(m, o, centers, ox0, oy0, gain);
+  return inlayLogoSVG(m, o, centers, ox0, oy0, gain);
 }
 
 function inlayLogoSVG(
   m: QRMatrix,
   o: QRRenderOptions,
   centers: Array<[number, number]>,
-  mg: number,
+  ox0: number,
+  oy0: number,
   gain: number,
 ): string {
   const region = o.logoN;
@@ -553,7 +647,7 @@ function inlayLogoSVG(
       const y = ox + j;
       return !isFunctional(x, y, m.size, centers) && grid[j * region + i] === 1;
     })) {
-      fgD += rectPathD(mg + ox + run.x, mg + ox + run.y, run.w, 1);
+      fgD += rectPathD(ox0 + ox + run.x, oy0 + ox + run.y, run.w, 1);
     }
   } else {
     const s = 1 - gain;
@@ -562,7 +656,7 @@ function inlayLogoSVG(
         const x = ox + i;
         const y = ox + j;
         if (isFunctional(x, y, m.size, centers)) continue;
-        if (grid[j * region + i] === 1) fgD += rectPathD(mg + x + g, mg + y + g, s, s);
+        if (grid[j * region + i] === 1) fgD += rectPathD(ox0 + x + g, oy0 + y + g, s, s);
       }
     }
   }
@@ -573,7 +667,7 @@ function inlayLogoSVG(
       const y = ox + j;
       return !isFunctional(x, y, m.size, centers) && grid[j * region + i] === 0;
     })) {
-      bgD += rectPathD(mg + ox + run.x, mg + ox + run.y, run.w, 1);
+      bgD += rectPathD(ox0 + ox + run.x, oy0 + ox + run.y, run.w, 1);
     }
   }
 
@@ -587,7 +681,8 @@ function stitchLogoSVG(
   m: QRMatrix,
   o: QRRenderOptions,
   centers: Array<[number, number]>,
-  mg: number,
+  ox0: number,
+  oy0: number,
   gain: number,
 ): string {
   const n = o.logoN;
@@ -610,14 +705,14 @@ function stitchLogoSVG(
       const my = ox + Math.floor(j / res);
       return !isFunctional(mx, my, m.size, centers) && grid[j * N + i] === 1;
     })) {
-      htFgD += rectPathD(mg + ox + run.x * u, mg + ox + run.y * u, run.w * u + pad, u + pad);
+      htFgD += rectPathD(ox0 + ox + run.x * u, oy0 + ox + run.y * u, run.w * u + pad, u + pad);
     }
     for (const run of buildMergedRuns(N, N, (i, j) => {
       const mx = ox + Math.floor(i / res);
       const my = ox + Math.floor(j / res);
       return !isFunctional(mx, my, m.size, centers) && grid[j * N + i] === 0;
     })) {
-      htBgD += rectPathD(mg + ox + run.x * u, mg + ox + run.y * u, run.w * u + pad, u + pad);
+      htBgD += rectPathD(ox0 + ox + run.x * u, oy0 + ox + run.y * u, run.w * u + pad, u + pad);
     }
   } else {
     /* On transparent backgrounds, geometrically punch out the 0.62×0.62 center
@@ -628,8 +723,8 @@ function stitchLogoSVG(
         if (grid[j * N + i] !== 1) continue;
         const mx = ox + Math.floor(i / res);
         if (isFunctional(mx, my, m.size, centers)) continue;
-        const rx = mg + ox + i * u;
-        const ry = mg + ox + j * u;
+        const rx = ox0 + ox + i * u;
+        const ry = oy0 + ox + j * u;
         const rw = u + pad;
         if (!m.get(mx, my)) {
           for (const [px_, py_, pw, ph] of subtractRect(
@@ -637,8 +732,8 @@ function stitchLogoSVG(
             ry,
             rw,
             rw,
-            mg + mx + 0.19,
-            mg + my + 0.19,
+            ox0 + mx + 0.19,
+            oy0 + my + 0.19,
             0.62,
             0.62,
           )) {
@@ -662,8 +757,8 @@ function stitchLogoSVG(
   for (let y = ox; y < ox + n; y++) {
     for (let x = ox; x < ox + n; x++) {
       if (inFinderRegion(x, y, m.size)) continue;
-      const X = mg + x;
-      const Y = mg + y;
+      const X = ox0 + x;
+      const Y = oy0 + y;
       const dark = m.get(x, y);
       if (isFunctional(x, y, m.size, centers)) {
         if (dark) latFgD += rectPathD(X + g, Y + g, 1 - gain, 1 - gain);
@@ -699,15 +794,50 @@ function stitchLogoSVG(
   return out;
 }
 
+function frameSVG(o: QRRenderOptions, layout: LayoutMetrics): string {
+  const style = o.frameStyle ?? "none";
+  if (style === "none") return "";
+  const caption = (o.frameText ?? "SCAN ME").trim().slice(0, 32) || "SCAN ME";
+  const fg = esc(o.fg);
+  const ink = esc(frameCaptionInk(o.fg, o.bg));
+  const r = Math.min(1.4, layout.barH * 0.25);
+  let out = "";
+
+  if (style === "box") {
+    // Even-odd outer border around the full quiet zone + solid bottom caption bar
+    const borderD =
+      roundedRectPathD(0, 0, layout.totalW, layout.totalH, r) +
+      rectPathD(layout.pad, layout.pad, layout.qrTotal, layout.qrTotal);
+    out += `<path fill="${fg}" fill-rule="evenodd" d="${borderD}"/>`;
+  } else {
+    out += `<path fill="${fg}" d="${roundedRectPathD(0, layout.barY, layout.totalW, layout.barH, r)}"/>`;
+  }
+
+  const maxFontSize = layout.barH * 0.54;
+  const estCharW = 0.62;
+  const fitSize = (layout.totalW * 0.86) / Math.max(1, caption.length * estCharW);
+  const fontSize = Math.max(1.2, Math.min(maxFontSize, fitSize));
+  const textY = layout.barY + layout.barH * 0.52;
+  out +=
+    `<text x="${f(layout.totalW / 2)}" y="${f(textY)}" ` +
+    `fill="${ink}" text-anchor="middle" dominant-baseline="central" ` +
+    `font-family="Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif" ` +
+    `font-weight="800" font-size="${f(fontSize)}" letter-spacing="${f(fontSize * 0.12)}">` +
+    `${esc(caption)}</text>`;
+  return out;
+}
+
 /**
  * Renders a QR matrix to a compact SVG string using merged `<path>` runs and
- * hollow even-odd finder rings. Dynamic attribute content (fg/bg colours) is
- * escaped via esc(); innerHTML sinks additionally sanitize with DOMPurify.
+ * hollow even-odd finder rings. Dynamic attribute content (fg/bg colours,
+ * caption text) is escaped via esc(); innerHTML sinks additionally sanitize
+ * with DOMPurify.
  */
 export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
   const centers = alignmentCenters(m.version);
-  const mg = o.margin;
-  const total = m.size + mg * 2;
+  const layout = layoutMetrics(m.size, o.margin, o.frameStyle ?? "none");
+  const ox0 = layout.qrOffsetX;
+  const oy0 = layout.qrOffsetY;
   const gain = clampDotGain(o.dotGain);
   const g = gain / 2;
   const crisp = o.dotStyle === "square" ? ` shape-rendering="crispEdges"` : "";
@@ -721,7 +851,10 @@ export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
     y < logoOx + o.logoN &&
     !isFunctional(x, y, m.size, centers);
 
-  let body = o.bg === "transparent" ? "" : `<rect width="${total}" height="${total}" fill="${esc(o.bg)}"/>`;
+  let body =
+    o.bg === "transparent"
+      ? ""
+      : `<rect width="${f(layout.totalW)}" height="${f(layout.totalH)}" fill="${esc(o.bg)}"/>`;
 
   let squareD = "";
   let styledEls = "";
@@ -733,14 +866,14 @@ export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
         m.size,
         (x, y) => m.get(x, y) && !inFinderRegion(x, y, m.size) && !inLogoData(x, y),
       )) {
-        squareD += rectPathD(mg + run.x, mg + run.y, run.w, 1);
+        squareD += rectPathD(ox0 + run.x, oy0 + run.y, run.w, 1);
       }
     } else {
       const s = 1 - gain;
       for (let y = 0; y < m.size; y++) {
         for (let x = 0; x < m.size; x++) {
           if (!m.get(x, y) || inFinderRegion(x, y, m.size) || inLogoData(x, y)) continue;
-          squareD += rectPathD(mg + x + g, mg + y + g, s, s);
+          squareD += rectPathD(ox0 + x + g, oy0 + y + g, s, s);
         }
       }
     }
@@ -753,14 +886,14 @@ export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
         (x, y) =>
           m.get(x, y) && !inFinderRegion(x, y, m.size) && isFunctional(x, y, m.size, centers),
       )) {
-        squareD += rectPathD(mg + run.x, mg + run.y, run.w, 1);
+        squareD += rectPathD(ox0 + run.x, oy0 + run.y, run.w, 1);
       }
     } else {
       const s = 1 - gain;
       for (let y = 0; y < m.size; y++) {
         for (let x = 0; x < m.size; x++) {
           if (!m.get(x, y) || inFinderRegion(x, y, m.size) || !isFunctional(x, y, m.size, centers)) continue;
-          squareD += rectPathD(mg + x + g, mg + y + g, s, s);
+          squareD += rectPathD(ox0 + x + g, oy0 + y + g, s, s);
         }
       }
     }
@@ -769,8 +902,8 @@ export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
         if (!m.get(x, y) || inFinderRegion(x, y, m.size) || isFunctional(x, y, m.size, centers) || inLogoData(x, y)) {
           continue;
         }
-        const px_ = x + mg;
-        const py_ = y + mg;
+        const px_ = x + ox0;
+        const py_ = y + oy0;
         if (o.dotStyle === "dots") {
           const r = Math.max(0.28, 0.44 - g);
           styledEls += `<circle cx="${f(px_ + 0.5)}" cy="${f(py_ + 0.5)}" r="${f(r)}"/>`;
@@ -788,16 +921,18 @@ export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
 
   /* All 3 finder patterns in a single even-odd hollow path */
   const findersD =
-    finderSubPathD(mg, mg, o, gain) +
-    finderSubPathD(mg + m.size - 7, mg, o, gain) +
-    finderSubPathD(mg, mg + m.size - 7, o, gain);
+    finderSubPathD(ox0, oy0, o, gain) +
+    finderSubPathD(ox0 + m.size - 7, oy0, o, gain) +
+    finderSubPathD(ox0, oy0 + m.size - 7, o, gain);
   body += `<path fill="${esc(o.fg)}" fill-rule="evenodd" d="${findersD}"/>`;
 
-  body += mergedLogoSVG(m, o, centers, mg, gain);
+  body += mergedLogoSVG(m, o, centers, ox0, oy0, gain);
+  body += frameSVG(o, layout);
 
+  const outH = Math.round((px * layout.totalH) / layout.totalW);
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" ` +
-    `viewBox="0 0 ${total} ${total}" width="${px}" height="${px}"${crisp} role="img" aria-label="QR code">` +
+    `viewBox="0 0 ${f(layout.totalW)} ${f(layout.totalH)}" width="${px}" height="${outH}"${crisp} role="img" aria-label="QR code">` +
     body +
     `</svg>`
   );
@@ -850,15 +985,17 @@ export async function renderCanvas(
   o: QRRenderOptions,
   px: number,
 ): Promise<HTMLCanvasElement> {
-  const mg = o.margin;
-  const total = m.size + mg * 2;
-  const s = px / total;
+  const layout = layoutMetrics(m.size, o.margin, o.frameStyle ?? "none");
+  const ox0 = layout.qrOffsetX;
+  const oy0 = layout.qrOffsetY;
+  const s = px / layout.totalW;
+  const outH = Math.round(layout.totalH * s);
   const gain = clampDotGain(o.dotGain);
   const g = gain / 2;
   const transparent = o.bg === "transparent";
   const canvas = document.createElement("canvas");
   canvas.width = px;
-  canvas.height = px;
+  canvas.height = outH;
   const ctx = canvas.getContext("2d")!;
   const centers = alignmentCenters(m.version);
   const logoActive = hasActiveLogo(m, o);
@@ -873,12 +1010,12 @@ export async function renderCanvas(
 
   if (!transparent) {
     ctx.fillStyle = o.bg;
-    ctx.fillRect(0, 0, px, px);
+    ctx.fillRect(0, 0, px, outH);
   }
 
   const module = (x: number, y: number, styled: boolean) => {
-    const X = (x + mg) * s;
-    const Y = (y + mg) * s;
+    const X = (x + ox0) * s;
+    const Y = (y + oy0) * s;
     ctx.fillStyle = o.fg;
     if (o.dotStyle === "dots" && styled) {
       ctx.beginPath();
@@ -904,8 +1041,8 @@ export async function renderCanvas(
   }
 
   const finder = (ox: number, oy: number) => {
-    const X = (ox + mg) * s;
-    const Y = (oy + mg) * s;
+    const X = (ox + ox0) * s;
+    const Y = (oy + oy0) * s;
     const rounded = o.cornerStyle === "rounded";
     ctx.fillStyle = o.fg;
     ctx.beginPath();
@@ -937,8 +1074,8 @@ export async function renderCanvas(
           if (isFunctional(mx, my, m.size, centers)) continue;
           const dark = grid[j * N + i] === 1;
           if (!dark && transparent) continue;
-          const rx = mg + ox + i * u;
-          const ry = mg + ox + j * u;
+          const rx = ox0 + ox + i * u;
+          const ry = oy0 + ox + j * u;
           const rw = u + pad;
           ctx.fillStyle = dark ? o.fg : o.bg;
           if (dark && transparent && !m.get(mx, my)) {
@@ -947,8 +1084,8 @@ export async function renderCanvas(
               ry,
               rw,
               rw,
-              mg + mx + 0.19,
-              mg + my + 0.19,
+              ox0 + mx + 0.19,
+              oy0 + my + 0.19,
               0.62,
               0.62,
             )) {
@@ -964,8 +1101,8 @@ export async function renderCanvas(
       for (let y = ox; y < ox + n; y++) {
         for (let x = ox; x < ox + n; x++) {
           if (inFinderRegion(x, y, m.size)) continue;
-          const X = (x + mg) * s;
-          const Y = (y + mg) * s;
+          const X = (x + ox0) * s;
+          const Y = (y + oy0) * s;
           const dark = m.get(x, y);
           if (isFunctional(x, y, m.size, centers)) {
             if (!dark && transparent) continue;
@@ -1005,13 +1142,38 @@ export async function renderCanvas(
           if (!dark && transparent) continue;
           ctx.fillStyle = dark ? o.fg : o.bg;
           if (dark && gain > 0) {
-            ctx.fillRect((x + mg + g) * s, (y + mg + g) * s, (1 - gain) * s, (1 - gain) * s);
+            ctx.fillRect((x + ox0 + g) * s, (y + oy0 + g) * s, (1 - gain) * s, (1 - gain) * s);
           } else {
-            ctx.fillRect((x + mg) * s, (y + mg) * s, s + 0.5, s + 0.5);
+            ctx.fillRect((x + ox0) * s, (y + oy0) * s, s + 0.5, s + 0.5);
           }
         }
       }
     }
+  }
+
+  /* Optional Print Pro CTA frame strictly outside the quiet zone */
+  const frameStyle = o.frameStyle ?? "none";
+  if (frameStyle !== "none") {
+    const caption = (o.frameText ?? "SCAN ME").trim().slice(0, 32) || "SCAN ME";
+    const r = Math.min(1.4, layout.barH * 0.25) * s;
+    ctx.fillStyle = o.fg;
+    if (frameStyle === "box") {
+      ctx.beginPath();
+      rrSubPath(ctx, 0, 0, layout.totalW * s, layout.totalH * s, r);
+      rrSubPath(ctx, layout.pad * s, layout.pad * s, layout.qrTotal * s, layout.qrTotal * s, 0);
+      ctx.fill("evenodd");
+    } else {
+      rr(ctx, 0, layout.barY * s, layout.totalW * s, layout.barH * s, r);
+      ctx.fill();
+    }
+    const maxFontPx = layout.barH * 0.54 * s;
+    const fitPx = (layout.totalW * 0.86 * s) / Math.max(1, caption.length * 0.62);
+    const fontPx = Math.max(10, Math.min(maxFontPx, fitPx));
+    ctx.fillStyle = frameCaptionInk(o.fg, o.bg);
+    ctx.font = `800 ${fontPx.toFixed(1)}px Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(caption, (layout.totalW / 2) * s, (layout.barY + layout.barH * 0.52) * s);
   }
 
   return canvas;
