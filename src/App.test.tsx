@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
-import { openVault, vaultSet, __resetVaultForTests } from "./lib/crypto";
+import { openVault, setPassphrase, vaultSet, __resetVaultForTests } from "./lib/crypto";
+import { saveTemplates, loadTemplates } from "./lib/templates";
 import { DEFAULT_FORMS } from "./lib/payloads";
 import { DEFAULT_STYLE } from "./lib/style";
 import { SITE_URL } from "./lib/site";
@@ -462,5 +463,204 @@ describe("App component & progressive disclosure", () => {
     expect(innerQr?.style.transform).toMatch(/^translate3d\(/);
     expect(innerQr?.style.left).toBe("");
     expect(innerQr?.style.top).toBe("");
+  }, 15_000);
+
+  it("saves, applies, renames, updates, and deletes brand templates without overwriting form inputs", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    // Pick a custom colour preset ("Deep blue") and save it as a template
+    await user.click(screen.getByRole("button", { name: /Deep blue/i }));
+    await user.click(screen.getByRole("button", { name: /Save style/i }));
+    const nameInput = screen.getByLabelText("Template name");
+    await user.type(nameInput, "Run Apparel Tag");
+    await user.click(screen.getByRole("button", { name: /^Save$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTitle("Apply Run Apparel Tag")).toBeInTheDocument();
+    });
+
+    // Change the URL and colours to something else
+    const urlInput = screen.getByPlaceholderText("your-site.com");
+    await user.clear(urlInput);
+    await user.type(urlInput, "https://example.com/new-campaign");
+    await user.click(screen.getByRole("button", { name: /Hot red/i }));
+    expect(screen.getByRole("button", { name: /Hot red/i })).toHaveAttribute("aria-pressed", "true");
+
+    // Apply saved template — updates colours but preserves the typed URL
+    await user.click(screen.getByTitle("Apply Run Apparel Tag"));
+    expect(urlInput).toHaveValue("https://example.com/new-campaign");
+    expect(screen.getByRole("button", { name: /Deep blue/i })).toHaveAttribute("aria-pressed", "true");
+
+    // Rename template and verify persistence in vault
+    await user.click(screen.getByLabelText("Edit Run Apparel Tag"));
+    const renameInput = screen.getByLabelText("Rename Run Apparel Tag");
+    await user.clear(renameInput);
+    await user.type(renameInput, "Run Hangtag v2");
+    await user.click(screen.getByRole("button", { name: /^Rename$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTitle("Apply Run Hangtag v2")).toBeInTheDocument();
+    });
+    const afterRename = await loadTemplates();
+    expect(afterRename.map((t) => t.name)).toEqual(["Run Hangtag v2"]);
+
+    // Update template with current style (switch to Forest green first)
+    await user.click(screen.getByRole("button", { name: /Forest green/i }));
+    await user.click(screen.getByLabelText("Edit Run Hangtag v2"));
+    await user.click(screen.getByRole("button", { name: /Update with current style/i }));
+    await waitFor(async () => {
+      const updated = await loadTemplates();
+      expect(updated[0].style.fg).toBe("#132a22");
+    });
+
+    // Delete template and verify removal from vault
+    await user.click(screen.getByLabelText("Delete Run Hangtag v2"));
+    await waitFor(() => {
+      expect(screen.queryByTitle("Apply Run Hangtag v2")).not.toBeInTheDocument();
+    });
+    expect(await loadTemplates()).toEqual([]);
+  }, 25_000);
+
+  it("auto-enables Print Pro when applying a template with frame or dotGain and works in Batch CSV mode", async () => {
+    await openVault();
+    await saveTemplates([
+      {
+        id: "tpl-pro",
+        name: "Apparel Hangtag",
+        ts: Date.now() - 2000,
+        style: {
+          ...DEFAULT_STYLE,
+          fg: "#16336f",
+          bg: "#eef2fb",
+          frameStyle: "bottom",
+          frameText: "SCAN TAG",
+          dotGain: 0.05,
+        },
+      },
+      {
+        id: "tpl-forest",
+        name: "Organic Cotton",
+        ts: Date.now() - 1000,
+        style: {
+          ...DEFAULT_STYLE,
+          fg: "#132a22",
+          bg: "#eaf6ee",
+        },
+      },
+    ]);
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    const proChip = await screen.findByTitle("Apply Apparel Hangtag");
+    expect(screen.queryByText(/Frame & caption/i)).not.toBeInTheDocument();
+
+    // Applying framed template auto-switches to Print Pro
+    await user.click(proChip);
+    await waitFor(() => {
+      expect(screen.getByText(/Frame & caption/i)).toBeInTheDocument();
+    });
+    expect(window.localStorage.getItem("stitchcode:mode")).toBe("pro");
+
+    // Switch to Batch CSV, load demo rows, and apply another saved template without leaving Batch mode
+    await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
+    await user.click(screen.getByRole("button", { name: /Load 3-row demo/i }));
+    expect(screen.getByText(/3 rows/i)).toBeInTheDocument();
+
+    await user.click(screen.getByTitle("Apply Organic Cotton"));
+    expect(screen.getByRole("radio", { name: /Batch CSV/i })).toHaveAttribute("aria-checked", "true");
+    expect(screen.getByText(/3 rows/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Forest green/i })).toHaveAttribute("aria-pressed", "true");
+  }, 25_000);
+
+  it("applies style only from a Recent builds card without overwriting the active payload", async () => {
+    await openVault();
+    await vaultSet("history", [
+      {
+        id: "hist-style-only",
+        ts: Date.now() - 3000,
+        type: "url",
+        forms: { ...DEFAULT_FORMS, url: "https://old-build.example.com" },
+        style: { ...DEFAULT_STYLE, fg: "#c22e12", bg: "#fff6f0", dotGain: 0.04 },
+        payload: "https://old-build.example.com",
+      },
+    ]);
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    const applyStyleBtn = await screen.findByRole("button", { name: "Apply style only" });
+    const urlInput = screen.getByPlaceholderText("your-site.com");
+    await user.clear(urlInput);
+    await user.type(urlInput, "https://keep-my-link.example.com");
+
+    await user.click(applyStyleBtn);
+
+    // Payload stays intact while style + Print Pro (from dotGain > 0) apply
+    expect(urlInput).toHaveValue("https://keep-my-link.example.com");
+    expect(screen.getByRole("button", { name: /Hot red/i })).toHaveAttribute("aria-pressed", "true");
+    await waitFor(() => {
+      expect(screen.getByText(/Ink spread/i)).toBeInTheDocument();
+    });
+  }, 20_000);
+
+  it("shows a locked notice in StylePanel when passphrase-protected and reveals templates after unlock", async () => {
+    await openVault();
+    await saveTemplates([
+      {
+        id: "tpl-locked",
+        name: "Vault Brand",
+        ts: Date.now(),
+        style: { ...DEFAULT_STYLE, fg: "#073042", bg: "#dff3f2" },
+      },
+    ]);
+    await setPassphrase("my-secret-pass");
+    __resetVaultForTests();
+
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(
+      await screen.findByText(/Saved templates are locked — unlock your vault below/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Save style/i })).toBeDisabled();
+    expect(screen.queryByTitle("Apply Vault Brand")).not.toBeInTheDocument();
+
+    const passInput = screen.getByLabelText("History passphrase");
+    await user.type(passInput, "my-secret-pass");
+    await user.click(screen.getByRole("button", { name: /^Unlock$/i }));
+
+    expect(await screen.findByTitle("Apply Vault Brand")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Save style/i })).toBeEnabled();
+  }, 25_000);
+
+  it("keeps saved brand templates intact when history exceeds HISTORY_MAX (8 builds)", async () => {
+    await openVault();
+    await saveTemplates([
+      {
+        id: "tpl-keep",
+        name: "Evergreen Brand",
+        ts: Date.now() - 10_000,
+        style: { ...DEFAULT_STYLE, fg: "#132a22", bg: "#eaf6ee" },
+      },
+    ]);
+    // Seed 10 builds (exceeding HISTORY_MAX = 8) directly in history vault key
+    const manyBuilds = Array.from({ length: 10 }, (_, i) => ({
+      id: `hist-${i}`,
+      ts: Date.now() - (10 - i) * 1000,
+      type: "url" as const,
+      forms: { ...DEFAULT_FORMS, url: `https://example.com/${i}` },
+      style: DEFAULT_STYLE,
+      payload: `https://example.com/${i}`,
+    }));
+    await vaultSet("history", manyBuilds);
+
+    render(<App />);
+    expect(await screen.findByTitle("Apply Evergreen Brand")).toBeInTheDocument();
+    const persisted = await loadTemplates();
+    expect(persisted).toHaveLength(1);
+    expect(persisted[0].name).toBe("Evergreen Brand");
   }, 15_000);
 });

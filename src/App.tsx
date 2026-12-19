@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, MotionConfig, animate } from "motion/react";
-import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
+import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock, Palette } from "lucide-react";
 import { sanitizeSvg } from "./lib/sanitizeSvg";
 import {
   THEMES,
@@ -39,6 +39,14 @@ import {
   loadHistory,
   saveHistory,
 } from "./lib/history";
+import {
+  type BrandTemplate,
+  TEMPLATES_MAX,
+  loadTemplates,
+  saveTemplates,
+  newTemplateId,
+  normalizeTemplateName,
+} from "./lib/templates";
 
 /* ------------------------------------------------------------------ */
 /* History helpers                                                     */
@@ -565,14 +573,15 @@ function Workbench() {
     }
   };
   const [history, setHistory] = useState<HistoryItem[]>([]);
+  const [templates, setTemplates] = useState<BrandTemplate[]>([]);
   /* autosave waits for the initial load so a fresh first save can never
      clobber stored builds with a single-entry list */
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [vaultLocked, setVaultLocked] = useState(false);
   const [hasPassphrase, setHasPassphrase] = useState(false);
 
-  // Open the encrypted vault, then load history (cancellable — the promise
-  // can resolve after StrictMode's unmount/remount cycle). While a
+  // Open the encrypted vault, then load history & templates (cancellable — the
+  // promise can resolve after StrictMode's unmount/remount cycle). While a
   // passphrase-protected vault is locked, loading and autosave both wait.
   useEffect(() => {
     let cancelled = false;
@@ -584,9 +593,10 @@ function Workbench() {
         setVaultLocked(true);
         return;
       }
-      const items = await loadHistory();
+      const [items, savedTemplates] = await Promise.all([loadHistory(), loadTemplates()]);
       if (cancelled) return;
       setHistory(items);
+      setTemplates(savedTemplates);
       setHistoryLoaded(true);
     })().catch(() => {
       if (!cancelled) setHistoryLoaded(true);
@@ -603,10 +613,11 @@ function Workbench() {
       return;
     }
     setVaultLocked(false);
-    const items = await loadHistory();
+    const [items, savedTemplates] = await Promise.all([loadHistory(), loadTemplates()]);
     setHistory(items);
+    setTemplates(savedTemplates);
     setHistoryLoaded(true);
-    toast("success", "History unlocked");
+    toast("success", "History and templates unlocked");
   };
 
   const [unlockInput, setUnlockInput] = useState("");
@@ -732,6 +743,107 @@ function Workbench() {
       if (persistTimer.current) window.clearTimeout(persistTimer.current);
     };
   }, [history, historyLoaded, toast]);
+
+  const applyStyleOnly = (incoming: StyleState, label?: string) => {
+    const mergedStyle: StyleState = { ...DEFAULT_STYLE, ...incoming };
+    const needsPro = mergedStyle.frameStyle !== "none" || mergedStyle.dotGain > 0;
+    if (needsPro && studioMode !== "pro") {
+      switchStudioMode("pro");
+    }
+    setStyle(mergedStyle);
+    if (label) {
+      toast(
+        "success",
+        needsPro && studioMode !== "pro"
+          ? `Applied "${label}" — switched to Print Pro so frame & print controls are visible`
+          : `Applied "${label}"`,
+      );
+    } else {
+      toast(
+        "success",
+        needsPro && studioMode !== "pro"
+          ? "Style applied — switched to Print Pro so frame & print controls are visible"
+          : "Style applied — your content stayed untouched",
+      );
+    }
+  };
+
+  const persistTemplates = async (next: BrandTemplate[], errMsg: string): Promise<boolean> => {
+    try {
+      await saveTemplates(next);
+      setTemplates(next);
+      return true;
+    } catch {
+      toast("error", errMsg);
+      return false;
+    }
+  };
+
+  const handleSaveTemplate = async (rawName: string): Promise<boolean> => {
+    if (vaultLocked) {
+      toast("error", "Unlock your vault before saving templates");
+      return false;
+    }
+    const name = normalizeTemplateName(rawName);
+    if (!name) {
+      toast("error", "Give your template a name first");
+      return false;
+    }
+    if (templates.length >= TEMPLATES_MAX) {
+      toast("error", `Template limit reached (${TEMPLATES_MAX}) — delete one to save a new style`);
+      return false;
+    }
+    const nextItem: BrandTemplate = {
+      id: newTemplateId(),
+      name,
+      ts: Date.now(),
+      style: { ...DEFAULT_STYLE, ...style },
+    };
+    const ok = await persistTemplates(
+      [nextItem, ...templates],
+      "Couldn't save template — browser storage is full",
+    );
+    if (ok) toast("success", `Saved template "${name}"`);
+    return ok;
+  };
+
+  const handleApplyTemplate = (tpl: BrandTemplate) => {
+    applyStyleOnly(tpl.style, tpl.name);
+  };
+
+  const handleRenameTemplate = async (id: string, rawName: string): Promise<boolean> => {
+    const name = normalizeTemplateName(rawName);
+    if (!name) {
+      toast("error", "Template name can't be empty");
+      return false;
+    }
+    const next = templates.map((t) => (t.id === id ? { ...t, name, ts: Date.now() } : t));
+    const ok = await persistTemplates(next, "Couldn't rename template — browser storage is full");
+    if (ok) toast("success", `Renamed template to "${name}"`);
+    return ok;
+  };
+
+  const handleUpdateTemplate = async (id: string): Promise<boolean> => {
+    const target = templates.find((t) => t.id === id);
+    if (!target) return false;
+    const next = templates.map((t) =>
+      t.id === id ? { ...t, ts: Date.now(), style: { ...DEFAULT_STYLE, ...style } } : t,
+    );
+    const ok = await persistTemplates(next, "Couldn't update template — browser storage is full");
+    if (ok) toast("success", `Updated "${target.name}" with current style`);
+    return ok;
+  };
+
+  const handleDeleteTemplate = async (id: string): Promise<void> => {
+    const target = templates.find((t) => t.id === id);
+    const next = templates.filter((t) => t.id !== id);
+    const ok = await persistTemplates(next, "Couldn't delete template — browser storage is unavailable");
+    if (ok && target) toast("info", `Deleted template "${target.name}"`);
+  };
+
+  const applyHistoryStyle = (item: HistoryItem) => {
+    applyStyleOnly(item.style);
+  };
 
   const restore = (item: HistoryItem) => {
     const mergedForms: FormState = {
@@ -873,6 +985,13 @@ function Workbench() {
                 inlaySafety={inlaySafety}
                 inlayClamped={inlayClamped}
                 proMode={proMode}
+                templates={templates}
+                vaultLocked={vaultLocked}
+                onSaveTemplate={handleSaveTemplate}
+                onApplyTemplate={handleApplyTemplate}
+                onRenameTemplate={handleRenameTemplate}
+                onUpdateTemplate={handleUpdateTemplate}
+                onDeleteTemplate={handleDeleteTemplate}
               />
             </div>
           </div>
@@ -899,6 +1018,13 @@ function Workbench() {
                   inlaySafety={inlaySafety}
                   inlayClamped={inlayClamped}
                   proMode={proMode}
+                  templates={templates}
+                  vaultLocked={vaultLocked}
+                  onSaveTemplate={handleSaveTemplate}
+                  onApplyTemplate={handleApplyTemplate}
+                  onRenameTemplate={handleRenameTemplate}
+                  onUpdateTemplate={handleUpdateTemplate}
+                  onDeleteTemplate={handleDeleteTemplate}
                 />
               </div>
               <div className="min-w-0">
@@ -972,9 +1098,9 @@ function Workbench() {
       {/* vault locked — unlock prompt replaces history */}
       {vaultLocked && (
         <Reveal className="mt-10">
-          <div className="rounded-[12px] border-[1.5px] border-ink bg-surface p-5 shadow-brutal-sm">
+          <div id="vault-unlock" className="rounded-[12px] border-[1.5px] border-ink bg-surface p-5 shadow-brutal-sm">
             <h3 className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink">
-              <Lock size={16} className="text-accent2" /> Your saved builds are locked
+              <Lock size={16} className="text-accent2" /> Your saved builds &amp; templates are locked
             </h3>
             <p className="mt-1.5 max-w-xl text-[12px] font-medium leading-relaxed text-ink-muted">
               They're encrypted with your passphrase — enter it to see and restore them. You can
@@ -1029,7 +1155,7 @@ function Workbench() {
               return (
                 <div
                   key={item.id}
-                  className="group relative w-[124px] shrink-0 overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform hover:-translate-y-1"
+                  className="group relative w-[136px] shrink-0 overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform hover:-translate-y-1"
                 >
                   <button
                     type="button"
@@ -1054,7 +1180,16 @@ function Workbench() {
                       <Trash2 size={13} aria-hidden="true" />
                     </button>
                   </div>
-                  <span className="pointer-events-none absolute inset-x-0 bottom-8 flex justify-center opacity-0 transition-opacity group-hover:opacity-100">
+                  <button
+                    type="button"
+                    onClick={() => applyHistoryStyle(item)}
+                    title="Apply style only"
+                    aria-label="Apply style only"
+                    className="flex w-full items-center justify-center gap-1 border-t border-line/80 bg-surface px-2 py-1.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:bg-ink hover:text-bg"
+                  >
+                    <Palette size={10} aria-hidden="true" /> Apply style
+                  </button>
+                  <span className="pointer-events-none absolute inset-x-0 bottom-[62px] flex justify-center opacity-0 transition-opacity group-hover:opacity-100">
                     <span className="flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 font-mono text-micro font-bold uppercase text-bg">
                       <RotateCcw size={9} /> restore
                     </span>

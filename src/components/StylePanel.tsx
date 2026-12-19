@@ -1,11 +1,29 @@
-import { useId, useRef, useState } from "react";
-import { ArrowDownUp, Upload, Trash2, TriangleAlert, Palette, Sparkles } from "lucide-react";
+import { useEffect, useId, useRef, useState } from "react";
+import {
+  ArrowDownUp,
+  Camera,
+  Lock,
+  Palette,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+  TriangleAlert,
+  Upload,
+} from "lucide-react";
 import type { ECLevel, DotStyle, CornerStyle, LogoEdge, FrameStyle } from "../lib/qr";
 import { EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
 import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
 import { sanitizePdfText } from "../lib/pdf";
 import type { StyleState } from "../lib/style";
 import { SAMPLE_LOGO_URL } from "../lib/sample";
+import {
+  TEMPLATE_NAME_MAX,
+  TEMPLATES_MAX,
+  styleMatchesTemplate,
+  type BrandTemplate,
+} from "../lib/templates";
 import { ColorField, IndustrialCard, Pill, Seg, SelectField, SliderRow, Tele, Tip, useToast } from "./ui";
 
 const PRESETS: Array<{ name: string; fg: string; bg: string }> = [
@@ -27,6 +45,13 @@ export function StylePanel({
   inlaySafety,
   inlayClamped,
   proMode = false,
+  templates = [],
+  vaultLocked = false,
+  onSaveTemplate,
+  onApplyTemplate,
+  onRenameTemplate,
+  onUpdateTemplate,
+  onDeleteTemplate,
 }: {
   style: StyleState;
   setStyle: (fn: (s: StyleState) => StyleState) => void;
@@ -40,16 +65,99 @@ export function StylePanel({
   inlayClamped?: boolean;
   /** reveals Print Pro frame & ISO 15415:2024 dot-gain controls */
   proMode?: boolean;
+  /** saved brand templates loaded from the encrypted vault */
+  templates?: BrandTemplate[];
+  /** true while the passphrase-protected vault is locked */
+  vaultLocked?: boolean;
+  onSaveTemplate?: (name: string) => Promise<boolean> | boolean;
+  onApplyTemplate?: (template: BrandTemplate) => void;
+  onRenameTemplate?: (id: string, name: string) => Promise<boolean> | boolean;
+  onUpdateTemplate?: (id: string) => Promise<boolean> | boolean;
+  onDeleteTemplate?: (id: string) => Promise<void> | void;
 }) {
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
+  const saveInputRef = useRef<HTMLInputElement>(null);
+  const editInputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [savingTemplate, setSavingTemplate] = useState(false);
+  const [draftName, setDraftName] = useState("");
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editName, setEditName] = useState("");
+  const [templateBusy, setTemplateBusy] = useState(false);
   const dotShapeId = useId();
   const cornerStyleId = useId();
   const mixStyleId = useId();
   const logoEdgeId = useId();
   const frameStyleId = useId();
   const patch = (p: Partial<StyleState>) => setStyle((s) => ({ ...s, ...p }));
+
+  useEffect(() => {
+    if (savingTemplate) saveInputRef.current?.focus();
+  }, [savingTemplate]);
+
+  useEffect(() => {
+    if (editingId) editInputRef.current?.focus();
+  }, [editingId]);
+
+  const editingTemplate = editingId ? templates.find((t) => t.id === editingId) ?? null : null;
+  const atTemplateLimit = templates.length >= TEMPLATES_MAX;
+
+  const openSaveForm = () => {
+    if (vaultLocked) return;
+    if (atTemplateLimit) {
+      toast("error", `Template limit reached (${TEMPLATES_MAX}) — delete one to save a new style`);
+      return;
+    }
+    setEditingId(null);
+    setDraftName("");
+    setSavingTemplate(true);
+  };
+
+  const handleSaveTemplate = async () => {
+    const trimmed = draftName.trim();
+    if (!trimmed || !onSaveTemplate) return;
+    setTemplateBusy(true);
+    try {
+      const ok = await onSaveTemplate(trimmed);
+      if (ok) {
+        setDraftName("");
+        setSavingTemplate(false);
+      }
+    } finally {
+      setTemplateBusy(false);
+    }
+  };
+
+  const startEditTemplate = (tpl: BrandTemplate) => {
+    setSavingTemplate(false);
+    setEditingId(tpl.id);
+    setEditName(tpl.name);
+  };
+
+  const handleRenameTemplate = async () => {
+    if (!editingTemplate || !onRenameTemplate) return;
+    const trimmed = editName.trim();
+    if (!trimmed) return;
+    setTemplateBusy(true);
+    try {
+      const ok = await onRenameTemplate(editingTemplate.id, trimmed);
+      if (ok) setEditingId(null);
+    } finally {
+      setTemplateBusy(false);
+    }
+  };
+
+  const handleUpdateTemplate = async () => {
+    if (!editingTemplate || !onUpdateTemplate) return;
+    setTemplateBusy(true);
+    try {
+      const ok = await onUpdateTemplate(editingTemplate.id);
+      if (ok) setEditingId(null);
+    } finally {
+      setTemplateBusy(false);
+    }
+  };
 
   const applyLogo = (logo: string, doneMsg: string) => {
     /* Stitch needs no extra redundancy; Inlay erases data, so raise to H */
@@ -116,6 +224,221 @@ export function StylePanel({
             Transparent paper
             <Tip text="Exports without a solid background rectangle (true hollow finders + clear quiet zone) — ideal for printing on coloured fabrics, stickers, or hangtags." />
           </label>
+        </div>
+
+        {/* saved brand templates */}
+        <div className="mt-4 border-t border-line/60 pt-4">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-[12px] font-bold text-ink-dim">Saved templates</span>
+            <button
+              type="button"
+              disabled={vaultLocked || templateBusy}
+              onClick={openSaveForm}
+              className="inline-flex min-h-[26px] items-center gap-1 rounded-full border-[1.5px] border-ink bg-ink px-2.5 py-0.5 font-mono text-[10px] font-bold tracking-[0.04em] text-bg transition-colors hover:bg-ink/90 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              <Plus size={11} aria-hidden="true" /> Save style
+            </button>
+          </div>
+
+          {vaultLocked ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-line bg-surface2/60 px-3 py-2 text-[11px] font-semibold text-ink-dim">
+              <span className="flex items-center gap-1.5">
+                <Lock size={12} className="shrink-0 text-accent2" aria-hidden="true" />
+                Saved templates are locked — unlock your vault below to view or save them.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  const el = document.getElementById("vault-unlock");
+                  el?.scrollIntoView?.({ behavior: "smooth" });
+                  el?.querySelector<HTMLInputElement>("input")?.focus();
+                }}
+                className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-accent2 underline underline-offset-2 hover:text-ink"
+              >
+                Unlock below
+              </button>
+            </div>
+          ) : (
+            <>
+              {savingTemplate && (
+                <form
+                  className="mb-2.5 flex flex-wrap items-center gap-1.5 rounded-[10px] border-[1.5px] border-ink/25 bg-surface2/60 p-2"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void handleSaveTemplate();
+                  }}
+                >
+                  <input
+                    ref={saveInputRef}
+                    type="text"
+                    value={draftName}
+                    maxLength={TEMPLATE_NAME_MAX}
+                    onChange={(e) => setDraftName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") {
+                        setSavingTemplate(false);
+                        setDraftName("");
+                      }
+                    }}
+                    placeholder="e.g. Run Apparel Tag"
+                    aria-label="Template name"
+                    className="min-w-[130px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-3 py-1 text-[12px] font-bold text-ink shadow-brutal-sm"
+                  />
+                  <button
+                    type="submit"
+                    disabled={!draftName.trim() || templateBusy}
+                    className="min-h-[28px] rounded-full border-[1.5px] border-ink bg-ink px-3 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-bg transition-colors hover:bg-ink/90 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    Save
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSavingTemplate(false);
+                      setDraftName("");
+                    }}
+                    className="min-h-[28px] rounded-full border border-line bg-surface px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
+                  >
+                    Cancel
+                  </button>
+                </form>
+              )}
+
+              {templates.length > 0 ? (
+                <>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {templates.map((tpl) => {
+                      const active = styleMatchesTemplate(style, tpl.style);
+                      return (
+                        <div
+                          key={tpl.id}
+                          className={`inline-flex max-w-full min-h-[28px] items-center rounded-full border-[1.5px] transition-[color,background-color,border-color,box-shadow] ${
+                            active
+                              ? "border-ink bg-ink text-bg shadow-brutal-accent"
+                              : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
+                          }`}
+                        >
+                          <button
+                            type="button"
+                            aria-pressed={active}
+                            title={`Apply ${tpl.name}`}
+                            onClick={() => onApplyTemplate?.(tpl)}
+                            className="inline-flex min-w-0 items-center gap-1.5 py-1 pl-1.5 pr-1 text-[10.5px] font-extrabold"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`h-4 w-4 shrink-0 rounded-full border ${
+                                active ? "border-bg/40" : "border-ink/40"
+                              }`}
+                              style={{
+                                background: `linear-gradient(135deg, ${tpl.style.fg} 50%, ${tpl.style.bg} 50%)`,
+                              }}
+                            />
+                            {tpl.style.logo && (
+                              <Camera
+                                size={11}
+                                aria-hidden="true"
+                                className={`shrink-0 ${active ? "text-bg/80" : "text-ink-muted"}`}
+                              />
+                            )}
+                            <span className="max-w-[140px] truncate">{tpl.name}</span>
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Edit ${tpl.name}`}
+                            title={`Rename or update ${tpl.name}`}
+                            onClick={() => startEditTemplate(tpl)}
+                            className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors ${
+                              active
+                                ? "text-bg/70 hover:bg-bg/15 hover:text-bg"
+                                : "text-ink-muted hover:bg-ink/10 hover:text-ink"
+                            }`}
+                          >
+                            <Pencil size={10.5} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            aria-label={`Delete ${tpl.name}`}
+                            title={`Delete ${tpl.name}`}
+                            onClick={() => {
+                              if (editingId === tpl.id) setEditingId(null);
+                              void onDeleteTemplate?.(tpl.id);
+                            }}
+                            className={`mr-0.5 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors ${
+                              active
+                                ? "text-bg/70 hover:bg-bg/15 hover:text-bg"
+                                : "text-ink-muted hover:bg-danger/10 hover:text-danger"
+                            }`}
+                          >
+                            <Trash2 size={10.5} aria-hidden="true" />
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {editingTemplate && (
+                    <form
+                      className="mt-2 space-y-2 rounded-[10px] border-[1.5px] border-ink/25 bg-surface2/60 p-2.5"
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        void handleRenameTemplate();
+                      }}
+                    >
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <input
+                          ref={editInputRef}
+                          type="text"
+                          value={editName}
+                          maxLength={TEMPLATE_NAME_MAX}
+                          onChange={(e) => setEditName(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") setEditingId(null);
+                          }}
+                          aria-label={`Rename ${editingTemplate.name}`}
+                          className="min-w-[130px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-3 py-1 text-[12px] font-bold text-ink shadow-brutal-sm"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!editName.trim() || templateBusy}
+                          className="min-h-[28px] rounded-full border-[1.5px] border-ink bg-ink px-3 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-bg transition-colors hover:bg-ink/90 disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          Rename
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center justify-between gap-1.5">
+                        <button
+                          type="button"
+                          disabled={templateBusy}
+                          onClick={() => void handleUpdateTemplate()}
+                          className="inline-flex min-h-[26px] items-center gap-1 rounded-full border border-ink/40 bg-surface px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <RefreshCw size={10} aria-hidden="true" /> Update with current style
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingId(null)}
+                          className="min-h-[26px] rounded-full border border-line bg-surface px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </form>
+                  )}
+
+                  <p className="mt-1.5 text-[10.5px] font-medium text-ink-muted">
+                    Applies colours, logo, frame &amp; print settings — keeps your content intact.
+                  </p>
+                </>
+              ) : (
+                !savingTemplate && (
+                  <p className="text-[10.5px] font-medium text-ink-muted">
+                    Save colours, logo, frame &amp; print settings to reuse in one click.
+                  </p>
+                )
+              )}
+            </>
+          )}
         </div>
 
         {/* presets */}
