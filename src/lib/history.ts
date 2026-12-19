@@ -1,4 +1,4 @@
-import type { QRType, FormState } from "./payloads";
+import { summarize, type QRType, type FormState } from "./payloads";
 import type { StyleState } from "./style";
 import { vaultGet, vaultSet } from "./crypto";
 
@@ -9,12 +9,175 @@ export interface HistoryItem {
   forms: FormState;
   style: StyleState;
   payload: string;
+  label?: string;
+  pinned?: boolean;
 }
 
 export const HISTORY_VAULT_KEY = "history";
-/** Kept small on purpose: history stores full style (including deduplicated
- *  logo data URLs) inside the encrypted vault. */
-export const HISTORY_MAX = 8;
+/** Total history cap stored in the encrypted IndexedDB vault (logos are
+ *  deduplicated by SHA-256). Pinned builds are exempt from autosave slicing
+ *  up to PINNED_MAX. */
+export const HISTORY_MAX = 30;
+export const PINNED_MAX = 20;
+export const HISTORY_AUTOSAVE_DEBOUNCE_MS = 1500;
+export const HISTORY_LABEL_MAX_LENGTH = 80;
+
+/** Identity of a build for autosave dedupe — includes a logo fingerprint
+ *  (length + head/tail) so swapping the picture with identical settings still
+ *  saves, without stringifying a multi-megabyte data URL on every keystroke. */
+export function historySignature(item: Pick<HistoryItem, "payload" | "style">): string {
+  const { logo, ...rest } = item.style;
+  const logoSig = logo ? `${logo.length}:${logo.slice(0, 64)}:${logo.slice(-32)}` : "";
+  return JSON.stringify({ p: item.payload, s: rest, logo: logoSig });
+}
+
+/** Visible display label for a history card: custom label if set, otherwise
+ *  the one-line human summary from `summarize()`. */
+export function getHistoryLabel(item: Pick<HistoryItem, "type" | "forms" | "label" | "payload">): string {
+  const custom = item.label?.trim();
+  if (custom) return custom;
+  try {
+    return summarize(item.type, item.forms) || item.payload || "—";
+  } catch {
+    return item.payload || "—";
+  }
+}
+
+/** Human-readable type badge text for history cards and screen-reader labels. */
+export function formatHistoryType(type: QRType): string {
+  return type === "wifi" ? "WI-FI" : type.toUpperCase();
+}
+
+/** Sort pinned builds ahead of unpinned builds, newest-first within each group. */
+export function sortHistory(items: HistoryItem[]): HistoryItem[] {
+  const pinned = items.filter((item) => item.pinned).sort((a, b) => b.ts - a.ts);
+  const unpinned = items.filter((item) => !item.pinned).sort((a, b) => b.ts - a.ts);
+  return [...pinned, ...unpinned];
+}
+
+/**
+ * Insert or deduplicate an autosaved build while protecting pinned entries
+ * from eviction. Deduplicates against all unpinned entries (and avoids
+ * duplicating an identical pinned entry).
+ */
+export function upsertAutosaveHistory(
+  history: HistoryItem[],
+  nextItem: HistoryItem,
+): HistoryItem[] {
+  const sig = historySignature(nextItem);
+  const pinned = history.filter((item) => item.pinned);
+  const unpinned = history.filter((item) => !item.pinned);
+
+  // If the exact build is already pinned, avoid spawning a duplicate draft card
+  if (pinned.some((item) => historySignature(item) === sig)) {
+    return history;
+  }
+
+  // Deduplicate against all unpinned entries
+  const existingIdx = unpinned.findIndex((item) => historySignature(item) === sig);
+  if (existingIdx === 0) {
+    return history;
+  }
+
+  const unpinnedCap = Math.max(0, HISTORY_MAX - pinned.length);
+  if (existingIdx > 0) {
+    const existing = unpinned[existingIdx];
+    const promoted: HistoryItem = {
+      ...existing,
+      ts: nextItem.ts,
+      forms: nextItem.forms,
+      style: nextItem.style,
+      payload: nextItem.payload,
+    };
+    const nextUnpinned = [
+      promoted,
+      ...unpinned.slice(0, existingIdx),
+      ...unpinned.slice(existingIdx + 1),
+    ].slice(0, unpinnedCap);
+    return [...pinned, ...nextUnpinned];
+  }
+
+  const nextUnpinned = [nextItem, ...unpinned].slice(0, unpinnedCap);
+  return [...pinned, ...nextUnpinned];
+}
+
+/** Toggle pin state on a history entry, enforcing PINNED_MAX and re-sorting. */
+export function togglePinHistory(
+  history: HistoryItem[],
+  id: string,
+): { items: HistoryItem[]; pinned?: boolean; limitReached?: boolean } {
+  const target = history.find((item) => item.id === id);
+  if (!target) return { items: history };
+
+  if (target.pinned) {
+    const updated = history.map((item) => {
+      if (item.id !== id) return item;
+      const { pinned: _omit, ...rest } = item;
+      void _omit;
+      return rest;
+    });
+    return { items: sortHistory(updated), pinned: false };
+  }
+
+  const pinnedCount = history.reduce((count, item) => count + (item.pinned ? 1 : 0), 0);
+  if (pinnedCount >= PINNED_MAX) {
+    return { items: history, limitReached: true };
+  }
+
+  const updated = history.map((item) =>
+    item.id === id ? { ...item, pinned: true } : item,
+  );
+  return { items: sortHistory(updated), pinned: true };
+}
+
+/** Set or clear a custom label on a history entry. Empty text reverts to default summary. */
+export function renameHistoryItem(
+  history: HistoryItem[],
+  id: string,
+  nextLabel: string,
+): HistoryItem[] {
+  const trimmed = nextLabel.trim().slice(0, HISTORY_LABEL_MAX_LENGTH);
+  return history.map((item) => {
+    if (item.id !== id) return item;
+    if (!trimmed) {
+      const { label: _omit, ...rest } = item;
+      void _omit;
+      return rest;
+    }
+    return { ...item, label: trimmed };
+  });
+}
+
+/** Remove all unpinned builds while keeping pinned builds intact. */
+export function clearUnpinnedHistory(history: HistoryItem[]): {
+  items: HistoryItem[];
+  removedCount: number;
+  keptCount: number;
+} {
+  const pinned = history.filter((item) => item.pinned);
+  return {
+    items: pinned,
+    removedCount: history.length - pinned.length,
+    keptCount: pinned.length,
+  };
+}
+
+/** Trim unpinned builds first during IndexedDB quota rescue, protecting pinned builds. */
+export function trimHistoryForQuota(history: HistoryItem[]): HistoryItem[] {
+  const pinned = history.filter((item) => item.pinned);
+  const unpinned = history.filter((item) => !item.pinned);
+
+  if (unpinned.length > 1) {
+    return [...pinned, ...unpinned.slice(0, Math.floor(unpinned.length / 2))];
+  }
+  if (unpinned.length === 1) {
+    return [...pinned];
+  }
+  if (pinned.length > 1) {
+    return pinned.slice(0, Math.max(1, Math.ceil(pinned.length / 2)));
+  }
+  return history;
+}
 
 interface StoredHistoryStyle extends Omit<StyleState, "logo"> {
   logo?: string | null;
@@ -58,6 +221,18 @@ function isValidStoredItem(x: unknown): x is StoredHistoryItem {
   );
 }
 
+function normalizeOptionalMetadata(raw: StoredHistoryItem): Pick<HistoryItem, "label" | "pinned"> {
+  const meta: Pick<HistoryItem, "label" | "pinned"> = {};
+  if (typeof raw.label === "string") {
+    const trimmed = raw.label.trim().slice(0, HISTORY_LABEL_MAX_LENGTH);
+    if (trimmed) meta.label = trimmed;
+  }
+  if (raw.pinned === true) {
+    meta.pinned = true;
+  }
+  return meta;
+}
+
 /**
  * Pack history items into a v2 persistence envelope where each unique
  * `style.logo` data URL is stored once in `logos` keyed by its SHA-256 hex
@@ -92,7 +267,17 @@ export async function packHistory(items: HistoryItem[]): Promise<HistoryEnvelope
  */
 export function unpackHistory(stored: unknown): HistoryItem[] {
   if (Array.isArray(stored)) {
-    return stored.filter((x): x is HistoryItem => isValidStoredItem(x));
+    const out: HistoryItem[] = [];
+    for (const rawItem of stored) {
+      if (!isValidStoredItem(rawItem)) continue;
+      const { label: _l, pinned: _p, ...base } = rawItem;
+      void [_l, _p];
+      out.push({
+        ...(base as HistoryItem),
+        ...normalizeOptionalMetadata(rawItem),
+      });
+    }
+    return out;
   }
 
   if (
@@ -118,8 +303,11 @@ export function unpackHistory(stored: unknown): HistoryItem[] {
       } else if (typeof logo === "string") {
         rehydratedLogo = logo;
       }
+      const { label: _l, pinned: _p, ...base } = rawItem;
+      void [_l, _p];
       out.push({
-        ...rawItem,
+        ...base,
+        ...normalizeOptionalMetadata(rawItem),
         style: { ...restStyle, logo: rehydratedLogo } as StyleState,
       });
     }

@@ -1,0 +1,266 @@
+import { useEffect, useRef, useState } from "react";
+import { History, Pencil, Pin, RotateCcw, Trash2 } from "lucide-react";
+import { sanitizeSvg } from "../lib/sanitizeSvg";
+import { renderStyledSVG } from "../lib/style";
+import {
+  formatHistoryType,
+  getHistoryLabel,
+  HISTORY_LABEL_MAX_LENGTH,
+  type HistoryItem,
+} from "../lib/history";
+import { Pill, Reveal } from "./ui";
+
+function timeAgo(ts: number): string {
+  const s = Math.max(1, Math.round((Date.now() - ts) / 1000));
+  if (s < 60) return "just now";
+  const m = Math.round(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `${h}h ago`;
+  return `${Math.round(h / 24)}d ago`;
+}
+
+/**
+ * Renders a saved build exactly as it was made — including the merged logo —
+ * by re-rasterising the stored mark. Keeps thumbnails faithful to the studio.
+ */
+function HistoryThumb({ item }: { item: HistoryItem }) {
+  const [thumb, setThumb] = useState("");
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try {
+        const svg = await renderStyledSVG(item.payload, { ...item.style, margin: 2 }, 128);
+        if (live) setThumb(svg);
+      } catch {
+        if (live) setThumb("");
+      }
+    })();
+    return () => {
+      live = false;
+    };
+  }, [item.payload, item.style]);
+  // Sanitize SVG output for defense-in-depth
+  const sanitizedThumb = sanitizeSvg(thumb);
+  return (
+    <div className="mx-auto aspect-square w-32">
+      <div className="qr-live" dangerouslySetInnerHTML={{ __html: sanitizedThumb }} />
+    </div>
+  );
+}
+
+export interface RecentBuildsProps {
+  history: HistoryItem[];
+  onRestore: (item: HistoryItem) => void;
+  onTogglePin: (id: string) => void;
+  onRename: (id: string, nextLabel: string) => void;
+  onRemove: (id: string) => void;
+  onClearAll: () => void;
+}
+
+export function RecentBuilds({
+  history,
+  onRestore,
+  onTogglePin,
+  onRename,
+  onRemove,
+  onClearAll,
+}: RecentBuildsProps) {
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [draftLabel, setDraftLabel] = useState("");
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const skipBlurCommitRef = useRef(false);
+
+  useEffect(() => {
+    if (editingId && inputRef.current) {
+      inputRef.current.focus();
+      inputRef.current.select();
+    }
+  }, [editingId]);
+
+  const startRename = (item: HistoryItem) => {
+    skipBlurCommitRef.current = false;
+    setEditingId(item.id);
+    setDraftLabel(getHistoryLabel(item));
+  };
+
+  const commitRename = (id: string) => {
+    if (skipBlurCommitRef.current) {
+      skipBlurCommitRef.current = false;
+      return;
+    }
+    onRename(id, draftLabel);
+    setEditingId(null);
+  };
+
+  const cancelRename = () => {
+    skipBlurCommitRef.current = true;
+    setEditingId(null);
+  };
+
+  if (history.length === 0) {
+    return (
+      <Reveal className="mt-10">
+        <div className="flex items-center gap-3 rounded-[12px] border-[1.5px] border-dashed border-line bg-surface2/40 px-5 py-4">
+          <History size={16} className="shrink-0 text-accent2" />
+          <p className="font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
+            Your builds will land here — autosaved on this device only
+          </p>
+        </div>
+      </Reveal>
+    );
+  }
+
+  const pinnedCount = history.reduce((count, item) => count + (item.pinned ? 1 : 0), 0);
+
+  return (
+    <Reveal className="mt-10">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <h3 className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink">
+            <History size={16} className="text-accent2" /> Recent builds
+            <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full border border-line bg-surface2 px-2 font-mono text-[10.5px] font-bold text-ink">
+              {history.length}
+            </span>
+          </h3>
+          {pinnedCount > 0 && (
+            <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 font-mono text-[10.5px] font-semibold text-ink-dim">
+              <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
+              {pinnedCount} pinned
+            </span>
+          )}
+        </div>
+        <Pill
+          variant="ghost"
+          className="px-3.5! py-1.5! text-[10.5px]!"
+          onClick={onClearAll}
+        >
+          <Trash2 size={12} aria-hidden="true" />{" "}
+          {pinnedCount > 0 ? "Clear unpinned" : "Clear all"}
+        </Pill>
+      </div>
+
+      <div className="flex gap-4 overflow-x-auto pb-2">
+        {history.map((item) => {
+          const displayLabel = getHistoryLabel(item);
+          const typeLabel = formatHistoryType(item.type);
+          const isEditing = editingId === item.id;
+          const isPinned = Boolean(item.pinned);
+
+          return (
+            <article
+              key={item.id}
+              data-pinned={isPinned ? "true" : "false"}
+              className="group relative flex w-[248px] shrink-0 flex-col overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform hover:-translate-y-1 sm:w-[258px]"
+            >
+              {/* Top QR preview with sibling Pin toggle so buttons never nest */}
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => onRestore(item)}
+                  title="Restore this build"
+                  aria-label={`Restore ${displayLabel} (${typeLabel})`}
+                  className={`block w-full cursor-pointer px-4 pb-3 pt-4 text-left ${
+                    item.style.transparentBg ? "bg-checkerboard-sm" : ""
+                  }`}
+                  style={item.style.transparentBg ? undefined : { background: item.style.bg }}
+                >
+                  <HistoryThumb item={item} />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onTogglePin(item.id)}
+                  aria-pressed={isPinned}
+                  aria-label={`${isPinned ? "Unpin" : "Pin"} ${displayLabel} (${typeLabel})`}
+                  title={isPinned ? "Unpin build" : "Pin build"}
+                  className={`absolute right-2.5 top-2.5 z-10 flex h-7 w-7 cursor-pointer items-center justify-center rounded-md border-[1.5px] border-ink transition-colors ${
+                    isPinned
+                      ? "bg-accent text-accent-ink shadow-brutal-sm hover:brightness-95"
+                      : "bg-surface text-ink hover:bg-surface2"
+                  }`}
+                >
+                  <Pin
+                    size={13}
+                    aria-hidden="true"
+                    fill={isPinned ? "currentColor" : "none"}
+                  />
+                </button>
+
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center opacity-0 transition-opacity group-hover:opacity-100"
+                >
+                  <span className="flex items-center gap-1 rounded-full bg-ink px-2.5 py-0.5 font-mono text-micro font-bold uppercase text-bg">
+                    <RotateCcw size={9} /> restore
+                  </span>
+                </span>
+              </div>
+
+              {/* Card footer: editable primary label + metadata + delete */}
+              <div className="flex flex-1 flex-col justify-between gap-1.5 border-t-[1.5px] border-line bg-surface2/80 px-3.5 py-2.5">
+                <div className="flex min-h-[24px] items-center gap-1.5">
+                  {isEditing ? (
+                    <input
+                      ref={inputRef}
+                      type="text"
+                      value={draftLabel}
+                      maxLength={HISTORY_LABEL_MAX_LENGTH}
+                      onChange={(e) => setDraftLabel(e.target.value)}
+                      onBlur={() => commitRename(item.id)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          e.preventDefault();
+                          commitRename(item.id);
+                        } else if (e.key === "Escape") {
+                          e.preventDefault();
+                          cancelRename();
+                        }
+                      }}
+                      aria-label={`Edit name for ${displayLabel} (${typeLabel})`}
+                      className="h-6 w-full rounded border-[1.5px] border-ink bg-surface px-1.5 text-[12.5px] font-bold text-ink focus:outline-none"
+                    />
+                  ) : (
+                    <>
+                      <span
+                        title={displayLabel}
+                        onDoubleClick={() => startRename(item)}
+                        className="min-w-0 truncate text-[13px] font-bold text-ink"
+                      >
+                        {displayLabel}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => startRename(item)}
+                        aria-label={`Rename ${displayLabel} (${typeLabel})`}
+                        title="Rename build"
+                        className="inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded text-ink-muted transition-colors hover:bg-ink/10 hover:text-ink"
+                      >
+                        <Pencil size={12} aria-hidden="true" />
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate font-mono text-micro font-bold uppercase tracking-[0.08em] text-ink-dim">
+                    {typeLabel} · {timeAgo(item.ts)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onRemove(item.id)}
+                    aria-label={`Delete ${displayLabel} (${typeLabel})`}
+                    title="Delete build"
+                    className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-danger/10 hover:text-danger"
+                  >
+                    <Trash2 size={13} aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+            </article>
+          );
+        })}
+      </div>
+    </Reveal>
+  );
+}

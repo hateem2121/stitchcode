@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, MotionConfig, animate } from "motion/react";
-import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
+import { QrCode, WifiOff, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
 import { sanitizeSvg } from "./lib/sanitizeSvg";
 import {
   THEMES,
@@ -21,6 +21,7 @@ import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, renderStyledSVG, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { BatchPanel } from "./components/BatchPanel";
+import { RecentBuilds } from "./components/RecentBuilds";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
 import { usePrefersReducedMotion } from "./lib/usePrefersReducedMotion";
@@ -35,63 +36,26 @@ import {
 } from "./lib/crypto";
 import {
   type HistoryItem,
-  HISTORY_MAX,
+  HISTORY_AUTOSAVE_DEBOUNCE_MS,
+  PINNED_MAX,
+  clearUnpinnedHistory,
   loadHistory,
+  renameHistoryItem,
   saveHistory,
+  sortHistory,
+  togglePinHistory,
+  trimHistoryForQuota,
+  upsertAutosaveHistory,
 } from "./lib/history";
 
 /* ------------------------------------------------------------------ */
 /* History helpers                                                     */
 /* ------------------------------------------------------------------ */
 
-/** Identity of a build for autosave dedupe — includes a logo fingerprint
- *  (length + head/tail) so swapping the picture with identical settings still
- *  saves, without stringifying a multi-megabyte data URL on every keystroke. */
-function historySignature(item: Pick<HistoryItem, "payload" | "style">): string {
-  const { logo, ...rest } = item.style;
-  const logoSig = logo ? `${logo.length}:${logo.slice(0, 64)}:${logo.slice(-32)}` : "";
-  return JSON.stringify({ p: item.payload, s: rest, logo: logoSig });
-}
-
 function newHistoryId(): string {
   return typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function timeAgo(ts: number): string {
-  const s = Math.max(1, Math.round((Date.now() - ts) / 1000));
-  if (s < 60) return "just now";
-  const m = Math.round(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.round(h / 24)}d ago`;
-}
-
-/**
- * Renders a saved build exactly as it was made — including the merged logo —
- * by re-rasterising the stored mark. Keeps thumbnails faithful to the studio.
- */
-function HistoryThumb({ item }: { item: HistoryItem }) {
-  const [thumb, setThumb] = useState("");
-  useEffect(() => {
-    let live = true;
-    (async () => {
-      try {
-        const svg = await renderStyledSVG(item.payload, { ...item.style, margin: 2 }, 96);
-        if (live) setThumb(svg);
-      } catch {
-        if (live) setThumb("");
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [item]);
-  // Sanitize SVG output for defense-in-depth
-  const sanitizedThumb = sanitizeSvg(thumb);
-  return <div className="qr-live" dangerouslySetInnerHTML={{ __html: sanitizedThumb }} />;
 }
 
 export default function App() {
@@ -586,7 +550,7 @@ function Workbench() {
       }
       const items = await loadHistory();
       if (cancelled) return;
-      setHistory(items);
+      setHistory(sortHistory(items));
       setHistoryLoaded(true);
     })().catch(() => {
       if (!cancelled) setHistoryLoaded(true);
@@ -604,7 +568,7 @@ function Workbench() {
     }
     setVaultLocked(false);
     const items = await loadHistory();
-    setHistory(items);
+    setHistory(sortHistory(items));
     setHistoryLoaded(true);
     toast("success", "History unlocked");
   };
@@ -699,19 +663,15 @@ function Workbench() {
         style,
         payload,
       };
-      const sig = historySignature(item);
-      setHistory((h) => {
-        if (h[0] && historySignature(h[0]) === sig) return h;
-        return [item, ...h].slice(0, HISTORY_MAX);
-      });
-    }, 600);
+      setHistory((h) => upsertAutosaveHistory(h, item));
+    }, HISTORY_AUTOSAVE_DEBOUNCE_MS);
     return () => {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
     };
   }, [payload, matrix, validationErrors.length, type, forms, style, historyLoaded]);
 
-  /* single persistence point: every history change (autosave, remove, clear)
-     flows through here — debounced, with quota rescue */
+  /* single persistence point: every history change (autosave, pin, rename,
+     remove, clear) flows through here — debounced, with pinned-safe quota rescue */
   const persistTimer = useRef<number | null>(null);
   useEffect(() => {
     if (!historyLoaded) return;
@@ -720,10 +680,20 @@ function Workbench() {
       try {
         await saveHistory(history);
       } catch {
-        /* quota exceeded — keep the newest half and retry once */
+        /* quota exceeded — shed unpinned entries first to protect pinned builds */
+        const trimmed = trimHistoryForQuota(history);
         try {
-          await saveHistory(history.slice(0, Math.ceil(HISTORY_MAX / 2)));
+          await saveHistory(trimmed);
         } catch {
+          const pinnedOnly = history.filter((item) => item.pinned);
+          if (pinnedOnly.length > 0 && pinnedOnly.length < trimmed.length) {
+            try {
+              await saveHistory(pinnedOnly);
+              return;
+            } catch {
+              /* fall through to error toast */
+            }
+          }
           toast("error", "Couldn't save history — browser storage is full");
         }
       }
@@ -760,14 +730,42 @@ function Workbench() {
     document.getElementById("studio")?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth" });
   };
 
+  const togglePin = (id: string) => {
+    const result = togglePinHistory(history, id);
+    if (result.limitReached) {
+      toast("info", `Pin limit reached (max ${PINNED_MAX}) — unpin a build to pin another`);
+      return;
+    }
+    setHistory(result.items);
+  };
+
+  const renameItem = (id: string, nextLabel: string) => {
+    setHistory((h) => renameHistoryItem(h, id, nextLabel));
+  };
+
   const removeItem = (id: string) => {
     /* pure update — the persistence effect writes it through */
     setHistory((h) => h.filter((x) => x.id !== id));
   };
 
   const clearAll = () => {
-    setHistory([]);
-    toast("info", "History cleared");
+    const { items, removedCount, keptCount } = clearUnpinnedHistory(history);
+    setHistory(items);
+    if (keptCount > 0) {
+      if (removedCount === 0) {
+        toast(
+          "info",
+          `No unpinned builds to clear — ${keptCount} pinned ${keptCount === 1 ? "build" : "builds"} kept`,
+        );
+      } else {
+        toast(
+          "info",
+          `Cleared ${removedCount} unpinned ${removedCount === 1 ? "build" : "builds"} — ${keptCount} pinned kept`,
+        );
+      }
+    } else {
+      toast("info", "History cleared");
+    }
   };
 
   const filenameBase = `stitchcode-${type}-${summarize(type, forms).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24) || "code"}`;
@@ -1011,69 +1009,15 @@ function Workbench() {
       )}
 
       {/* history */}
-      {!vaultLocked && history.length > 0 && (
-        <Reveal className="mt-10">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <h3 className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink">
-              <History size={16} className="text-accent2" /> Recent builds
-              <span className="rounded-full border border-line bg-surface2 px-2 py-0.5 font-mono text-[10px] font-bold text-ink-dim">
-                {history.length}
-              </span>
-            </h3>
-            <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={clearAll}>
-              <Trash2 size={12} /> Clear all
-            </Pill>
-          </div>
-          <div className="flex gap-3 overflow-x-auto pb-2">
-            {history.map((item) => {
-              return (
-                <div
-                  key={item.id}
-                  className="group relative w-[124px] shrink-0 overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform hover:-translate-y-1"
-                >
-                  <button
-                    type="button"
-                    onClick={() => restore(item)}
-                    title="Restore this build"
-                    aria-label="Restore this build"
-                    className={`block w-full p-2.5 text-left ${item.style.transparentBg ? "bg-checkerboard-sm" : ""}`}
-                    style={item.style.transparentBg ? undefined : { background: item.style.bg }}
-                  >
-                    <HistoryThumb item={item} />
-                  </button>
-                  <div className="flex items-center justify-between gap-1 border-t-[1.5px] border-line bg-surface2/70 py-1 pl-2.5 pr-1">
-                    <span className="truncate font-mono text-micro font-bold uppercase tracking-[0.08em] text-ink-dim">
-                      {item.type} · {timeAgo(item.ts)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => removeItem(item.id)}
-                      aria-label="Delete from history"
-                      className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-danger/10 hover:text-danger"
-                    >
-                      <Trash2 size={13} aria-hidden="true" />
-                    </button>
-                  </div>
-                  <span className="pointer-events-none absolute inset-x-0 bottom-8 flex justify-center opacity-0 transition-opacity group-hover:opacity-100">
-                    <span className="flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 font-mono text-micro font-bold uppercase text-bg">
-                      <RotateCcw size={9} /> restore
-                    </span>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </Reveal>
-      )}
-      {!vaultLocked && history.length === 0 && (
-        <Reveal className="mt-10">
-          <div className="flex items-center gap-3 rounded-[12px] border-[1.5px] border-dashed border-line bg-surface2/40 px-5 py-4">
-            <History size={16} className="shrink-0 text-accent2" />
-            <p className="font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
-              Your builds will land here — autosaved on this device only
-            </p>
-          </div>
-        </Reveal>
+      {!vaultLocked && (
+        <RecentBuilds
+          history={history}
+          onRestore={restore}
+          onTogglePin={togglePin}
+          onRename={renameItem}
+          onRemove={removeItem}
+          onClearAll={clearAll}
+        />
       )}
 
       {/* history privacy controls — honest about what protection means */}
