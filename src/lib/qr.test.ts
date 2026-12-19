@@ -1,12 +1,19 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import {
   createMatrix,
   logoRegionModules,
   luminance,
   contrastRatio,
   renderSVG,
+  renderCanvas,
+  logoToGrid,
+  binarizeLogoRgba,
+  clearLogoRasterCaches,
   buildMergedRuns,
   layoutMetrics,
+  type LogoEdge,
+  type DotStyle,
+  type CornerStyle,
   type QRRenderOptions,
 } from "./qr";
 import { DEFAULT_STYLE } from "./style";
@@ -67,7 +74,6 @@ describe("qr.ts", () => {
 
   describe("renderSVG", () => {
     const renderOpts: QRRenderOptions = {
-      ec: "M",
       margin: 4,
       fg: "#1c1c1a",
       bg: "#ffffff",
@@ -77,7 +83,6 @@ describe("qr.ts", () => {
       logoN: 0,
       logoRes: 1,
       logoMode: "inlay",
-      logoScale: 0.3,
     };
 
     it("should render clean valid SVG without errors", () => {
@@ -108,7 +113,693 @@ describe("qr.ts", () => {
         512,
       );
       expect(svg).toContain("<svg");
-      expect(svg).toContain("<circle");
+      expect(svg).toContain("<path");
+      expect(svg).toContain("a.44 .44");
+    });
+
+    it("emits fewer than 20 child elements and no transparent subpixels for V10 full-bleed stitched SVG", () => {
+      // Payload sized to produce a Version 10 QR code at EC level Q
+      const payload = "a".repeat(145);
+      const m = createMatrix(payload, "Q");
+      expect(m.version).toBe(10);
+
+      const logoN = logoRegionModules(m.size, 1.0);
+      const logoRes = 3;
+      const N = logoN * logoRes;
+      const logoGrid = new Uint8Array(N * N);
+      for (let i = 0; i < logoGrid.length; i++) logoGrid[i] = i % 2;
+
+      const stitchedOpts: QRRenderOptions = {
+        ...renderOpts,
+        logoGrid,
+        logoN,
+        logoRes,
+        logoMode: "stitch",
+      };
+
+      const opaqueSvg = renderSVG(m, stitchedOpts, 560);
+      const opaqueChildren = opaqueSvg.match(/<(?!\/|svg\b)[a-zA-Z]+/g) ?? [];
+      expect(opaqueChildren.length).toBeLessThan(20);
+      expect(opaqueSvg).not.toContain('fill="transparent"');
+
+      const transparentSvg = renderSVG(m, { ...stitchedOpts, bg: "transparent" }, 560);
+      const transparentChildren = transparentSvg.match(/<(?!\/|svg\b)[a-zA-Z]+/g) ?? [];
+      expect(transparentChildren.length).toBeLessThan(20);
+      // No <path> element should ever be emitted with fill="transparent"
+      expect(transparentSvg).not.toMatch(/<path\b[^>]*fill="transparent"/);
+    });
+  });
+
+  describe("logoToGrid caching and binarization equivalence", () => {
+    let imageDecodeCount = 0;
+    let getImageDataCount = 0;
+    let failNextImage = false;
+    let origImage: typeof globalThis.Image;
+
+    function syntheticRgba(src: string, N: number, bg: string): Uint8ClampedArray {
+      const data = new Uint8ClampedArray(N * N * 4);
+      let seed = 0;
+      for (let i = 0; i < src.length; i++) seed = (seed * 31 + src.charCodeAt(i)) & 0xff;
+      for (let i = 0; i < bg.length; i++) seed = (seed * 17 + bg.charCodeAt(i)) & 0xff;
+      for (let i = 0; i < N * N; i++) {
+        data[i * 4] = (i * 13 + seed) & 0xff;
+        data[i * 4 + 1] = (i * 29 + seed * 3) & 0xff;
+        data[i * 4 + 2] = (i * 47 + seed * 7) & 0xff;
+        data[i * 4 + 3] = 255;
+      }
+      return data;
+    }
+
+    beforeEach(() => {
+      clearLogoRasterCaches();
+      imageDecodeCount = 0;
+      getImageDataCount = 0;
+      failNextImage = false;
+      origImage = globalThis.Image;
+
+      class MockImage {
+        naturalWidth = 64;
+        naturalHeight = 64;
+        width = 64;
+        height = 64;
+        onload: (() => void) | null = null;
+        onerror: ((err: unknown) => void) | null = null;
+        private _src = "";
+        get src() {
+          return this._src;
+        }
+        set src(value: string) {
+          this._src = value;
+          imageDecodeCount++;
+          queueMicrotask(() => {
+            if (failNextImage) {
+              failNextImage = false;
+              this.onerror?.(new Error("transient load failure"));
+            } else {
+              this.onload?.();
+            }
+          });
+        }
+      }
+      vi.stubGlobal("Image", MockImage);
+
+      const origCreateElement = document.createElement.bind(document);
+      vi.spyOn(document, "createElement").mockImplementation(((tagName: string) => {
+        if (tagName.toLowerCase() !== "canvas") return origCreateElement(tagName);
+        let lastSrc = "";
+        let lastBg = "#ffffff";
+        const canvas = {
+          width: 0,
+          height: 0,
+          getContext: () => ({
+            set fillStyle(v: string) {
+              lastBg = v;
+            },
+            get fillStyle() {
+              return lastBg;
+            },
+            imageSmoothingEnabled: true,
+            imageSmoothingQuality: "high",
+            fillRect: vi.fn(),
+            drawImage: (img: { src?: string }) => {
+              lastSrc = img.src ?? "";
+            },
+            getImageData: (_x: number, _y: number, w: number) => {
+              getImageDataCount++;
+              return { data: syntheticRgba(lastSrc, w, lastBg) };
+            },
+          }),
+        };
+        return canvas as unknown as HTMLCanvasElement;
+      }) as typeof document.createElement);
+    });
+
+    afterEach(() => {
+      clearLogoRasterCaches();
+      vi.stubGlobal("Image", origImage);
+      vi.restoreAllMocks();
+    });
+
+    it("reuses cached image and RGBA buffer when only tone or edge parameters change", async () => {
+      const src = "data:image/png;base64,TONE_CACHE";
+
+      const g1 = await logoToGrid(src, 7, 0.5, "#ffffff", "dither", {
+        res: 3,
+        brightness: 1,
+        contrast: 1,
+        fade: 0,
+      });
+      const g2 = await logoToGrid(src, 7, 0.65, "#ffffff", "ordered", {
+        res: 3,
+        brightness: 1.2,
+        contrast: 0.9,
+        fade: 0.2,
+      });
+      const g3 = await logoToGrid(src, 7, 0.4, "#ffffff", "crisp", {
+        res: 3,
+        brightness: 0.8,
+        contrast: 1.3,
+        fade: 0.5,
+      });
+
+      expect(imageDecodeCount).toBe(1);
+      expect(getImageDataCount).toBe(1);
+      expect(g1.length).toBe(21 * 21);
+      expect(g2.length).toBe(21 * 21);
+      expect(g3.length).toBe(21 * 21);
+    });
+
+    it("reuses cached HTMLImageElement when N or bg changes, and decodes fresh image when src changes", async () => {
+      const srcA = "data:image/png;base64,IMG_A";
+      const srcB = "data:image/png;base64,IMG_B";
+
+      await logoToGrid(srcA, 7, 0.5, "#ffffff", "crisp", { res: 1 });
+      expect(imageDecodeCount).toBe(1);
+      expect(getImageDataCount).toBe(1);
+
+      // Changing N (scale/res) reuses decoded image but re-reads RGBA
+      await logoToGrid(srcA, 9, 0.5, "#ffffff", "crisp", { res: 1 });
+      expect(imageDecodeCount).toBe(1);
+      expect(getImageDataCount).toBe(2);
+
+      // Changing bg reuses decoded image but re-reads RGBA
+      await logoToGrid(srcA, 9, 0.5, "#f0eedf", "crisp", { res: 1 });
+      expect(imageDecodeCount).toBe(1);
+      expect(getImageDataCount).toBe(3);
+
+      // Changing src decodes a fresh image and reads fresh RGBA
+      const gA = await logoToGrid(srcA, 7, 0.5, "#ffffff", "crisp", { res: 1 });
+      const gB = await logoToGrid(srcB, 7, 0.5, "#ffffff", "crisp", { res: 1 });
+      expect(imageDecodeCount).toBe(2);
+      expect(getImageDataCount).toBe(4);
+      expect(gA).not.toEqual(gB);
+    });
+
+    it("evicts oldest entries once the 8-entry LRU limit is exceeded", async () => {
+      // Fill 9 distinct sources (exceeds max 8 for both imageCache and rgbaCache)
+      for (let i = 0; i < 9; i++) {
+        await logoToGrid(`data:image/png;base64,LRU_${i}`, 5, 0.5, "#ffffff", "crisp");
+      }
+      expect(imageDecodeCount).toBe(9);
+      expect(getImageDataCount).toBe(9);
+
+      // Entry 8 is still cached → zero new decodes/readbacks
+      await logoToGrid("data:image/png;base64,LRU_8", 5, 0.5, "#ffffff", "crisp");
+      expect(imageDecodeCount).toBe(9);
+      expect(getImageDataCount).toBe(9);
+
+      // Entry 0 was evicted → triggers fresh decode and readback
+      await logoToGrid("data:image/png;base64,LRU_0", 5, 0.5, "#ffffff", "crisp");
+      expect(imageDecodeCount).toBe(10);
+      expect(getImageDataCount).toBe(10);
+    });
+
+    it("evicts rejected image promises so transient load failures can retry", async () => {
+      const src = "data:image/png;base64,FLAKY";
+      failNextImage = true;
+      await expect(logoToGrid(src, 5, 0.5, "#ffffff", "crisp")).rejects.toThrow(
+        "transient load failure",
+      );
+      expect(imageDecodeCount).toBe(1);
+
+      // Retry should succeed and decode again
+      const grid = await logoToGrid(src, 5, 0.5, "#ffffff", "crisp");
+      expect(imageDecodeCount).toBe(2);
+      expect(grid.length).toBe(25);
+    });
+
+    it("produces bit-for-bit identical grids to the baseline algorithm across dither, ordered, and crisp modes without mutating cached RGBA", () => {
+      const N = 21;
+      const rgba = syntheticRgba("baseline-check", N, "#f0eedf");
+      const snapshot = new Uint8ClampedArray(rgba);
+      const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+
+      function baselineBinarize(
+        data: Uint8ClampedArray,
+        size: number,
+        threshold: number,
+        bg: string,
+        edge: LogoEdge,
+        brightness: number,
+        contrast: number,
+        fade: number,
+      ): Uint8Array {
+        const clampedFade = Math.min(0.95, Math.max(0, fade));
+        const washTarget = bg === "transparent" ? 1 : luminance(bg);
+        const lum = new Float32Array(size * size);
+        for (let i = 0; i < size * size; i++) {
+          let l =
+            (0.2126 * data[i * 4] + 0.7152 * data[i * 4 + 1] + 0.0722 * data[i * 4 + 2]) / 255;
+          l = (l * brightness - 0.5) * contrast + 0.5;
+          if (clampedFade > 0) l = l * (1 - clampedFade) + washTarget * clampedFade;
+          lum[i] = l < 0 ? 0 : l > 1 ? 1 : l;
+        }
+        const grid = new Uint8Array(size * size);
+        if (edge === "crisp") {
+          for (let i = 0; i < size * size; i++) grid[i] = lum[i] < threshold ? 1 : 0;
+          return grid;
+        }
+        if (edge === "ordered") {
+          for (let j = 0; j < size; j++) {
+            for (let i = 0; i < size; i++) {
+              const t = (BAYER4[(j % 4) * 4 + (i % 4)] + 0.5) / 16;
+              grid[j * size + i] = lum[j * size + i] < threshold + (t - 0.5) ? 1 : 0;
+            }
+          }
+          return grid;
+        }
+        for (let j = 0; j < size; j++) {
+          for (let i = 0; i < size; i++) {
+            const idx = j * size + i;
+            const old = lum[idx];
+            const dark = old < threshold ? 1 : 0;
+            grid[idx] = dark;
+            const err = old - (dark ? 0 : 1);
+            if (i + 1 < size) lum[idx + 1] += (err * 7) / 16;
+            if (j + 1 < size) {
+              if (i > 0) lum[idx + size - 1] += (err * 3) / 16;
+              lum[idx + size] += (err * 5) / 16;
+              if (i + 1 < size) lum[idx + size + 1] += err / 16;
+            }
+          }
+        }
+        return grid;
+      }
+
+      const modes: LogoEdge[] = ["dither", "ordered", "crisp"];
+      for (const edge of modes) {
+        const expected = baselineBinarize(rgba, N, 0.53, "#f0eedf", edge, 1.15, 1.25, 0.3);
+        const actual = binarizeLogoRgba(rgba, N, 0.53, "#f0eedf", edge, {
+          brightness: 1.15,
+          contrast: 1.25,
+          fade: 0.3,
+        });
+        expect(actual).toEqual(expected);
+      }
+      // Cached RGBA buffer must never be mutated in place
+      expect(rgba).toEqual(snapshot);
+    });
+  });
+
+  describe("shared draw plan & SVG/Canvas parity", () => {
+    type RecordedOp =
+      | {
+          kind: "rect";
+          x: number;
+          y: number;
+          w: number;
+          h: number;
+          fill: string;
+        }
+      | {
+          kind: "roundRect";
+          x: number;
+          y: number;
+          w: number;
+          h: number;
+          rx: number;
+          fill: string;
+        }
+      | {
+          kind: "circle";
+          cx: number;
+          cy: number;
+          r: number;
+          fill: string;
+        };
+
+    const parseSvgOps = (svg: string): RecordedOp[] => {
+      const ops: RecordedOp[] = [];
+      const tagRe = /<(rect|circle|path)\s+([^>]+?)\/>/g;
+      const num = "(-?\\d*\\.?\\d+)";
+      const subCmdRe = new RegExp(
+        `M${num} ${num}(?:` +
+          `h${num}v${num}h-${num}z|` +
+          `a${num} ${num} 0 1 0 ${num} 0a${num} ${num} 0 1 0 -${num} 0z|` +
+          `h${num}a${num} ${num} 0 0 1 ${num} ${num}v${num}a${num} ${num} 0 0 1 -${num} ${num}h-${num}a${num} ${num} 0 0 1 -${num} -${num}v-${num}a${num} ${num} 0 0 1 ${num} -${num}z` +
+          `)`,
+        "g",
+      );
+      let match: RegExpExecArray | null;
+      while ((match = tagRe.exec(svg)) !== null) {
+        const [, tag, rawAttrs] = match;
+        const attrs: Record<string, string> = {};
+        const attrRe = /(\w+)="([^"]*)"/g;
+        let a: RegExpExecArray | null;
+        while ((a = attrRe.exec(rawAttrs)) !== null) {
+          attrs[a[1]] = a[2];
+        }
+        if (tag === "circle") {
+          ops.push({
+            kind: "circle",
+            cx: Number(attrs.cx),
+            cy: Number(attrs.cy),
+            r: Number(attrs.r),
+            fill: attrs.fill,
+          });
+        } else if (tag === "rect") {
+          if ("rx" in attrs) {
+            ops.push({
+              kind: "roundRect",
+              x: Number(attrs.x ?? 0),
+              y: Number(attrs.y ?? 0),
+              w: Number(attrs.width),
+              h: Number(attrs.height),
+              rx: Number(attrs.rx),
+              fill: attrs.fill,
+            });
+          } else {
+            ops.push({
+              kind: "rect",
+              x: Number(attrs.x ?? 0),
+              y: Number(attrs.y ?? 0),
+              w: Number(attrs.width),
+              h: Number(attrs.height),
+              fill: attrs.fill,
+            });
+          }
+        } else if (tag === "path" && attrs.d) {
+          subCmdRe.lastIndex = 0;
+          let sub: RegExpExecArray | null;
+          while ((sub = subCmdRe.exec(attrs.d)) !== null) {
+            const mx = Number(sub[1]);
+            const my = Number(sub[2]);
+            if (sub[3] !== undefined) {
+              // Rectangle subpath: M x y h w v h h -w z
+              ops.push({
+                kind: "rect",
+                x: mx,
+                y: my,
+                w: Number(sub[3]),
+                h: Number(sub[4]),
+                fill: attrs.fill,
+              });
+            } else if (sub[6] !== undefined) {
+              // Circle subpath: M (cx-r) cy a r r 0 1 0 d 0 a r r 0 1 0 -d 0 z
+              const r = Number(sub[6]);
+              ops.push({
+                kind: "circle",
+                cx: mx + r,
+                cy: my,
+                r,
+                fill: attrs.fill,
+              });
+            } else if (sub[12] !== undefined) {
+              // Rounded rect subpath
+              const sw = Number(sub[12]);
+              const rx = Number(sub[13]);
+              const sh = Number(sub[17]);
+              ops.push({
+                kind: "roundRect",
+                x: mx - rx,
+                y: my,
+                w: sw + rx * 2,
+                h: sh + rx * 2,
+                rx,
+                fill: attrs.fill,
+              });
+            }
+          }
+        }
+      }
+      return ops;
+    };
+
+    const recordCanvasOps = async (
+      m: ReturnType<typeof createMatrix>,
+      o: QRRenderOptions,
+      px: number,
+    ): Promise<RecordedOp[]> => {
+      const ops: RecordedOp[] = [];
+      let fillStyle = "#000000";
+      let pendingArc: { cx: number; cy: number; r: number } | null = null;
+      let pendingArcTo: Array<[number, number, number, number, number]> = [];
+
+      const spyCtx = {
+        get fillStyle() {
+          return fillStyle;
+        },
+        set fillStyle(v: string) {
+          fillStyle = v;
+        },
+        fillRect(x: number, y: number, w: number, h: number) {
+          ops.push({ kind: "rect", x, y, w, h, fill: fillStyle });
+        },
+        beginPath() {
+          pendingArc = null;
+          pendingArcTo = [];
+        },
+        moveTo() {},
+        arc(cx: number, cy: number, r: number) {
+          pendingArc = { cx, cy, r };
+        },
+        arcTo(x1: number, y1: number, x2: number, y2: number, r: number) {
+          pendingArcTo.push([x1, y1, x2, y2, r]);
+        },
+        closePath() {},
+        fill() {
+          if (pendingArc) {
+            ops.push({
+              kind: "circle",
+              cx: pendingArc.cx,
+              cy: pendingArc.cy,
+              r: pendingArc.r,
+              fill: fillStyle,
+            });
+          } else if (pendingArcTo.length >= 4 && pendingArcTo.length % 4 === 0) {
+            for (let g = 0; g < pendingArcTo.length; g += 4) {
+              const [right, top, , bottom, rad] = pendingArcTo[g];
+              const [, , left] = pendingArcTo[g + 1];
+              if (rad === 0) {
+                ops.push({
+                  kind: "rect",
+                  x: left,
+                  y: top,
+                  w: right - left,
+                  h: bottom - top,
+                  fill: fillStyle,
+                });
+              } else {
+                ops.push({
+                  kind: "roundRect",
+                  x: left,
+                  y: top,
+                  w: right - left,
+                  h: bottom - top,
+                  rx: rad,
+                  fill: fillStyle,
+                });
+              }
+            }
+          }
+          pendingArc = null;
+          pendingArcTo = [];
+        },
+      };
+
+      const spy = vi
+        .spyOn(HTMLCanvasElement.prototype, "getContext")
+        .mockReturnValue(spyCtx as unknown as CanvasRenderingContext2D);
+      try {
+        await renderCanvas(m, o, px);
+      } finally {
+        spy.mockRestore();
+      }
+      return ops;
+    };
+
+    const makeCheckerGrid = (side: number): Uint8Array => {
+      const grid = new Uint8Array(side * side);
+      for (let j = 0; j < side; j++) {
+        for (let i = 0; i < side; i++) {
+          grid[j * side + i] = (i + j) % 2;
+        }
+      }
+      return grid;
+    };
+
+    const baseOpts: QRRenderOptions = {
+      margin: 4,
+      fg: "#1c1c1a",
+      bg: "#f7f4e8",
+      dotStyle: "square",
+      cornerStyle: "square",
+      logoGrid: null,
+      logoN: 0,
+      logoRes: 1,
+      logoMode: "inlay",
+    };
+
+    const dotStyles: DotStyle[] = ["square", "rounded", "dots"];
+    const cornerStyles: CornerStyle[] = ["square", "rounded"];
+    const logoConfigs: Array<{
+      name: string;
+      patch: Partial<QRRenderOptions>;
+    }> = [
+      { name: "none", patch: { logoGrid: null, logoN: 0, logoRes: 1, logoMode: "inlay" } },
+      {
+        name: "inlay",
+        patch: {
+          logoMode: "inlay",
+          logoN: 7,
+          logoRes: 1,
+          logoGrid: makeCheckerGrid(7),
+        },
+      },
+      {
+        name: "stitch",
+        patch: {
+          logoMode: "stitch",
+          logoN: 7,
+          logoRes: 3,
+          logoGrid: makeCheckerGrid(7 * 3),
+        },
+      },
+    ];
+
+    const matrix = createMatrix("https://stitchcode.run/parity-check", "H");
+    const px = 640;
+
+    for (const dotStyle of dotStyles) {
+      for (const cornerStyle of cornerStyles) {
+        for (const logo of logoConfigs) {
+          it(`maintains 1-to-1 SVG/Canvas draw-plan parity for dot=${dotStyle}, corner=${cornerStyle}, logo=${logo.name}`, async () => {
+            const opts: QRRenderOptions = {
+              ...baseOpts,
+              dotStyle,
+              cornerStyle,
+              ...logo.patch,
+            };
+            const total = matrix.size + opts.margin * 2;
+            const s = px / total;
+
+            const svg = renderSVG(matrix, opts, px);
+            const svgOps = parseSvgOps(svg);
+            const canvasOps = await recordCanvasOps(matrix, opts, px);
+
+            expect(canvasOps.length).toBe(svgOps.length);
+            expect(svgOps.length).toBeGreaterThan(10);
+
+            for (let idx = 0; idx < svgOps.length; idx++) {
+              const sv = svgOps[idx];
+              const cv = canvasOps[idx];
+              expect(cv.kind).toBe(sv.kind);
+              expect(cv.fill).toBe(sv.fill);
+
+              if (sv.kind === "circle" && cv.kind === "circle") {
+                expect(cv.cx / s).toBeCloseTo(sv.cx, 2);
+                expect(cv.cy / s).toBeCloseTo(sv.cy, 2);
+                expect(cv.r / s).toBeCloseTo(sv.r, 2);
+              } else if (sv.kind === "roundRect" && cv.kind === "roundRect") {
+                expect(cv.x / s).toBeCloseTo(sv.x, 2);
+                expect(cv.y / s).toBeCloseTo(sv.y, 2);
+                expect(cv.w / s).toBeCloseTo(sv.w, 2);
+                expect(cv.h / s).toBeCloseTo(sv.h, 2);
+                expect(cv.rx / s).toBeCloseTo(sv.rx, 2);
+              } else if (sv.kind === "rect" && cv.kind === "rect") {
+                expect(cv.x / s).toBeCloseTo(sv.x, 2);
+                expect(cv.y / s).toBeCloseTo(sv.y, 2);
+
+                if (idx === 0) {
+                  // Stage 1: background fill — exact canvas px, no seam overlap
+                  expect(sv.w).toBe(total);
+                  expect(sv.h).toBe(total);
+                  expect(cv.w).toBeCloseTo(px, 4);
+                  expect(cv.h).toBeCloseTo(px, 4);
+                } else if (sv.h < 0.5) {
+                  // Stitch pass 1 halftone span: SVG adds 0.02 module overlap, Canvas adds 0.5px
+                  const expectedModule = 1 / Math.max(1, Math.round(opts.logoRes));
+                  expect(sv.h).toBeCloseTo(expectedModule + 0.02, 2);
+                  expect(cv.w).toBeCloseTo((sv.w - 0.02) * s + 0.5, 1);
+                  expect(cv.h).toBeCloseTo(expectedModule * s + 0.5, 4);
+                } else if (sv.h < 0.9) {
+                  // Stitch pass 2 square lattice dot (0.62×0.62): no seam overlap in either backend
+                  expect(sv.w).toBeCloseTo(0.62, 2);
+                  expect(sv.h).toBeCloseTo(0.62, 2);
+                  expect(cv.w).toBeCloseTo(0.62 * s, 4);
+                  expect(cv.h).toBeCloseTo(0.62 * s, 4);
+                } else if (sv.h > 2) {
+                  // Hollow even-odd square finder subpaths (7×7, 5×5, 3×3) — no seam overlap
+                  expect(cv.w / s).toBeCloseTo(sv.w, 2);
+                  expect(cv.h / s).toBeCloseTo(sv.h, 2);
+                } else {
+                  // Square module / functional / inlay horizontal run: SVG is len×1, Canvas adds 0.5px overlap
+                  expect(sv.h).toBe(1);
+                  expect(sv.w).toBeGreaterThanOrEqual(1);
+                  expect(cv.w).toBeCloseTo(sv.w * s + 0.5, 4);
+                  expect(cv.h).toBeCloseTo(s + 0.5, 4);
+                }
+              }
+            }
+          });
+        }
+      }
+    }
+
+    it("preserves exact finder pattern radii (2.3, 1.5, 1.05) for rounded corners and 0 for square", async () => {
+      const roundedOpts: QRRenderOptions = { ...baseOpts, cornerStyle: "rounded" };
+      const squareOpts: QRRenderOptions = { ...baseOpts, cornerStyle: "square" };
+
+      const roundedOps = parseSvgOps(renderSVG(matrix, roundedOpts, px));
+      const finderRounded = roundedOps.filter((op) => op.kind === "roundRect");
+      expect(finderRounded).toHaveLength(9); // 3 finders × 3 concentric rings
+      expect(finderRounded.map((op) => op.rx)).toEqual([
+        2.3, 1.5, 1.05, 2.3, 1.5, 1.05, 2.3, 1.5, 1.05,
+      ]);
+
+      const squareOps = parseSvgOps(renderSVG(matrix, squareOpts, px));
+      // Square finders are hollow even-odd 7×7, 5×5, 3×3 subpaths with rx=0
+      const finderSquare = squareOps.filter(
+        (op): op is Extract<RecordedOp, { kind: "rect" }> =>
+          op.kind === "rect" && op.w === op.h && (op.w === 7 || op.w === 5 || op.w === 3),
+      );
+      expect(finderSquare).toHaveLength(9);
+      expect(finderSquare.map((op) => op.w)).toEqual([7, 5, 3, 7, 5, 3, 7, 5, 3]);
+    });
+
+    it("skips light stitch lattice dots when bg is transparent in both SVG and Canvas", async () => {
+      const opaqueStitch: QRRenderOptions = {
+        ...baseOpts,
+        dotStyle: "dots",
+        logoMode: "stitch",
+        logoN: 7,
+        logoRes: 3,
+        logoGrid: makeCheckerGrid(7 * 3),
+        bg: "#ffffff",
+      };
+      const transparentStitch: QRRenderOptions = {
+        ...opaqueStitch,
+        bg: "transparent",
+      };
+
+      const opaqueSvgOps = parseSvgOps(renderSVG(matrix, opaqueStitch, px));
+      const transparentSvgOps = parseSvgOps(renderSVG(matrix, transparentStitch, px));
+      const transparentCanvasOps = await recordCanvasOps(matrix, transparentStitch, px);
+
+      // Transparent stitch omits light data-module lattice dots (zero light circles, fewer total circles)
+      const opaqueCircles = opaqueSvgOps.filter((op) => op.kind === "circle");
+      const transparentCircles = transparentSvgOps.filter((op) => op.kind === "circle");
+      expect(transparentCircles.length).toBeLessThan(opaqueCircles.length);
+      expect(transparentCanvasOps.length).toBe(transparentSvgOps.length);
+
+      const lightCircles = transparentSvgOps.filter(
+        (op) => op.kind === "circle" && op.fill === "transparent",
+      );
+      expect(lightCircles).toHaveLength(0);
+    });
+
+    it("preserves SVG attribute escaping and crispEdges shape-rendering", () => {
+      const escapedSvg = renderSVG(
+        matrix,
+        { ...baseOpts, dotStyle: "square", fg: '#000"<>', bg: "#fff&" },
+        512,
+      );
+      expect(escapedSvg).toContain('shape-rendering="crispEdges"');
+      expect(escapedSvg).toContain('fill="#000&quot;&lt;&gt;"');
+      expect(escapedSvg).toContain('fill="#fff&amp;"');
+
+      const roundedSvg = renderSVG(matrix, { ...baseOpts, dotStyle: "rounded" }, 512);
+      expect(roundedSvg).not.toContain('shape-rendering="crispEdges"');
     });
 
     it("merges square modules and full-bleed stitch halftones into compact <path> elements", () => {
@@ -121,13 +812,12 @@ describe("qr.ts", () => {
       const svg = renderSVG(
         m,
         {
-          ...renderOpts,
-          ec: "H",
+          ...baseOpts,
+          bg: "#ffffff",
           logoGrid,
           logoN,
           logoRes: 3,
           logoMode: "stitch",
-          logoScale: 1,
         },
         512,
       );
@@ -140,7 +830,7 @@ describe("qr.ts", () => {
 
     it("renders hollow even-odd finder rings on transparent backgrounds with zero transparent fills", () => {
       const m = createMatrix("https://stitchcode.run", "M");
-      const svg = renderSVG(m, { ...renderOpts, bg: "transparent" }, 512);
+      const svg = renderSVG(m, { ...baseOpts, bg: "transparent" }, 512);
       expect(svg).toContain('fill-rule="evenodd"');
       expect(svg).not.toContain('fill="transparent"');
     });
@@ -154,14 +844,12 @@ describe("qr.ts", () => {
       const svg = renderSVG(
         m,
         {
-          ...renderOpts,
-          ec: "H",
+          ...baseOpts,
           bg: "transparent",
           logoGrid: allDark,
           logoN,
           logoRes: 3,
           logoMode: "stitch",
-          logoScale: 0.5,
         },
         512,
       );
@@ -171,9 +859,9 @@ describe("qr.ts", () => {
 
     it("applies ISO 15415:2024 dotGain inset to dark square modules", () => {
       const m = createMatrix("https://stitchcode.run", "M");
-      const svg = renderSVG(m, { ...renderOpts, dotGain: 0.08 }, 512);
+      const svg = renderSVG(m, { ...baseOpts, bg: "#ffffff", dotGain: 0.08 }, 512);
       // 1 - 0.08 = 0.92 module width/height
-      expect(svg).toContain("h0.92v0.92");
+      expect(svg).toMatch(/h0?\.92v0?\.92/);
     });
 
     it("buildMergedRuns merges contiguous horizontal dark runs per row", () => {
@@ -213,7 +901,7 @@ describe("qr.ts", () => {
       const m = createMatrix("https://stitchcode.run", "M");
       const svg = renderSVG(
         m,
-        { ...renderOpts, frameStyle: "bottom", frameText: 'SCAN <script>"1"</script>' },
+        { ...baseOpts, bg: "#ffffff", frameStyle: "bottom", frameText: 'SCAN <script>"1"</script>' },
         512,
       );
       expect(svg).toContain("&lt;script&gt;&quot;1&quot;&lt;/script&gt;");
@@ -254,21 +942,21 @@ describe("qr.ts", () => {
       const svg = renderSVG(
         m,
         {
-          ...renderOpts,
+          ...baseOpts,
+          bg: "#ffffff",
           dotStyle: "dots",
           logoGrid: grid,
           logoN,
           logoRes: 3,
           logoMode: "stitch",
-          logoScale: 0.5,
           dotGain: 0.1,
         },
         512,
       );
-      // Light dots (<g fill="#ffffff">) must stay at r="0.27"; dark dots shrink to r="0.22"
-      const lightGroup = svg.match(/<g fill="#ffffff">([\s\S]*?)<\/g>/)?.[1] ?? "";
-      expect(lightGroup).toContain('r="0.27"');
-      expect(lightGroup).not.toContain('r="0.22"');
+      // Light dots (<path ... fill="#ffffff"/>) must stay at r=.27; dark dots shrink to r=.22
+      const lightPath = svg.match(/<path d="([^"]+)" fill="#ffffff"\/>/)?.[1] ?? "";
+      expect(lightPath).toContain("a.27 .27");
+      expect(lightPath).not.toContain("a.22 .22");
     });
   });
 });

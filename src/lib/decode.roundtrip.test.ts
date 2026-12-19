@@ -45,7 +45,6 @@ describe("decode round-trip (render → scan)", () => {
     const payload = "https://stitchcode.run/dot-gain-test";
     const m = createMatrix(payload, "H");
     const opts: QRRenderOptions = {
-      ec: "H",
       margin: 4,
       fg: "#1c1c1a",
       bg: "#ffffff",
@@ -55,7 +54,6 @@ describe("decode round-trip (render → scan)", () => {
       logoN: 0,
       logoRes: 1,
       logoMode: "stitch",
-      logoScale: 0.34,
       dotGain: 0.08,
     };
     const svg = renderSVG(m, opts, 512);
@@ -69,7 +67,6 @@ describe("decode round-trip (render → scan)", () => {
     const N = logoN * 3;
     const allDark = new Uint8Array(N * N).fill(1);
     const opts: QRRenderOptions = {
-      ec: "H",
       margin: 4,
       fg: "#1c1c1a",
       bg: "transparent",
@@ -79,7 +76,6 @@ describe("decode round-trip (render → scan)", () => {
       logoN,
       logoRes: 3,
       logoMode: "stitch",
-      logoScale: 0.7,
     };
     const svg = renderSVG(m, opts, 512);
     expect(await decodeQR(svgToImageData(svg, { scale: 12, substrateBg: [239, 235, 224] }))).toBe(payload);
@@ -89,7 +85,6 @@ describe("decode round-trip (render → scan)", () => {
     const payload = "https://id.runapparel.com/01/09506000134352";
     const m = createMatrix(payload, "H");
     const opts: QRRenderOptions = {
-      ec: "H",
       margin: 4,
       fg: "#1c1c1a",
       bg: "#ffffff",
@@ -99,11 +94,50 @@ describe("decode round-trip (render → scan)", () => {
       logoN: 0,
       logoRes: 1,
       logoMode: "stitch",
-      logoScale: 0.34,
       frameStyle: "bottom",
       frameText: "SCAN ME",
     };
     const svg = renderSVG(m, opts, 512);
     expect(await decodeQR(svgToImageData(svg, { scale: 10 }))).toBe(payload);
   });
+
+  for (const [label, payloadLen, expectedVer] of [
+    ["V10", 120, 10],
+    ["V20", 440, 20],
+  ] as const) {
+    it(`decodes a full-bleed stitched ${label} SVG rendered by renderSVG`, async () => {
+      const payload = `https://stitchcode.run/${label.toLowerCase()}/` + "x".repeat(payloadLen);
+      const matrix = createMatrix(payload, "Q");
+      expect(matrix.version).toBe(expectedVer);
+
+      const logoN = logoRegionModules(matrix.size, 1.0);
+      const logoRes = 3;
+      const N = logoN * logoRes;
+      const logoGrid = new Uint8Array(N * N);
+      for (let j = 0; j < N; j++) {
+        for (let i = 0; i < N; i++) {
+          logoGrid[j * N + i] = (i + j) % 2 === 0 ? 1 : 0;
+        }
+      }
+
+      const svg = renderSVG(
+        matrix,
+        {
+          margin: 4,
+          fg: "#1c1c1a",
+          bg: "#ffffff",
+          dotStyle: "square",
+          cornerStyle: "square",
+          logoGrid,
+          logoN,
+          logoRes,
+          logoMode: "stitch",
+        },
+        560,
+      );
+
+      const decoded = await decodeQR(svgToImageData(svg, 6));
+      expect(decoded).toBe(payload);
+    });
+  }
 });

@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, MotionConfig, animate } from "motion/react";
 import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
-import DOMPurify from "dompurify";
-DOMPurify.sanitize(""); // Initialize DOMPurify with window context
+import { sanitizeSvg } from "./lib/sanitizeSvg";
 import {
   THEMES,
   applyTheme,
@@ -11,17 +10,19 @@ import {
   type ThemeId,
 } from "./lib/themes";
 import type { QRType, FormState } from "./lib/payloads";
-import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
-import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance } from "./lib/qr";
-import { maxSafeInlayN } from "./lib/qrSafety";
+import { DEFAULT_FORMS, buildPayload, summarize, validateFields } from "./lib/payloads";
+import { createMatrix, type QRMatrix, luminance } from "./lib/qr";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
+import { SITE_URL, siteUrl } from "./lib/site";
 import { ToastProvider, Reveal, Pill, Seg, Tele, Tip, Decode, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
-import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
+import { DEFAULT_STYLE, renderStyledSVG, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { BatchPanel } from "./components/BatchPanel";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
+import { usePrefersReducedMotion } from "./lib/usePrefersReducedMotion";
 import { Anatomy, Checklist, FAQ } from "./components/Sections";
 import {
   openVault,
@@ -29,26 +30,18 @@ import {
   setPassphrase,
   removePassphrase,
   isPassphraseProtected,
-  vaultGet,
-  vaultSet,
   PASSPHRASE_MIN,
 } from "./lib/crypto";
+import {
+  type HistoryItem,
+  HISTORY_MAX,
+  loadHistory,
+  saveHistory,
+} from "./lib/history";
 
 /* ------------------------------------------------------------------ */
-/* History persistence                                                 */
+/* History helpers                                                     */
 /* ------------------------------------------------------------------ */
-interface HistoryItem {
-  id: string;
-  ts: number;
-  type: QRType;
-  forms: FormState;
-  style: StyleState;
-  payload: string;
-}
-const HISTORY_VAULT_KEY = "history";
-/** Kept intentionally compact so recent builds render fast and history stays
- *  lightweight inside the encrypted IndexedDB vault (including logo data URLs). */
-const HISTORY_MAX = 8;
 
 /** Identity of a build for autosave dedupe — includes a logo fingerprint
  *  (length + head/tail) so swapping the picture with identical settings still
@@ -85,70 +78,19 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
     let live = true;
     (async () => {
       try {
-        const m = createMatrix(item.payload, item.style.ec);
-        const st = item.style;
-        let opts = { ...toRenderOptions(st, null, 0), margin: 2 };
-        if (st.logo) {
-          const n =
-            st.logoMode === "inlay"
-              ? logoRegionModules(m.size, st.logoScale, maxSafeInlayN(m, st.ec))
-              : logoRegionModules(m.size, st.logoScale);
-          const res = st.logoMode === "stitch" ? 3 : 1;
-          const logoBg = st.transparentBg ? "transparent" : st.bg;
-          const grid = await logoToGrid(st.logo, n, st.logoThreshold, logoBg, st.logoEdge, {
-            res,
-            brightness: st.logoBrightness,
-            contrast: st.logoContrast,
-            fade: st.logoFade,
-          });
-          if (!live) return;
-          opts = {
-            ...opts,
-            logoGrid: grid,
-            logoN: n,
-            logoRes: res,
-            logoMode: st.logoMode,
-            logoScale: st.logoScale,
-          };
-        }
-        setThumb(renderSVG(m, opts, 96));
+        const svg = await renderStyledSVG(item.payload, { ...item.style, margin: 2 }, 96);
+        if (live) setThumb(svg);
       } catch {
-        setThumb("");
+        if (live) setThumb("");
       }
     })();
     return () => {
       live = false;
     };
   }, [item]);
-  // Sanitize SVG output with DOMPurify for defense-in-depth
-  const sanitizedThumb = DOMPurify.sanitize(thumb, { USE_PROFILES: { svg: true, svgFilters: true } });
+  // Sanitize SVG output for defense-in-depth
+  const sanitizedThumb = sanitizeSvg(thumb);
   return <div className="qr-live" dangerouslySetInnerHTML={{ __html: sanitizedThumb }} />;
-}
-
-/**
- * Loads history from the encrypted vault (IndexedDB). Legacy localStorage
- * formats are adopted by openVault()'s migration pass before this runs.
- */
-async function loadHistory(): Promise<HistoryItem[]> {
-  try {
-    const stored = await vaultGet<HistoryItem[]>(HISTORY_VAULT_KEY);
-    if (!Array.isArray(stored)) return [];
-    return stored.filter(
-      (x): x is HistoryItem =>
-        !!x &&
-        typeof x === "object" &&
-        typeof x.id === "string" &&
-        typeof x.ts === "number" &&
-        typeof x.type === "string" &&
-        typeof x.payload === "string" &&
-        !!x.style &&
-        typeof x.style === "object" &&
-        !!x.forms &&
-        typeof x.forms === "object",
-    );
-  } catch {
-    return [];
-  }
 }
 
 export default function App() {
@@ -174,12 +116,22 @@ export default function App() {
         />
 
         <div className="relative z-10">
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[100] focus:inline-flex focus:min-h-[32px] focus:items-center focus:rounded-full focus:border-[1.5px] focus:border-ink focus:bg-ink focus:px-3.5 focus:py-1.5 focus:font-mono focus:text-[11px] focus:font-bold focus:tracking-wide focus:text-bg focus:shadow-brutal-accent focus:outline-none"
+          >
+            Skip to main content
+          </a>
           <Header theme={theme} onTheme={switchTheme} />
-          <Opener />
-          <Workbench />
-          <Checklist />
-          <Anatomy />
-          <FAQ />
+          <main id="main-content" tabIndex={-1} className="focus:outline-none">
+            <Opener />
+            <ErrorBoundary>
+              <Workbench />
+            </ErrorBoundary>
+            <Checklist />
+            <Anatomy />
+            <FAQ />
+          </main>
           <Footer />
         </div>
       </div>
@@ -227,7 +179,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
           </span>
         </a>
 
-        <nav className="hidden items-center gap-5 md:flex">
+        <nav aria-label="Primary" className="hidden items-center gap-1.5 md:flex">
           {[
             ["Make a code", "#studio"],
             ["Inside a code", "#anatomy"],
@@ -237,7 +189,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
             <a
               key={href}
               href={href}
-              className="text-[12px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:text-accent2"
+              className="inline-flex min-h-[36px] items-center rounded-md px-3 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:text-accent2"
             >
               {label}
             </a>
@@ -245,14 +197,16 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
         </nav>
 
         <div className="flex items-center gap-3">
-          <Tele tone="ok" className="hidden sm:inline-flex">
+          <Tele tone="ok" className="max-sm:hidden">
             <WifiOff size={11} /> 100% offline
           </Tele>
           <div className="flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface p-1 shadow-brutal-sm">
             {THEMES.map((t) => (
               <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
                 <motion.button
+                  type="button"
                   aria-label={`Switch to ${t.name} theme`}
+                  aria-pressed={theme === t.id}
                   onClick={() => onTheme(t.id)}
                   whileHover={{ scale: 1.12 }}
                   whileTap={{ scale: 0.9 }}
@@ -274,6 +228,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
             ))}
             <Tip text="Surprise me with a theme">
               <motion.button
+                type="button"
                 aria-label="Random theme"
                 onClick={() => {
                   const others = THEMES.filter((t) => t.id !== theme);
@@ -284,7 +239,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                 transition={{ type: "spring", stiffness: 500, damping: 24 }}
                 className="ml-0.5 flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink"
               >
-                <Shuffle size={11} />
+                <Shuffle size={11} aria-hidden="true" />
               </motion.button>
             </Tip>
           </div>
@@ -303,9 +258,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
 /* Opener — characteristic of the subject                              */
 /* ------------------------------------------------------------------ */
 function Stat({ n, label, delay }: { n: number; label: string; delay: number }) {
-  const [reduced] = useState(
-    () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
+  const reduced = usePrefersReducedMotion();
   const [v, setV] = useState(0);
   useEffect(() => {
     if (reduced) return;
@@ -334,9 +287,9 @@ function Stat({ n, label, delay }: { n: number; label: string; delay: number }) 
  * hero shows the actual signature effect: a stitched two-colour weave.
  */
 const SPECIMEN_PRESETS = [
-  { id: "plain", label: "Plain", payload: "https://stitchcode.run", scale: 0, on: false },
-  { id: "woven", label: "Woven", payload: "https://stitchcode.run", scale: 0.5, on: true },
-  { id: "full", label: "Full", payload: "https://stitchcode.run", scale: 1, on: true },
+  { id: "plain", label: "Plain", payload: SITE_URL, scale: 0, on: false },
+  { id: "woven", label: "Woven", payload: SITE_URL, scale: 0.5, on: true },
+  { id: "full", label: "Full", payload: SITE_URL, scale: 1, on: true },
 ];
 
 /**
@@ -357,27 +310,16 @@ function useStitchedSVG(payload: string, scale: number, stitched: boolean, px = 
     let live = true;
     (async () => {
       try {
-        const m = createMatrix(payload, "H");
-        const base = toRenderOptions(DEFAULT_STYLE, null, 0, "transparent");
-        if (!stitched) {
-          setSvg(renderSVG(m, base, px));
-          return;
-        }
-        const n = logoRegionModules(m.size, scale);
-        const grid = await logoToGrid(SAMPLE_LOGO_URL, n, 0.5, "#ffffff", "dither", {
-          res: 3,
-          brightness: 1.6,
-          contrast: 1.2,
-          fade: 0.15,
-        });
-        if (!live) return;
-        setSvg(
-          renderSVG(
-            m,
-            { ...base, logoGrid: grid, logoN: n, logoRes: 3, logoMode: "stitch", logoScale: scale },
-            px,
-          ),
-        );
+        const style: StyleState = {
+          ...DEFAULT_STYLE,
+          ec: "H",
+          logo: stitched ? SAMPLE_LOGO_URL : null,
+          logoScale: scale,
+          logoBrightness: 1.6,
+          logoFade: 0.15,
+        };
+        const rendered = await renderStyledSVG(payload, style, px, "transparent");
+        if (live) setSvg(rendered);
       } catch {
         /* specimen stays empty on failure */
       }
@@ -392,19 +334,20 @@ function useStitchedSVG(payload: string, scale: number, stitched: boolean, px = 
 function Opener() {
   const [spec, setSpec] = useState<string>("woven");
   const cardRef = useRef<HTMLDivElement>(null);
+  const reduced = usePrefersReducedMotion();
   const preset = SPECIMEN_PRESETS.find((p) => p.id === spec) ?? SPECIMEN_PRESETS[1];
 
   const sampleSVG = useStitchedSVG(preset.payload, preset.scale, preset.on);
   const watermarkSVG = useStitchedSVG(
-    "https://stitchcode.run/field-manual?batch=2026&press=offset&substrate=kraft",
+    siteUrl("field-manual?batch=2026&press=offset&substrate=kraft"),
     0.8,
     true,
     560,
   );
 
-  // Sanitize SVG outputs with DOMPurify for defense-in-depth
-  const sample = DOMPurify.sanitize(sampleSVG, { USE_PROFILES: { svg: true, svgFilters: true } });
-  const watermark = DOMPurify.sanitize(watermarkSVG, { USE_PROFILES: { svg: true, svgFilters: true } });
+  // Sanitize SVG outputs for defense-in-depth
+  const sample = sanitizeSvg(sampleSVG);
+  const watermark = sanitizeSvg(watermarkSVG);
 
   /* tactile pointer-tilt on the specimen card — listener scoped to the card
      itself (a window-wide handler forced layout work on every mouse move,
@@ -412,7 +355,11 @@ function Opener() {
      pointerenter instead of re-measured per event */
   useEffect(() => {
     const card = cardRef.current;
-    if (!card || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    if (!card) return;
+    if (reduced) {
+      card.style.transform = "";
+      return;
+    }
     let raf = 0;
     let r: DOMRect | null = null;
     const onEnter = () => {
@@ -441,8 +388,9 @@ function Opener() {
       card.removeEventListener("pointermove", onMove);
       card.removeEventListener("pointerleave", onLeave);
       cancelAnimationFrame(raf);
+      card.style.transform = "";
     };
-  }, []);
+  }, [reduced]);
 
   return (
     <section id="top" className="relative overflow-hidden">
@@ -513,7 +461,7 @@ function Opener() {
               className="relative overflow-hidden rounded-[16px] border-[1.5px] border-ink bg-white p-7 shadow-brutal will-change-transform"
             >
               <div className="mb-4 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-neutral-400">
+                <span className="flex items-center gap-1.5 font-mono text-[9px] font-bold uppercase tracking-[0.2em] text-neutral-600">
                   <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-[#2e7d32]" />
                   encoding ·{" "}
                   {SPECIMEN_PRESETS.find((p) => p.id === spec)?.label.toLowerCase() ?? "link"}
@@ -532,7 +480,7 @@ function Opener() {
                     type="button"
                     onClick={() => setSpec(p.id)}
                     aria-pressed={spec === p.id}
-                    className={`rounded-full border-[1.5px] px-3 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.12em] transition-all ${
+                    className={`min-h-[28px] rounded-full border-[1.5px] px-3 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.12em] transition-all ${
                       spec === p.id
                         ? "border-ink bg-ink text-white shadow-brutal-accent"
                         : "border-neutral-300 text-neutral-500 hover:border-ink hover:text-neutral-800"
@@ -673,21 +621,22 @@ function Workbench() {
   const payload = useMemo(() => buildPayload(type, forms), [type, forms]);
 
   /* blocking validation problems, checked against the SELECTED EC level so
-     over-capacity payloads surface here instead of silently blanking the
-     preview */
-  const validationErrors = useMemo(
-    () => (payload ? validate(type, forms, style.ec) : []),
-    [payload, type, forms, style.ec],
+     over-capacity and incomplete payloads gate matrix creation, exports,
+     and history autosave */
+  const validation = useMemo(
+    () => validateFields(type, forms, style.ec),
+    [type, forms, style.ec],
   );
+  const validationErrors = validation.errors;
 
   const matrix: QRMatrix | null = useMemo(() => {
-    if (!payload) return null;
+    if (!payload || validationErrors.length > 0) return null;
     try {
       return createMatrix(payload, style.ec);
     } catch {
       return null; // payload over capacity for this EC level
     }
-  }, [payload, style.ec]);
+  }, [payload, style.ec, validationErrors.length]);
 
   /* rasterise the uploaded mark into a module grid for the merge */
   const {
@@ -721,7 +670,7 @@ function Workbench() {
   /* autosave history (debounced). The updater is PURE — ids and timestamps
      are created outside it, and persistence happens in the effect below. */
   useEffect(() => {
-    if (!payload || !matrix || !historyLoaded) return;
+    if (!payload || !matrix || validationErrors.length > 0 || !historyLoaded) return;
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       const item: HistoryItem = {
@@ -741,7 +690,7 @@ function Workbench() {
     return () => {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
     };
-  }, [payload, matrix, type, forms, style, historyLoaded]);
+  }, [payload, matrix, validationErrors.length, type, forms, style, historyLoaded]);
 
   /* single persistence point: every history change (autosave, remove, clear)
      flows through here — debounced, with quota rescue */
@@ -751,11 +700,11 @@ function Workbench() {
     if (persistTimer.current) window.clearTimeout(persistTimer.current);
     persistTimer.current = window.setTimeout(async () => {
       try {
-        await vaultSet(HISTORY_VAULT_KEY, history);
+        await saveHistory(history);
       } catch {
         /* quota exceeded — keep the newest half and retry once */
         try {
-          await vaultSet("history", history.slice(0, Math.ceil(HISTORY_MAX / 2)));
+          await saveHistory(history.slice(0, Math.ceil(HISTORY_MAX / 2)));
         } catch {
           toast("error", "Couldn't save history — browser storage is full");
         }
@@ -859,7 +808,11 @@ function Workbench() {
         </div>
         <div className="flex flex-col items-start gap-2.5 sm:items-end">
           <div className="w-[240px]">
+            <span id="studio-mode-label" className="sr-only">
+              Studio mode
+            </span>
             <Seg<StudioMode>
+              aria-labelledby="studio-mode-label"
               value={studioMode}
               onChange={switchStudioMode}
               options={[
@@ -870,7 +823,11 @@ function Workbench() {
           </div>
           {proMode && (
             <div className="w-[240px]">
+              <span id="workspace-view-label" className="sr-only">
+                Workspace view
+              </span>
               <Seg<WorkspaceView>
+                aria-labelledby="workspace-view-label"
                 value={workspace}
                 onChange={setWorkspace}
                 options={[
@@ -885,11 +842,11 @@ function Workbench() {
 
       <div className="space-y-6">
         {proMode && workspace === "batch" ? (
-          <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-            <Reveal>
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+            <Reveal className="min-w-0">
               <BatchPanel style={style} />
             </Reveal>
-            <Reveal>
+            <Reveal className="min-w-0">
               <StylePanel
                 style={style}
                 setStyle={setStyle}
@@ -909,12 +866,13 @@ function Workbench() {
                 setType={setType}
                 forms={forms}
                 patch={setForms}
+                validation={validation}
                 proMode={proMode}
               />
             </Reveal>
             {/* on desktop the live proof sits side-by-side with the style settings */}
-            <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-              <Reveal>
+            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+              <Reveal className="min-w-0">
                 <StylePanel
                   style={style}
                   setStyle={setStyle}
@@ -925,7 +883,7 @@ function Workbench() {
                   proMode={proMode}
                 />
               </Reveal>
-              <Reveal>
+              <Reveal className="min-w-0">
                 <PreviewPanel
                   payload={payload}
                   matrix={matrix}
@@ -974,7 +932,7 @@ function Workbench() {
                 placeholder="Your passphrase"
                 aria-label="History passphrase"
                 autoComplete="current-password"
-                className="h-9 min-w-[220px] flex-1 rounded-full border-[1.5px] border-ink bg-surface2 px-4 text-[13px] font-medium text-ink outline-none focus:shadow-brutal-sm"
+                className="h-9 min-w-[220px] flex-1 rounded-full border-[1.5px] border-ink bg-surface2 px-4 text-[13px] font-medium text-ink focus:shadow-brutal-sm"
               />
               <button
                 type="submit"
@@ -1009,23 +967,26 @@ function Workbench() {
                   className="group relative w-[124px] shrink-0 overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform hover:-translate-y-1"
                 >
                   <button
+                    type="button"
                     onClick={() => restore(item)}
                     title="Restore this build"
+                    aria-label="Restore this build"
                     className="block w-full p-2.5 text-left"
                     style={{ background: item.style.bg }}
                   >
                     <HistoryThumb item={item} />
                   </button>
-                  <div className="flex items-center justify-between border-t-[1.5px] border-line bg-surface2/70 px-2.5 py-1.5">
+                  <div className="flex items-center justify-between gap-1 border-t-[1.5px] border-line bg-surface2/70 py-1 pl-2.5 pr-1">
                     <span className="truncate font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-ink-dim">
                       {item.type} · {timeAgo(item.ts)}
                     </span>
                     <button
+                      type="button"
                       onClick={() => removeItem(item.id)}
                       aria-label="Delete from history"
-                      className="text-ink-muted transition-colors hover:text-danger"
+                      className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-danger/10 hover:text-danger"
                     >
-                      <Trash2 size={12} />
+                      <Trash2 size={13} aria-hidden="true" />
                     </button>
                   </div>
                   <span className="pointer-events-none absolute inset-x-0 bottom-8 flex justify-center opacity-0 transition-opacity group-hover:opacity-100">
@@ -1052,14 +1013,14 @@ function Workbench() {
 
       {/* history privacy controls — honest about what protection means */}
       {historyLoaded && !vaultLocked && (
-        <details className="mt-4 rounded-[12px] border-[1.5px] border-line bg-surface2/40 px-5 py-3.5">
-          <summary className="flex cursor-pointer select-none items-center gap-2 font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
+        <details className="mt-4 rounded-[12px] border-[1.5px] border-line bg-surface2/40">
+          <summary className="flex min-h-[44px] cursor-pointer select-none items-center gap-2 px-5 py-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
             <Lock size={12} className="shrink-0" />
             {hasPassphrase
               ? "History is passphrase-protected on this device"
               : "Protect your history with a passphrase"}
           </summary>
-          <div className="mt-3 max-w-2xl">
+          <div className="max-w-2xl px-5 pb-4">
             <p className="text-[12px] font-medium leading-relaxed text-ink-muted">
               {hasPassphrase ? (
                 <>
@@ -1099,7 +1060,7 @@ function Workbench() {
                   aria-label="New history passphrase"
                   autoComplete="new-password"
                   minLength={PASSPHRASE_MIN}
-                  className="h-9 min-w-[240px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink outline-none focus:shadow-brutal-sm"
+                  className="h-9 min-w-[240px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink focus:shadow-brutal-sm"
                 />
                 <button
                   type="submit"

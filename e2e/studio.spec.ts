@@ -81,7 +81,7 @@ test.describe("StitchCode Studio E2E", () => {
     await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
 
     // Edit the URL so the local ZXing WASM path actually re-decodes a fresh QR matrix
-    const linkInput = page.getByLabel(/Your link/i);
+    const linkInput = page.getByPlaceholder("your-site.com");
     await linkInput.fill("https://stitchcode.run/local-wasm-csp-check");
     await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
 
@@ -133,7 +133,7 @@ test.describe("StitchCode Studio E2E", () => {
       await page.reload({ waitUntil: "domcontentloaded" });
       expect(await page.evaluate(() => navigator.onLine)).toBe(false);
 
-      const linkInput = page.getByLabel(/Your link/i);
+      const linkInput = page.getByPlaceholder("your-site.com");
       await expect(linkInput).toBeVisible({ timeout: 10_000 });
       await linkInput.fill("https://stitchcode.run/offline-sw-verified");
       await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });

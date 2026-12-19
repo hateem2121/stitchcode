@@ -1,7 +1,7 @@
-import { describe, it, expect, vi } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { useLogoGrid, type LogoGridParams, type LogoGridState } from "./useLogoGrid";
-import { createMatrix } from "./qr";
+import { createMatrix, logoToGrid } from "./qr";
 
 /* jsdom cannot decode images, so the rasteriser is mocked with a synthetic
    grid — these tests verify WHICH inputs trigger re-rasterisation (the old
@@ -99,5 +99,177 @@ describe("useLogoGrid.ts", () => {
     expect(result.current.inlaySafety?.ok).toBe(true);
     expect(result.current.inlaySafety?.worstBlockPct).toBeLessThan(70);
     expect(result.current.clamped).toBe(true);
+  });
+
+  describe("frame coalescing and stale-result guarding", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+      vi.useRealTimers();
+    });
+
+    it("coalesces 60 rapid slider updates into a single logoToGrid call by cancelling superseded animation frames", async () => {
+      const mockedLogoToGrid = vi.mocked(logoToGrid);
+      mockedLogoToGrid.mockClear();
+
+      let nextRafId = 1;
+      const callbacks = new Map<number, FrameRequestCallback>();
+      const rafSpy = vi
+        .spyOn(globalThis, "requestAnimationFrame")
+        .mockImplementation((cb: FrameRequestCallback) => {
+          const id = nextRafId++;
+          callbacks.set(id, cb);
+          return id;
+        });
+      const cafSpy = vi
+        .spyOn(globalThis, "cancelAnimationFrame")
+        .mockImplementation((id: number) => {
+          callbacks.delete(id);
+        });
+
+      const matrix = createMatrix("https://example.com", "H");
+      const logo = "data:image/png;base64,AAAA";
+
+      const { result, rerender } = renderHook<LogoGridState, { params: LogoGridParams }>(
+        ({ params }) => useLogoGrid(logo, matrix, params),
+        { initialProps: { params: defaultParams } },
+      );
+
+      // 60 rapid slider updates before the next animation frame fires
+      for (let i = 1; i <= 60; i++) {
+        rerender({
+          params: {
+            ...defaultParams,
+            threshold: 0.2 + (i / 60) * 0.6,
+            brightness: 0.6 + (i / 60) * 0.8,
+          },
+        });
+      }
+
+      // 61 total frames scheduled (initial + 60 updates); 60 superseded frames cancelled
+      expect(rafSpy).toHaveBeenCalledTimes(61);
+      expect(cafSpy).toHaveBeenCalledTimes(60);
+      expect(callbacks.size).toBe(1);
+      expect(mockedLogoToGrid).toHaveBeenCalledTimes(0);
+
+      // Flush the single surviving animation frame
+      await act(async () => {
+        for (const cb of [...callbacks.values()]) cb(16);
+      });
+
+      await waitFor(() => expect(result.current.grid).not.toBeNull());
+      expect(mockedLogoToGrid).toHaveBeenCalledTimes(1);
+      expect(mockedLogoToGrid).toHaveBeenLastCalledWith(
+        logo,
+        expect.any(Number),
+        0.8,
+        defaultParams.bg,
+        defaultParams.edge,
+        expect.objectContaining({ brightness: 1.4 }),
+      );
+    });
+
+    it("falls back to a 16ms timer when requestAnimationFrame is unavailable", async () => {
+      vi.useFakeTimers();
+      const mockedLogoToGrid = vi.mocked(logoToGrid);
+      mockedLogoToGrid.mockClear();
+
+      const origRaf = globalThis.requestAnimationFrame;
+      const origCaf = globalThis.cancelAnimationFrame;
+      vi.stubGlobal("requestAnimationFrame", undefined);
+      vi.stubGlobal("cancelAnimationFrame", undefined);
+
+      try {
+        const matrix = createMatrix("https://example.com", "H");
+        const logo = "data:image/png;base64,TIMER";
+        const { result, rerender } = renderHook<LogoGridState, { threshold: number }>(
+          ({ threshold }) => useLogoGrid(logo, matrix, { ...defaultParams, threshold }),
+          { initialProps: { threshold: 0.4 } },
+        );
+
+        rerender({ threshold: 0.6 });
+        rerender({ threshold: 0.75 });
+        expect(mockedLogoToGrid).toHaveBeenCalledTimes(0);
+
+        await act(async () => {
+          vi.advanceTimersByTime(16);
+          await Promise.resolve();
+        });
+
+        expect(mockedLogoToGrid).toHaveBeenCalledTimes(1);
+        expect(result.current.grid).not.toBeNull();
+      } finally {
+        vi.stubGlobal("requestAnimationFrame", origRaf);
+        vi.stubGlobal("cancelAnimationFrame", origCaf);
+      }
+    });
+
+    it("discards a late-resolving async logoToGrid call when superseded by a newer update", async () => {
+      const mockedLogoToGrid = vi.mocked(logoToGrid);
+      mockedLogoToGrid.mockClear();
+
+      const resolvers: Array<(grid: Uint8Array) => void> = [];
+      mockedLogoToGrid.mockImplementation(
+        () =>
+          new Promise<Uint8Array>((resolve) => {
+            resolvers.push(resolve);
+          }),
+      );
+
+      let nextRafId = 1;
+      const callbacks = new Map<number, FrameRequestCallback>();
+      vi.spyOn(globalThis, "requestAnimationFrame").mockImplementation((cb) => {
+        const id = nextRafId++;
+        callbacks.set(id, cb);
+        return id;
+      });
+      vi.spyOn(globalThis, "cancelAnimationFrame").mockImplementation((id) => {
+        callbacks.delete(id);
+      });
+
+      const matrix = createMatrix("https://example.com", "H");
+      const logo = "data:image/png;base64,RACE";
+      const { result, rerender } = renderHook<LogoGridState, { threshold: number }>(
+        ({ threshold }) => useLogoGrid(logo, matrix, { ...defaultParams, threshold }),
+        { initialProps: { threshold: 0.3 } },
+      );
+
+      // Fire frame 1 so request 1 is in flight
+      act(() => {
+        for (const [id, cb] of [...callbacks.entries()]) {
+          callbacks.delete(id);
+          cb(16);
+        }
+      });
+      expect(resolvers).toHaveLength(1);
+
+      // Trigger a newer update and fire frame 2
+      rerender({ threshold: 0.7 });
+      act(() => {
+        for (const [id, cb] of [...callbacks.entries()]) {
+          callbacks.delete(id);
+          cb(32);
+        }
+      });
+      expect(resolvers).toHaveLength(2);
+
+      const grid1 = new Uint8Array(25).fill(1);
+      const grid2 = new Uint8Array(25).fill(0);
+      grid2[0] = 1;
+      grid2[1] = 1;
+
+      // Resolve request 2 first, then request 1 late
+      await act(async () => {
+        resolvers[1](grid2);
+        await Promise.resolve();
+      });
+      expect(result.current.grid).toBe(grid2);
+
+      await act(async () => {
+        resolvers[0](grid1);
+        await Promise.resolve();
+      });
+      // Request 1 must be discarded
+      expect(result.current.grid).toBe(grid2);
+    });
   });
 });

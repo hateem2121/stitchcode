@@ -1,12 +1,12 @@
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import {
   FileSpreadsheet,
   Upload,
   Sparkles,
   Download,
-  XCircle,
-  CheckCircle2,
-  AlertTriangle,
+  CircleX,
+  CircleCheck,
+  TriangleAlert,
   Archive,
 } from "lucide-react";
 import {
@@ -37,6 +37,8 @@ const DEMO_GS1_CSV = [
 
 export function BatchPanel({ style }: { style: StyleState }) {
   const toast = useToast();
+  const payloadModeId = useId();
+  const exportFormatId = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -230,7 +232,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
           rows={5}
           aria-label="CSV or TSV batch input"
           placeholder={"sku,url,caption\nSKU-001,https://stitchcode.run/001,SCAN ME"}
-          className="w-full rounded-[12px] border-[1.5px] border-ink bg-surface px-3.5 py-2.5 font-mono text-[12px] font-medium text-ink placeholder:text-ink-muted/60 shadow-brutal-sm focus:shadow-brutal focus:outline-none"
+          className="w-full rounded-[12px] border-[1.5px] border-ink bg-surface px-3.5 py-2.5 font-mono text-[12px] font-medium text-ink placeholder:text-ink-muted/60 shadow-brutal-sm focus:shadow-brutal"
         />
 
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] font-bold text-ink-dim">
@@ -252,7 +254,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
         </div>
         {parsed.truncated && (
           <p className="mt-2 flex items-center gap-1.5 rounded-[10px] border-[1.5px] border-warn/40 bg-warn/10 px-3 py-1.5 text-[11px] font-bold text-warn">
-            <AlertTriangle size={13} className="shrink-0" />
+            <TriangleAlert size={13} className="shrink-0" />
             Input has {parsed.totalRowCount} data rows — capped at {BATCH_MAX_ROWS} rows per ZIP (split your CSV to export the rest).
           </p>
         )}
@@ -261,8 +263,11 @@ export function BatchPanel({ style }: { style: StyleState }) {
           <div className="mt-5 space-y-4 rounded-[12px] border-[1.5px] border-line bg-surface2/50 p-4">
             <div className="grid gap-3 sm:grid-cols-2">
               <div>
-                <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Payload mode</span>
+                <span id={payloadModeId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+                  Payload mode
+                </span>
                 <Seg<"raw" | "gs1">
+                  aria-labelledby={payloadModeId}
                   value={mode}
                   onChange={setMode}
                   options={[
@@ -272,8 +277,11 @@ export function BatchPanel({ style }: { style: StyleState }) {
                 />
               </div>
               <div>
-                <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Export format</span>
+                <span id={exportFormatId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+                  Export format
+                </span>
                 <Seg<BatchFormat>
+                  aria-labelledby={exportFormatId}
                   value={format}
                   onChange={setFormat}
                   options={[
@@ -317,7 +325,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
                     value={gs1Domain}
                     onChange={(e) => setGs1Domain(e.target.value)}
                     placeholder="id.runapparel.com"
-                    className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-1.5 text-[12.5px] font-semibold text-ink shadow-brutal-sm focus:outline-none"
+                    className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-1.5 text-[12.5px] font-semibold text-ink shadow-brutal-sm"
                   />
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
@@ -374,7 +382,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
                     className="!px-3.5 !py-2 !text-[11px]"
                     onClick={() => abortRef.current?.abort()}
                   >
-                    <XCircle size={13} /> Cancel
+                    <CircleX size={13} /> Cancel
                   </Pill>
                 )}
                 <Pill onClick={runBatch} disabled={running || parsed.rows.length === 0}>
@@ -411,11 +419,11 @@ export function BatchPanel({ style }: { style: StyleState }) {
                 return (
                   <li key={r.index} className="flex items-center gap-2.5 px-4 py-1.5">
                     {r.status !== "ok" || scanFail ? (
-                      <AlertTriangle size={13} className="shrink-0 text-danger" />
+                      <TriangleAlert size={13} className="shrink-0 text-danger" />
                     ) : scanErr ? (
-                      <AlertTriangle size={13} className="shrink-0 text-warn" />
+                      <TriangleAlert size={13} className="shrink-0 text-warn" />
                     ) : (
-                      <CheckCircle2 size={13} className="shrink-0 text-ok" />
+                      <CircleCheck size={13} className="shrink-0 text-ok" />
                     )}
                     <span className="font-mono font-bold text-ink">{r.filename}</span>
                     {scanFail && (

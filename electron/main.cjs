@@ -14,10 +14,13 @@
  */
 const { app, BrowserWindow, Menu, net, protocol, session, shell } = require('electron');
 const path = require('path');
-const { pathToFileURL } = require('node:url');
+const { createAppProtocolHandler } = require('./appProtocol.cjs');
+const { createIsAppUrl } = require('./appUrl.cjs');
 
 /* electron:dev sets this (cross-env) — the packaged app loads the build */
 const DEV_URL = process.env.ELECTRON_RENDERER_URL;
+const DIST_ROOT = path.resolve(__dirname, '../dist');
+const isAppUrl = createIsAppUrl(DEV_URL);
 
 const CSP =
   "default-src 'self'; " +
@@ -30,14 +33,6 @@ const CSP =
   "object-src 'none'; " +
   "base-uri 'self'; " +
   "form-action 'self';";
-
-/**
- * @param {string} url
- */
-function isAppUrl(url) {
-  if (DEV_URL) return url.startsWith(DEV_URL);
-  return url.startsWith('app://');
-}
 
 function minimalMenu() {
   /* macOS needs a basic app menu for copy/paste/quit to behave; no View
@@ -77,7 +72,6 @@ function createWindow() {
     width: 1200,
     height: 800,
     webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
       sandbox: true,
@@ -133,21 +127,10 @@ app.whenReady().then(() => {
     (_webContents, _permission, callback) => callback(false),
   );
 
-  const distRoot = path.resolve(__dirname, '../dist');
-  protocol.handle('app', (request) => {
-    const url = new URL(request.url);
-    let p;
-    try {
-      p = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-    } catch {
-      return new Response('Bad Request', { status: 400 });
-    }
-    const filePath = path.resolve(distRoot, `.${p.startsWith('/') ? p : `/${p}`}`);
-    if (!filePath.startsWith(`${distRoot}${path.sep}`)) {
-      return new Response('Forbidden', { status: 403 });
-    }
-    return net.fetch(pathToFileURL(filePath).toString());
-  });
+  protocol.handle(
+    'app',
+    createAppProtocolHandler(DIST_ROOT, (fileUrl) => net.fetch(fileUrl)),
+  );
 
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
@@ -173,3 +156,5 @@ app.on('window-all-closed', () => {
     app.quit();
   }
 });
+
+module.exports = { isAppUrl };

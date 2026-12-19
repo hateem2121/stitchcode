@@ -8,6 +8,7 @@ import {
   type QRMatrix,
 } from "./qr";
 import { assessInlaySafety, maxSafeInlayN, type InlaySafety } from "./qrSafety";
+import { logoResolution } from "./style";
 
 export interface LogoGridState {
   grid: Uint8Array | null;
@@ -77,53 +78,74 @@ export function useLogoGrid(
   if (!missing && invalid && state !== INVALID_FORMAT) setState(INVALID_FORMAT);
 
   useEffect(() => {
-    if (missing || invalid) return;
+    if (missing || invalid) {
+      reqId.current++;
+      return;
+    }
+    let cancelled = false;
     const logoUrl: string = logo;
     const m: QRMatrix = matrix;
     const id = ++reqId.current;
-    /* Inlay erases data modules, so the region is clamped to what the worst
-       Reed-Solomon block can still correct at this EC level. Stitch erases
-       nothing and keeps the full range. */
-    const unclampedN = logoRegionModules(m.size, scale);
-    const safeMax = mode === "inlay" ? maxSafeInlayN(m, ec) : undefined;
-    const n = mode === "inlay" ? logoRegionModules(m.size, scale, safeMax) : unclampedN;
-    const clamped = mode === "inlay" && n < unclampedN;
-    const inlaySafety = mode === "inlay" ? assessInlaySafety(m, ec, n) : null;
-    const res = mode === "stitch" ? 3 : 1;
+    const run = () => {
+      if (cancelled || reqId.current !== id) return;
+      /* Inlay erases data modules, so the region is clamped to what the worst
+         Reed-Solomon block can still correct at this EC level. Stitch erases
+         nothing and keeps the full range. */
+      const unclampedN = logoRegionModules(m.size, scale);
+      const safeMax = mode === "inlay" ? maxSafeInlayN(m, ec) : undefined;
+      const n = mode === "inlay" ? logoRegionModules(m.size, scale, safeMax) : unclampedN;
+      const clamped = mode === "inlay" && n < unclampedN;
+      const inlaySafety = mode === "inlay" ? assessInlaySafety(m, ec, n) : null;
+      const res = logoResolution(mode);
 
-    logoToGrid(logoUrl, n, threshold, bg, edge, {
-      res,
-      brightness,
-      contrast,
-      fade,
-    })
-      .then((grid) => {
-        if (reqId.current !== id) return;
-        const dark = gridDarkFraction(grid);
-        const areaPct = Math.round(((n * n) / (m.size * m.size)) * 100);
-        setState({
-          grid,
-          n,
-          res,
-          inlaySafety,
-          clamped,
-          warning:
-            dark < 0.02
-              ? "We can barely see your picture — it's almost white! Try a darker picture, or slide 'How dark' up."
-              : mode === "inlay" && inlaySafety && !inlaySafety.ok
-                ? `Inlay ${inlaySafety.reason} — switch to Stitch mode or turn Safety up to H.`
-                : areaPct > 60
-                  ? "Large picture — prints best at 5cm or larger for reliable scanning."
-                  : null,
-        });
+      logoToGrid(logoUrl, n, threshold, bg, edge, {
+        res,
+        brightness,
+        contrast,
+        fade,
       })
-      .catch(() => {
-        if (reqId.current === id)
+        .then((grid) => {
+          if (cancelled || reqId.current !== id) return;
+          const dark = gridDarkFraction(grid);
+          const areaPct = Math.round(((n * n) / (m.size * m.size)) * 100);
           setState({
-            ...IDLE,
-            warning: "Couldn't read that image file — try a different PNG or SVG.",
+            grid,
+            n,
+            res,
+            inlaySafety,
+            clamped,
+            warning:
+              dark < 0.02
+                ? "We can barely see your picture — it's almost white! Try a darker picture, or slide 'How dark' up."
+                : mode === "inlay" && inlaySafety && !inlaySafety.ok
+                  ? `Inlay ${inlaySafety.reason} — switch to Stitch mode or turn Safety up to H.`
+                  : areaPct > 60
+                    ? "Large picture — prints best at 5cm or larger for reliable scanning."
+                    : null,
           });
-      });
+        })
+        .catch(() => {
+          if (!cancelled && reqId.current === id)
+            setState({
+              ...IDLE,
+              warning: "Couldn't read that image file — try a different PNG or SVG.",
+            });
+        });
+    };
+
+    if (typeof requestAnimationFrame === "function" && typeof cancelAnimationFrame === "function") {
+      const rafId = requestAnimationFrame(run);
+      return () => {
+        cancelled = true;
+        cancelAnimationFrame(rafId);
+      };
+    }
+
+    const timerId = setTimeout(run, 16);
+    return () => {
+      cancelled = true;
+      clearTimeout(timerId);
+    };
   }, [logo, matrix, missing, invalid, scale, threshold, edge, bg, mode, ec, brightness, contrast, fade]);
 
   if (missing) return IDLE;

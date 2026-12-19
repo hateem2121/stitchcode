@@ -31,8 +31,8 @@
 
 /* Semantic tokens shared across every palette (tuned for ≥ 4.5:1 on light fields) */
 :root {
-  --t-ok: #0f7a4b;
-  --t-warn: #9a5b00;
+  --t-ok: #0b6e42;
+  --t-warn: #8a5000;
   --t-danger: #b33632;
 }
 
@@ -44,7 +44,7 @@
   --t-surface2: #e7e4d2;
   --t-ink: #1c1c1a;
   --t-ink-dim: #4b4b43;
-  --t-ink-muted: #68675b; /* ≥4.5:1 on --t-bg */
+  --t-ink-muted: #636256; /* ≥4.5:1 on --t-bg, --t-surface, --t-surface2 */
   --t-line: rgba(28, 28, 26, 0.28);
   --t-line-soft: rgba(28, 28, 26, 0.12);
   --t-accent: #fe492a;
@@ -61,7 +61,7 @@
   --t-surface2: #c2f0e7;
   --t-ink: #0f2a2a;
   --t-ink-dim: #33514e;
-  --t-ink-muted: #63807b;
+  --t-ink-muted: #44625d;
   --t-line: rgba(15, 42, 42, 0.3);
   --t-line-soft: rgba(15, 42, 42, 0.13);
   --t-accent: #00bfa6;
@@ -78,7 +78,7 @@
   --t-surface2: #c9eedd;
   --t-ink: #132a22;
   --t-ink-dim: #3a5447;
-  --t-ink-muted: #678574;
+  --t-ink-muted: #476354;
   --t-line: rgba(19, 42, 34, 0.3);
   --t-line-soft: rgba(19, 42, 34, 0.13);
   --t-accent: #19c37d;
@@ -95,7 +95,7 @@
   --t-surface2: #e6e8d9;
   --t-ink: #001f3f;
   --t-ink-dim: #33506b;
-  --t-ink-muted: #6f8095;
+  --t-ink-muted: #536479;
   --t-line: rgba(0, 31, 63, 0.3);
   --t-line-soft: rgba(0, 31, 63, 0.12);
   --t-accent: #dbe64c;
@@ -112,11 +112,11 @@
   --t-surface2: #efe4e2;
   --t-ink: #191815;
   --t-ink-dim: #4a4844;
-  --t-ink-muted: #7e7b75;
+  --t-ink-muted: #64615b;
   --t-line: rgba(25, 24, 21, 0.3);
   --t-line-soft: rgba(25, 24, 21, 0.12);
-  --t-accent: #e84528;
-  --t-accent-ink: #1c1c1a; /* ≥4.5:1 on the accent */
+  --t-accent: #f04c2e;
+  --t-accent-ink: #141311; /* ≥4.5:1 on the accent */
   --t-accent2: #005151;
   --t-glow: rgba(232, 69, 40, 0.4);
   color-scheme: light;
@@ -180,12 +180,18 @@ body {
   }
 }
 
+.print-qr.qr-live {
+  max-width: 100%;
+}
+
 /* Print proof sheet — only the paper prints, the studio stays home */
 @media print {
   body {
     background: #fff !important;
   }
-  .app-shell {
+  .app-shell,
+  .print-backdrop,
+  #sw-update-bar {
     display: none !important;
   }
   .print-overlay {
@@ -205,6 +211,10 @@ body {
     border: none !important;
     box-shadow: none !important;
   }
+  .print-qr-frame,
+  .print-qr.qr-live {
+    max-width: none !important;
+  }
   .print-paper,
   .print-paper * {
     -webkit-print-color-adjust: exact;
@@ -212,16 +222,23 @@ body {
   }
 }
 
-/* Range sliders — themed, tactile thumbs */
+/* Range sliders — themed, tactile thumbs (≥ 24×24px touch target) */
 .qr-slider {
+  background: transparent;
+  border: none;
+}
+.qr-slider::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 999px;
   background: var(--t-surface2);
   border: 1px solid var(--t-line);
 }
 .qr-slider::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  height: 18px;
-  width: 18px;
+  height: 24px;
+  width: 24px;
+  margin-top: -10px;
   border-radius: 999px;
   background: var(--t-accent);
   border: 2px solid var(--t-ink);
@@ -230,15 +247,21 @@ body {
   transition: transform 0.15s ease;
 }
 .qr-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.12);
+  transform: scale(1.08);
 }
 .qr-slider::-webkit-slider-thumb:active {
   cursor: grabbing;
   transform: scale(0.94);
 }
+.qr-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--t-surface2);
+  border: 1px solid var(--t-line);
+}
 .qr-slider::-moz-range-thumb {
-  height: 16px;
-  width: 16px;
+  height: 24px;
+  width: 24px;
   border-radius: 999px;
   background: var(--t-accent);
   border: 2px solid var(--t-ink);
@@ -393,6 +416,14 @@ body {
   html {
     scroll-behavior: auto;
   }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
   .animate-floaty,
   .animate-spin-slow,
   .animate-drift,
@@ -405,5 +436,23 @@ body {
   .stagger.is-in > * {
     animation: none;
     opacity: 1;
+  }
+  .qr-slider::-webkit-slider-thumb,
+  .qr-slider::-webkit-slider-thumb:hover,
+  .qr-slider::-webkit-slider-thumb:active {
+    transition: none;
+    transform: none;
+  }
+  [class*="hover:scale"]:hover,
+  [class*="active:scale"]:active,
+  .group:hover [class*="group-hover:scale"] {
+    scale: none !important;
+  }
+  [class*="hover:-translate-y"]:hover,
+  [class*="hover:translate-y"]:hover {
+    translate: none !important;
+  }
+  [class*="hover:rotate"]:hover {
+    rotate: none !important;
   }
 }

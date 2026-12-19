@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { useId, useState, type HTMLInputTypeAttribute } from "react";
 import { Tabs } from "radix-ui";
 import {
   Link as LinkIcon,
@@ -9,16 +9,16 @@ import {
   MessageSquare,
   Phone,
   ShieldCheck,
-  Wand2,
+  WandSparkles,
   Dice5,
   Map,
   BookOpen,
   Globe,
   Tag,
 } from "lucide-react";
-import type { QRType, FormState } from "../lib/payloads";
+import type { QRType, FormState, ValidationField, ValidationResult } from "../lib/payloads";
 import { QR_TYPE_META, buildGs1DigitalLink, normalizeGtin14 } from "../lib/payloads";
-import { IndustrialCard, Tele, Tip, useToast } from "./ui";
+import { IndustrialCard, Seg, Tele, Tip, useToast } from "./ui";
 
 const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
   url: LinkIcon,
@@ -36,7 +36,7 @@ const PRO_ORDER: QRType[] = [...BASE_ORDER, "gs1"];
 
 /* one-tap starters — friendly payloads a beginner can load instantly */
 const IDEAS: Array<{
-  icon: typeof Wand2;
+  icon: typeof WandSparkles;
   label: string;
   type: QRType;
   apply: (f: FormState) => FormState;
@@ -48,7 +48,7 @@ const IDEAS: Array<{
     apply: (f) => ({ ...f, url: "wikipedia.org/wiki/QR_code" }),
   },
   {
-    icon: Wand2,
+    icon: WandSparkles,
     label: "Joke",
     type: "text",
     apply: (f) => ({
@@ -129,35 +129,54 @@ const SURPRISES = [
   "Knock knock. Who's there? QR. QR who? QR you ready for a laugh yet?",
 ];
 
+const EMPTY_VALIDATION: ValidationResult = { fields: {}, form: [], errors: [] };
+
 export function ContentForms({
   type,
   setType,
   forms,
   patch,
   proMode = false,
+  validation = EMPTY_VALIDATION,
 }: {
   type: QRType;
   setType: (t: QRType) => void;
   forms: FormState;
   patch: (fn: (f: FormState) => FormState) => void;
   proMode?: boolean;
+  validation?: ValidationResult;
 }) {
   const toast = useToast();
+  const wifiSecurityLabelId = useId();
+  const [touched, setTouched] = useState<Partial<Record<ValidationField, boolean>>>({});
   const order = proMode ? PRO_ORDER : BASE_ORDER;
   const ideas = proMode ? [...IDEAS, PRO_IDEA] : IDEAS;
   const gs1Check = type === "gs1" && forms.gs1.gtin.trim() ? normalizeGtin14(forms.gs1.gtin) : null;
   const gs1Preview = type === "gs1" ? buildGs1DigitalLink(forms.gs1) : "";
+
+  const touch = (field: ValidationField) =>
+    setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+
+  const fieldError = (field: ValidationField): string | undefined =>
+    touched[field] ? validation.fields[field] : undefined;
+
+  const visibleFieldErrorCount = (Object.keys(validation.fields) as ValidationField[]).filter(
+    (field) => touched[field] && Boolean(validation.fields[field]),
+  ).length;
+  const hasVisibleErrors = visibleFieldErrorCount > 0 || validation.form.length > 0;
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     patch((f) => ({ ...f, [key]: value }));
 
   const surprise = () => {
     const msg = SURPRISES[Math.floor(Math.random() * SURPRISES.length)];
+    setTouched({});
     setType("text");
     patch((f) => ({ ...f, text: msg }));
     toast("success", "Surprise loaded — check your code!");
   };
 
   const loadIdea = (idea: (typeof IDEAS)[number]) => {
+    setTouched({});
     setType(idea.type);
     patch((f) => idea.apply(f));
     toast("success", `${idea.label} loaded into the form`);
@@ -178,9 +197,17 @@ export function ContentForms({
             >
               <Dice5 size={13} /> Surprise me!
             </button>
-            <Tele tone="ok" className="hidden sm:inline-flex">
-              <ShieldCheck size={11} /> checked as you type
-            </Tele>
+            {hasVisibleErrors ? (
+              <Tele tone="danger" className="max-sm:hidden">
+                {visibleFieldErrorCount > 0
+                  ? `${visibleFieldErrorCount} ${visibleFieldErrorCount === 1 ? "field needs" : "fields need"} fixing`
+                  : "fix form errors"}
+              </Tele>
+            ) : (
+              <Tele tone="ok" className="max-sm:hidden">
+                <ShieldCheck size={11} /> checked as you type
+              </Tele>
+            )}
           </span>
         </div>
 
@@ -208,7 +235,7 @@ export function ContentForms({
           {/* quick ideas — one tap to fill the form */}
           <div className="mb-5 flex flex-wrap items-center gap-1.5">
             <span className="mr-1 flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-ink-muted">
-              <Wand2 size={11} /> quick ideas
+              <WandSparkles size={11} /> quick ideas
             </span>
             {ideas.map((idea) => {
               const Ico = idea.icon;
@@ -217,7 +244,7 @@ export function ContentForms({
                   key={idea.label}
                   type="button"
                   onClick={() => loadIdea(idea)}
-                  className="group inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-2.5 py-1 text-[10.5px] font-extrabold text-ink-dim transition-all hover:-translate-y-0.5 hover:border-ink hover:text-ink hover:shadow-brutal-sm active:translate-y-0 active:scale-95"
+                  className="group inline-flex min-h-[28px] items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-2.5 py-1 text-[10.5px] font-extrabold text-ink-dim transition-all hover:-translate-y-0.5 hover:border-ink hover:text-ink hover:shadow-brutal-sm active:translate-y-0 active:scale-95"
                 >
                   <Ico size={12} className="text-accent2 transition-transform group-hover:scale-125" />
                   {idea.label}
@@ -231,12 +258,18 @@ export function ContentForms({
               <>
                 <TextInput
                   label="Your link"
+                  type="url"
                   value={forms.url}
-                  onChange={(v) => set("url", v)}
+                  onChange={(v) => {
+                    touch("url");
+                    set("url", v);
+                  }}
+                  onBlur={() => touch("url")}
+                  error={fieldError("url")}
                   placeholder="your-site.com"
                   tip="Don't worry about the https:// part — we add it for you."
                 />
-                {forms.url && /^http:\/\//i.test(forms.url.trim()) && (
+                {/^http:\/\//i.test(forms.url.trim()) && (
                   <Note tone="warn">Plain HTTP — most phones will flag this as insecure.</Note>
                 )}
               </>
@@ -246,7 +279,12 @@ export function ContentForms({
               <TextArea
                 label="Your message"
                 value={forms.text}
-                onChange={(v) => set("text", v)}
+                onChange={(v) => {
+                  touch("text");
+                  set("text", v);
+                }}
+                onBlur={() => touch("text")}
+                error={fieldError("text")}
                 placeholder="Type anything you want people to read when they scan…"
                 rows={4}
               />
@@ -257,18 +295,45 @@ export function ContentForms({
                 <TextInput
                   label="Network name (SSID)"
                   value={forms.wifi.ssid}
-                  onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, ssid: v } }))}
+                  onChange={(v) => {
+                    touch("wifi.ssid");
+                    patch((f) => ({ ...f, wifi: { ...f.wifi, ssid: v } }));
+                  }}
+                  onBlur={() => touch("wifi.ssid")}
+                  error={fieldError("wifi.ssid")}
                   placeholder="Studio-Guest"
                 />
-                <div className="grid grid-cols-2 gap-3">
-                  <SegEnc
-                    value={forms.wifi.encryption}
-                    onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, encryption: v } }))}
-                  />
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <span
+                      id={wifiSecurityLabelId}
+                      className="mb-1.5 block text-[12px] font-bold text-ink-dim"
+                    >
+                      Security
+                    </span>
+                    <Seg<"WPA" | "WEP" | "nopass">
+                      aria-labelledby={wifiSecurityLabelId}
+                      value={forms.wifi.encryption}
+                      onChange={(v) => {
+                        if (v !== "nopass") touch("wifi.password");
+                        patch((f) => ({ ...f, wifi: { ...f.wifi, encryption: v } }));
+                      }}
+                      options={[
+                        { value: "WPA", label: "WPA/WPA2" },
+                        { value: "WEP", label: "WEP" },
+                        { value: "nopass", label: "Open" },
+                      ]}
+                    />
+                  </div>
                   <TextInput
                     label="Password"
                     value={forms.wifi.password}
-                    onChange={(v) => patch((f) => ({ ...f, wifi: { ...f.wifi, password: v } }))}
+                    onChange={(v) => {
+                      touch("wifi.password");
+                      patch((f) => ({ ...f, wifi: { ...f.wifi, password: v } }));
+                    }}
+                    onBlur={() => touch("wifi.password")}
+                    error={fieldError("wifi.password")}
                     placeholder="••••••••"
                     disabled={forms.wifi.encryption === "nopass"}
                   />
@@ -280,7 +345,7 @@ export function ContentForms({
                     onChange={(e) =>
                       patch((f) => ({ ...f, wifi: { ...f.wifi, hidden: e.target.checked } }))
                     }
-                    className="h-4 w-4 accent-[var(--t-accent)]"
+                    className="h-6 w-6 accent-[var(--t-accent)]"
                   />
                   Hidden network (not broadcast)
                 </label>
@@ -293,13 +358,22 @@ export function ContentForms({
                   <TextInput
                     label="First name"
                     value={forms.vcard.firstName}
-                    onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, firstName: v } }))}
+                    onChange={(v) => {
+                      touch("vcard.firstName");
+                      patch((f) => ({ ...f, vcard: { ...f.vcard, firstName: v } }));
+                    }}
+                    onBlur={() => touch("vcard.firstName")}
+                    error={fieldError("vcard.firstName")}
                     placeholder="Ada"
                   />
                   <TextInput
                     label="Last name"
                     value={forms.vcard.lastName}
-                    onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, lastName: v } }))}
+                    onChange={(v) => {
+                      touch("vcard.firstName");
+                      patch((f) => ({ ...f, vcard: { ...f.vcard, lastName: v } }));
+                    }}
+                    onBlur={() => touch("vcard.firstName")}
                     placeholder="Lovelace"
                   />
                 </div>
@@ -318,21 +392,34 @@ export function ContentForms({
                 <div className="grid grid-cols-2 gap-3">
                   <TextInput
                     label="Phone"
+                    type="tel"
                     value={forms.vcard.phone}
                     onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, phone: v } }))}
                     placeholder="+44 20 7946 0000"
                   />
                   <TextInput
                     label="Email"
+                    type="email"
                     value={forms.vcard.email}
-                    onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, email: v } }))}
+                    onChange={(v) => {
+                      touch("vcard.email");
+                      patch((f) => ({ ...f, vcard: { ...f.vcard, email: v } }));
+                    }}
+                    onBlur={() => touch("vcard.email")}
+                    error={fieldError("vcard.email")}
                     placeholder="ada@engines.co"
                   />
                 </div>
                 <TextInput
                   label="Website"
+                  type="url"
                   value={forms.vcard.website}
-                  onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, website: v } }))}
+                  onChange={(v) => {
+                    touch("vcard.website");
+                    patch((f) => ({ ...f, vcard: { ...f.vcard, website: v } }));
+                  }}
+                  onBlur={() => touch("vcard.website")}
+                  error={fieldError("vcard.website")}
                   placeholder="https://engines.co"
                 />
               </>
@@ -342,8 +429,14 @@ export function ContentForms({
               <>
                 <TextInput
                   label="To"
+                  type="email"
                   value={forms.email.to}
-                  onChange={(v) => patch((f) => ({ ...f, email: { ...f.email, to: v } }))}
+                  onChange={(v) => {
+                    touch("email.to");
+                    patch((f) => ({ ...f, email: { ...f.email, to: v } }));
+                  }}
+                  onBlur={() => touch("email.to")}
+                  error={fieldError("email.to")}
                   placeholder="hello@studio.co"
                 />
                 <TextInput
@@ -366,8 +459,14 @@ export function ContentForms({
               <>
                 <TextInput
                   label="Phone number"
+                  type="tel"
                   value={forms.sms.number}
-                  onChange={(v) => patch((f) => ({ ...f, sms: { ...f.sms, number: v } }))}
+                  onChange={(v) => {
+                    touch("sms.number");
+                    patch((f) => ({ ...f, sms: { ...f.sms, number: v } }));
+                  }}
+                  onBlur={() => touch("sms.number")}
+                  error={fieldError("sms.number")}
                   placeholder="+44 7700 900123"
                 />
                 <TextArea
@@ -383,8 +482,14 @@ export function ContentForms({
             {type === "phone" && (
               <TextInput
                 label="Phone number"
+                type="tel"
                 value={forms.phone}
-                onChange={(v) => set("phone", v)}
+                onChange={(v) => {
+                  touch("phone");
+                  set("phone", v);
+                }}
+                onBlur={() => touch("phone")}
+                error={fieldError("phone")}
                 placeholder="+44 7700 900123"
                 tip="Use full international format for cross-border scans."
               />
@@ -396,43 +501,75 @@ export function ContentForms({
                   <TextInput
                     label="Resolver domain"
                     value={forms.gs1.domain}
-                    onChange={(v) => patch((f) => ({ ...f, gs1: { ...f.gs1, domain: v } }))}
+                    onChange={(v) => {
+                      touch("gs1.domain");
+                      patch((f) => ({ ...f, gs1: { ...f.gs1, domain: v } }));
+                    }}
+                    onBlur={() => touch("gs1.domain")}
+                    error={fieldError("gs1.domain")}
                     placeholder="id.runapparel.com"
                     tip="Your GS1 Digital Link resolver host (Sunrise 2027). We prepend https:// automatically."
                   />
                   <TextInput
                     label="GTIN (8, 12, 13, or 14 digits)"
                     value={forms.gs1.gtin}
-                    onChange={(v) => patch((f) => ({ ...f, gs1: { ...f.gs1, gtin: v } }))}
+                    onChange={(v) => {
+                      touch("gs1.gtin");
+                      patch((f) => ({ ...f, gs1: { ...f.gs1, gtin: v } }));
+                    }}
+                    onBlur={() => touch("gs1.gtin")}
+                    error={fieldError("gs1.gtin")}
                     placeholder="9506000134352"
                     tip="Zero-padded to 14 digits under AI (01) with live Mod-10 check-digit verification."
                   />
                 </div>
-                {gs1Check && !gs1Check.ok && <Note tone="danger">{gs1Check.reason}</Note>}
+                {gs1Check && !gs1Check.ok && !fieldError("gs1.gtin") && (
+                  <Note tone="danger">{gs1Check.reason}</Note>
+                )}
                 <div className="grid gap-3 sm:grid-cols-3">
                   <TextInput
                     label="Batch / Lot (AI 10)"
                     value={forms.gs1.lot}
-                    onChange={(v) => patch((f) => ({ ...f, gs1: { ...f.gs1, lot: v } }))}
+                    onChange={(v) => {
+                      touch("gs1.lot");
+                      patch((f) => ({ ...f, gs1: { ...f.gs1, lot: v } }));
+                    }}
+                    onBlur={() => touch("gs1.lot")}
+                    error={fieldError("gs1.lot")}
                     placeholder="LOT42"
                   />
                   <TextInput
                     label="Serial (AI 21)"
                     value={forms.gs1.serial}
-                    onChange={(v) => patch((f) => ({ ...f, gs1: { ...f.gs1, serial: v } }))}
+                    onChange={(v) => {
+                      touch("gs1.serial");
+                      patch((f) => ({ ...f, gs1: { ...f.gs1, serial: v } }));
+                    }}
+                    onBlur={() => touch("gs1.serial")}
+                    error={fieldError("gs1.serial")}
                     placeholder="SN0001"
                   />
                   <TextInput
                     label="Variant (AI 22)"
                     value={forms.gs1.cpv}
-                    onChange={(v) => patch((f) => ({ ...f, gs1: { ...f.gs1, cpv: v } }))}
+                    onChange={(v) => {
+                      touch("gs1.cpv");
+                      patch((f) => ({ ...f, gs1: { ...f.gs1, cpv: v } }));
+                    }}
+                    onBlur={() => touch("gs1.cpv")}
+                    error={fieldError("gs1.cpv")}
                     placeholder="AW26"
                   />
                 </div>
                 <TextInput
                   label="Expiry date (AI 17 — optional)"
                   value={forms.gs1.expiry}
-                  onChange={(v) => patch((f) => ({ ...f, gs1: { ...f.gs1, expiry: v } }))}
+                  onChange={(v) => {
+                    touch("gs1.expiry");
+                    patch((f) => ({ ...f, gs1: { ...f.gs1, expiry: v } }));
+                  }}
+                  onBlur={() => touch("gs1.expiry")}
+                  error={fieldError("gs1.expiry")}
                   placeholder="2027-12-31 or 271231"
                   tip="Formatted as YYMMDD in the ?17= query parameter."
                 />
@@ -443,6 +580,12 @@ export function ContentForms({
                 )}
               </>
             )}
+
+            {validation.form.map((msg) => (
+              <Note key={msg} tone="danger">
+                {msg}
+              </Note>
+            ))}
           </Tabs.Content>
         </Tabs.Root>
       </div>
@@ -454,37 +597,57 @@ export function ContentForms({
 
 function TextInput({
   label,
+  type = "text",
   value,
   onChange,
+  onBlur,
+  error,
   placeholder,
   tip,
   disabled,
 }: {
   label: string;
+  type?: HTMLInputTypeAttribute;
   value: string;
   onChange: (v: string) => void;
+  onBlur?: () => void;
+  error?: string;
   placeholder?: string;
   tip?: string;
   disabled?: boolean;
 }) {
   const id = useId();
+  const errorId = `${id}-error`;
+  const hasError = Boolean(error) && !disabled;
   return (
     <div className={disabled ? "opacity-45" : ""}>
-      <label
-        htmlFor={id}
-        className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim"
-      >
-        {label}
-        {tip && <Tip text={tip} />}
-      </label>
+      <div className="mb-1.5 flex items-center gap-1.5">
+        <label htmlFor={id} className="text-[12px] font-bold text-ink-dim">
+          {label}
+        </label>
+        {tip && <Tip text={tip} label={label} />}
+      </div>
       <input
         id={id}
+        type={type}
         value={value}
         disabled={disabled}
+        aria-invalid={hasError ? "true" : undefined}
+        aria-describedby={hasError ? errorId : undefined}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
         placeholder={placeholder}
-        className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
+        className={`w-full rounded-full border-[1.5px] bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal ${
+          hasError
+            ? "border-danger focus:ring-2 focus:ring-danger/25"
+            : "border-ink"
+        }`}
       />
+      {hasError && (
+        <p id={errorId} role="alert" className="mt-1.5 px-1 text-[11.5px] font-bold text-danger">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -493,16 +656,22 @@ function TextArea({
   label,
   value,
   onChange,
+  onBlur,
+  error,
   placeholder,
   rows = 4,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
+  onBlur?: () => void;
+  error?: string;
   placeholder?: string;
   rows?: number;
 }) {
   const id = useId();
+  const errorId = `${id}-error`;
+  const hasError = Boolean(error);
   return (
     <div>
       <label htmlFor={id} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
@@ -511,45 +680,23 @@ function TextArea({
       <textarea
         id={id}
         value={value}
+        aria-invalid={hasError ? "true" : undefined}
+        aria-describedby={hasError ? errorId : undefined}
         onChange={(e) => onChange(e.target.value)}
+        onBlur={onBlur}
         placeholder={placeholder}
         rows={rows}
-        className="w-full resize-none rounded-[12px] border-[1.5px] border-ink bg-surface px-4 py-2.5 text-[13px] font-semibold leading-relaxed text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal focus:outline-none"
+        className={`w-full resize-none rounded-[12px] border-[1.5px] bg-surface px-4 py-2.5 text-[13px] font-semibold leading-relaxed text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal ${
+          hasError
+            ? "border-danger focus:ring-2 focus:ring-danger/25"
+            : "border-ink"
+        }`}
       />
-    </div>
-  );
-}
-
-function SegEnc({
-  value,
-  onChange,
-}: {
-  value: "WPA" | "WEP" | "nopass";
-  onChange: (v: "WPA" | "WEP" | "nopass") => void;
-}) {
-  const opts: Array<{ value: "WPA" | "WEP" | "nopass"; label: string }> = [
-    { value: "WPA", label: "WPA/WPA2" },
-    { value: "WEP", label: "WEP" },
-    { value: "nopass", label: "Open" },
-  ];
-  return (
-    <div>
-      <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Security</span>
-      <div className="inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1">
-        {opts.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            aria-pressed={value === o.value}
-            onClick={() => onChange(o.value)}
-            className={`flex-1 rounded-full px-1 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.03em] transition-colors ${
-              value === o.value ? "bg-ink text-bg" : "text-ink-dim hover:text-ink"
-            }`}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
+      {hasError && (
+        <p id={errorId} role="alert" className="mt-1.5 px-1 text-[11.5px] font-bold text-danger">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
@@ -557,6 +704,7 @@ function SegEnc({
 function Note({ children, tone }: { children: React.ReactNode; tone: "warn" | "danger" }) {
   return (
     <p
+      role={tone === "danger" ? "alert" : "note"}
       className={`flex items-center gap-2 rounded-[10px] border px-3 py-2 text-[11.5px] font-bold ${
         tone === "warn" ? "border-warn/50 bg-warn/10 text-warn" : "border-danger/50 bg-danger/10 text-danger"
       }`}

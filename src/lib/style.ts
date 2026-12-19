@@ -1,4 +1,16 @@
-import type { ECLevel, DotStyle, CornerStyle, QRRenderOptions, LogoEdge, FrameStyle } from "./qr";
+import {
+  createMatrix,
+  logoRegionModules,
+  logoToGrid,
+  renderSVG,
+  type ECLevel,
+  type DotStyle,
+  type CornerStyle,
+  type FrameStyle,
+  type QRRenderOptions,
+  type LogoEdge,
+} from "./qr";
+import { maxSafeInlayN } from "./qrSafety";
 
 export type { FrameStyle };
 
@@ -77,6 +89,11 @@ export const DEFAULT_STYLE: StyleState = {
   exportPx: 1024,
 };
 
+/** Sub-pixels per module for a logo mode ("stitch": 3× halftone, "inlay": 1×). */
+export function logoResolution(mode: StyleState["logoMode"]): number {
+  return mode === "stitch" ? 3 : 1;
+}
+
 /** Map the user-facing style state onto the renderer's options. */
 export function toRenderOptions(
   s: StyleState,
@@ -85,7 +102,6 @@ export function toRenderOptions(
   bgOverride?: string,
 ): QRRenderOptions {
   return {
-    ec: s.ec,
     margin: s.margin,
     fg: s.fg,
     bg: bgOverride ?? (s.transparentBg ? "transparent" : s.bg),
@@ -93,11 +109,47 @@ export function toRenderOptions(
     cornerStyle: s.cornerStyle,
     logoGrid,
     logoN,
-    logoRes: s.logoMode === "stitch" ? 3 : 1,
+    logoRes: logoResolution(s.logoMode),
     logoMode: s.logoMode,
-    logoScale: s.logoScale,
     dotGain: s.dotGain,
     frameStyle: s.frameStyle,
     frameText: s.frameText,
   };
+}
+
+/**
+ * Create a QR matrix, rasterise any configured logo, and render the styled SVG.
+ * Composites the logo over `"transparent"` when `style.transparentBg` is true,
+ * otherwise over `style.bg` (e.g. `"#ffffff"`) even when `bgOverride` is `"transparent"`.
+ */
+export async function renderStyledSVG(
+  payload: string,
+  style: StyleState,
+  px: number,
+  bgOverride?: string,
+): Promise<string> {
+  const m = createMatrix(payload, style.ec);
+  let logoGrid: Uint8Array | null = null;
+  let logoN = 0;
+  if (style.logo) {
+    logoN =
+      style.logoMode === "inlay"
+        ? logoRegionModules(m.size, style.logoScale, maxSafeInlayN(m, style.ec))
+        : logoRegionModules(m.size, style.logoScale);
+    const logoBg = style.transparentBg ? "transparent" : style.bg;
+    logoGrid = await logoToGrid(
+      style.logo,
+      logoN,
+      style.logoThreshold,
+      logoBg,
+      style.logoEdge,
+      {
+        res: logoResolution(style.logoMode),
+        brightness: style.logoBrightness,
+        contrast: style.logoContrast,
+        fade: style.logoFade,
+      },
+    );
+  }
+  return renderSVG(m, toRenderOptions(style, logoGrid, logoN, bgOverride), px);
 }

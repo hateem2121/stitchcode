@@ -9,7 +9,6 @@ function decodeLatin1(bytes: Uint8Array): string {
 }
 
 const baseOpts: QRRenderOptions = {
-  ec: "H",
   margin: 4,
   fg: "#1c1c1a",
   bg: "#ffffff",
@@ -19,7 +18,6 @@ const baseOpts: QRRenderOptions = {
   logoN: 0,
   logoRes: 1,
   logoMode: "stitch",
-  logoScale: 0.34,
 };
 
 describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
@@ -137,7 +135,6 @@ describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
         logoN,
         logoRes: 3,
         logoMode: "stitch",
-        logoScale: 0.5,
         dotGain: 0.06,
       },
       { widthMm: 45, cropMarks: false },

@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { ArrowDownUp, Upload, Trash2, AlertTriangle, Palette, Sparkles } from "lucide-react";
+import { useId, useRef, useState } from "react";
+import { ArrowDownUp, Upload, Trash2, TriangleAlert, Palette, Sparkles } from "lucide-react";
 import type { ECLevel, DotStyle, CornerStyle, LogoEdge, FrameStyle } from "../lib/qr";
 import { EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
 import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
@@ -44,6 +44,11 @@ export function StylePanel({
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const dotShapeId = useId();
+  const cornerStyleId = useId();
+  const mixStyleId = useId();
+  const logoEdgeId = useId();
+  const frameStyleId = useId();
   const patch = (p: Partial<StyleState>) => setStyle((s) => ({ ...s, ...p }));
 
   const applyLogo = (logo: string, doneMsg: string) => {
@@ -97,9 +102,9 @@ export function StylePanel({
           <button
             type="button"
             onClick={() => patch({ fg: style.bg, bg: style.fg, transparentBg: false })}
-            className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
+            className="inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
           >
-            <ArrowDownUp size={12} /> Swap colours
+            <ArrowDownUp size={12} aria-hidden="true" /> Swap colours
           </button>
           <label className="flex cursor-pointer items-center gap-2 text-[11.5px] font-bold text-ink-dim">
             <input
@@ -122,9 +127,11 @@ export function StylePanel({
               return (
                 <button
                   key={p.name}
+                  type="button"
                   title={p.name}
+                  aria-pressed={active}
                   onClick={() => patch({ fg: p.fg, bg: p.bg })}
-                  className={`flex items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
+                  className={`flex min-h-[28px] items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
                     active
                       ? "border-ink bg-ink text-bg shadow-brutal-accent"
                       : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
@@ -144,8 +151,11 @@ export function StylePanel({
         {/* module geometry */}
         <div className="mt-5 space-y-3.5">
           <div>
-            <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">Dot shape</span>
+            <span id={dotShapeId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+              Dot shape
+            </span>
             <Seg<DotStyle>
+              aria-labelledby={dotShapeId}
               value={style.dotStyle}
               onChange={(v) => patch({ dotStyle: v })}
               options={[
@@ -156,11 +166,15 @@ export function StylePanel({
             />
           </div>
           <div>
-            <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-              Corner squares
-              <Tip text="The three big squares cameras lock onto first. Square reads fastest — rounding is purely a style choice." />
-            </span>
+            <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+              <span id={cornerStyleId}>Corner squares</span>
+              <Tip
+                label="Corner squares"
+                text="The three big squares cameras lock onto first. Square reads fastest — rounding is purely a style choice."
+              />
+            </div>
             <Seg<CornerStyle>
+              aria-labelledby={cornerStyleId}
               value={style.cornerStyle}
               onChange={(v) => patch({ cornerStyle: v })}
               options={[
@@ -201,7 +215,7 @@ export function StylePanel({
           />
           {style.margin < 4 && (
             <p className="mt-1.5 flex items-center gap-1.5 text-[11px] font-bold text-warn">
-              <AlertTriangle size={12} /> Too thin — scanners need at least 4 squares
+              <TriangleAlert size={12} /> Too thin — scanners need at least 4 squares
             </p>
           )}
         </div>
@@ -227,7 +241,10 @@ export function StylePanel({
           <div className="flex items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
               Your picture in the code
-              <Tip text="Your picture actually becomes part of the code — it's not just stuck on top! Make it bigger or fade it, and the live proof tells you right away if it still scans." />
+              <Tip
+                label="Your picture in the code"
+                text="Your picture actually becomes part of the code — it's not just stuck on top! Make it bigger or fade it, and the live proof tells you right away if it still scans."
+              />
             </span>
             {style.logo ? (
               <Pill variant="ghost" className="!px-3.5 !py-1.5 !text-[10.5px]" onClick={() => patch({ logo: null })}>
@@ -264,11 +281,15 @@ export function StylePanel({
               />
               <div className="flex-1 space-y-3">
                 <div>
-                  <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-                    Mix style
-                    <Tip text="'Behind the code' keeps every part of the code on top of your picture, so it always scans — safe at any size, even 100%. 'Into the code' lets your picture replace some of the dots — bolder look, but keep it smaller. Either way, the code's special squares (the corners, rings and timing lines) are never touched." />
-                  </span>
+                  <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+                    <span id={mixStyleId}>Mix style</span>
+                    <Tip
+                      label="Mix style"
+                      text="'Behind the code' keeps every part of the code on top of your picture, so it always scans — safe at any size, even 100%. 'Into the code' lets your picture replace some of the dots — bolder look, but keep it smaller. Either way, the code's special squares (the corners, rings and timing lines) are never touched."
+                    />
+                  </div>
                   <Seg<"stitch" | "inlay">
+                    aria-labelledby={mixStyleId}
                     value={style.logoMode}
                     onChange={(v) => {
                       /* Inlay erases data modules — always raise safety to H */
@@ -305,7 +326,7 @@ export function StylePanel({
                       type="button"
                       onClick={() => patch({ logoScale: p / 100 })}
                       aria-pressed={Math.round(style.logoScale * 100) === p}
-                      className={`rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-[9.5px] font-bold transition-all ${
+                      className={`min-h-[24px] rounded-full border-[1.5px] px-2.5 py-1 font-mono text-[9.5px] font-bold transition-all ${
                         Math.round(style.logoScale * 100) === p
                           ? "border-ink bg-ink text-surface shadow-brutal-accent"
                           : "border-line text-ink-muted hover:border-ink hover:text-ink"
@@ -356,11 +377,15 @@ export function StylePanel({
                   format={(v) => `${v}%`}
                 />
                 <div>
-                  <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-                    Picture style
-                    <Tip text="Photo gives smooth, soft shading. Dotty gives a fun pattern of dots. Sharp gives hard, crisp edges." />
-                  </span>
+                  <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+                    <span id={logoEdgeId}>Picture style</span>
+                    <Tip
+                      label="Picture style"
+                      text="Photo gives smooth, soft shading. Dotty gives a fun pattern of dots. Sharp gives hard, crisp edges."
+                    />
+                  </div>
                   <Seg<LogoEdge>
+                    aria-labelledby={logoEdgeId}
                     value={style.logoEdge}
                     onChange={(v) => patch({ logoEdge: v })}
                     options={[
@@ -386,7 +411,7 @@ export function StylePanel({
                   >
                     {!inlaySafety.ok ? (
                       <>
-                        <AlertTriangle size={12} /> {inlaySafety.reason}
+                        <TriangleAlert size={12} /> {inlaySafety.reason}
                       </>
                     ) : (
                       <>
@@ -408,11 +433,11 @@ export function StylePanel({
                     >
                       {mergePct > INLAY_AREA_SAFE * 100 ? (
                         <>
-                          <AlertTriangle size={12} /> Too busy to scan — make your picture smaller
+                          <TriangleAlert size={12} /> Too busy to scan — make your picture smaller
                         </>
                       ) : mergePct > INLAY_AREA_WARN * 100 ? (
                         <>
-                          <AlertTriangle size={12} /> Getting busy — try more Fade or a smaller picture
+                          <TriangleAlert size={12} /> Getting busy — try more Fade or a smaller picture
                         </>
                       ) : (
                         <>✓ Still easy to scan</>
@@ -425,12 +450,12 @@ export function StylePanel({
           )}
           {style.logo && style.logoMode === "inlay" && style.ec !== "H" && (
             <p className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-danger">
-              <AlertTriangle size={12} /> "Into the code" needs the Safety level set to H — or use "Behind the code".
+              <TriangleAlert size={12} /> "Into the code" needs the Safety level set to H — or use "Behind the code".
             </p>
           )}
           {style.logo && logoWarning && (
             <p className="mt-2 flex items-start gap-1.5 text-[11px] font-bold leading-snug text-warn">
-              <AlertTriangle size={12} className="mt-0.5 shrink-0" /> {logoWarning}
+              <TriangleAlert size={12} className="mt-0.5 shrink-0" /> {logoWarning}
             </p>
           )}
           {!style.logo && (
@@ -445,11 +470,12 @@ export function StylePanel({
         {proMode && (
           <div className="mt-5 space-y-4 rounded-[12px] border-[1.5px] border-ink/25 bg-surface2/55 p-3.5">
             <div>
-              <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+              <span id={frameStyleId} className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
                 Frame & caption
                 <Tip text="Adds a call-to-action strip strictly outside the 4-module quiet zone so scanning is never affected." />
               </span>
               <Seg<FrameStyle>
+                aria-labelledby={frameStyleId}
                 value={style.frameStyle}
                 onChange={(v) => patch({ frameStyle: v })}
                 options={[
@@ -467,7 +493,7 @@ export function StylePanel({
                     onChange={(e) => patch({ frameText: e.target.value })}
                     aria-label="Frame caption text"
                     placeholder="SCAN ME"
-                    className="w-full rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-1.5 text-[12.5px] font-bold text-ink shadow-brutal-sm focus:outline-none"
+                    className="w-full rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-1.5 text-[12.5px] font-bold text-ink shadow-brutal-sm"
                   />
                   {sanitizePdfText(style.frameText).hadUnsupportedChars && (
                     <p className="mt-1.5 text-[10.5px] font-bold text-warn">

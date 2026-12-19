@@ -8,10 +8,12 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
 import { Select as RadixSelect, Tooltip as RadixTooltip } from "radix-ui";
-import { Check, ChevronDown, Info, AlertTriangle, CheckCircle2 } from "lucide-react";
+import { Check, ChevronDown, Info, TriangleAlert, CircleCheck, X } from "lucide-react";
 import { isValidHex } from "../lib/qr";
+import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
 
 /* ------------------------------------------------------------------ */
 /* Toasts                                                              */
@@ -51,8 +53,8 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               transition={{ type: "spring", stiffness: 420, damping: 28 }}
               className="pointer-events-auto flex items-center gap-2.5 rounded-full border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[12.5px] font-bold text-bg shadow-brutal-accent"
             >
-              {t.kind === "success" && <CheckCircle2 size={15} className="shrink-0 text-ok" />}
-              {t.kind === "error" && <AlertTriangle size={15} className="shrink-0 text-danger" />}
+              {t.kind === "success" && <CircleCheck size={15} className="shrink-0 text-ok" />}
+              {t.kind === "error" && <TriangleAlert size={15} className="shrink-0 text-danger" />}
               {t.kind === "info" && <Info size={15} className="shrink-0 text-accent" />}
               <span className="truncate">{t.msg}</span>
             </motion.div>
@@ -116,6 +118,8 @@ export function Pill({
   disabled,
   type = "button",
   title,
+  "aria-label": ariaLabel,
+  "aria-pressed": ariaPressed,
 }: {
   children: ReactNode;
   onClick?: () => void;
@@ -124,6 +128,8 @@ export function Pill({
   disabled?: boolean;
   type?: "button" | "submit";
   title?: string;
+  "aria-label"?: string;
+  "aria-pressed"?: boolean;
 }) {
   const base =
     "inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[13px] font-extrabold uppercase tracking-[0.08em] border-[1.5px] border-ink transition-colors select-none";
@@ -136,6 +142,8 @@ export function Pill({
     <motion.button
       type={type}
       title={title}
+      aria-label={ariaLabel}
+      aria-pressed={ariaPressed}
       disabled={disabled}
       onClick={onClick}
       whileHover={disabled ? undefined : { scale: 1.03, y: -1 }}
@@ -227,12 +235,8 @@ export function Decode({
   delay?: number;
   className?: string;
 }) {
-  const [reduced] = useState(
-    () =>
-      typeof window !== "undefined" &&
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches,
-  );
-  const [out, setOut] = useState(() => (reduced ? "" : scramble(text)));
+  const reduced = usePrefersReducedMotion();
+  const [out, setOut] = useState(() => (reduced ? text : scramble(text)));
   const ref = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -273,7 +277,8 @@ export function Decode({
   }, [text, delay, reduced]);
 
   return (
-    <span ref={ref} className={className} aria-label={text}>
+    <span ref={ref} className={className}>
+      <span className="sr-only">{text}</span>
       <span aria-hidden="true">{reduced ? text : out}</span>
     </span>
   );
@@ -282,17 +287,23 @@ export function Decode({
 /* ------------------------------------------------------------------ */
 /* Segmented control                                                   */
 /* ------------------------------------------------------------------ */
+type SegLabelProps =
+  | { "aria-label": string; "aria-labelledby"?: string }
+  | { "aria-label"?: string; "aria-labelledby": string };
+
 export function Seg<T extends string>({
   options,
   value,
   onChange,
   className = "",
+  "aria-label": ariaLabel,
+  "aria-labelledby": ariaLabelledBy,
 }: {
   options: Array<{ value: T; label: ReactNode; title?: string }>;
   value: T;
   onChange: (v: T) => void;
   className?: string;
-}) {
+} & SegLabelProps) {
   const gid = useId();
   const btns = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -317,6 +328,8 @@ export function Seg<T extends string>({
     <div
       className={`inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1 ${className}`}
       role="radiogroup"
+      aria-label={ariaLabel}
+      aria-labelledby={ariaLabelledBy}
       onKeyDown={onKey}
     >
       {options.map((o, i) => {
@@ -334,7 +347,7 @@ export function Seg<T extends string>({
             title={o.title}
             onClick={() => onChange(o.value)}
             className={`relative flex-1 rounded-full px-2 py-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.05em] transition-colors ${
-              active ? "text-accent-ink" : "text-ink-dim hover:text-ink"
+              active ? "text-bg" : "text-ink-dim hover:text-ink"
             }`}
           >
             {active && (
@@ -379,7 +392,7 @@ export function SliderRow({
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
           {label}
-          {tip && <Tip text={tip} />}
+          {tip && <Tip text={tip} label={label} />}
         </span>
         <span className="rounded-[5px] border border-line bg-surface2 px-1.5 py-[1px] font-mono text-[11px] font-bold text-ink">
           {format ? format(value) : value}
@@ -393,7 +406,7 @@ export function SliderRow({
         step={step}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="qr-slider h-[6px] w-full cursor-pointer appearance-none rounded-full"
+        className="qr-slider h-7 w-full cursor-pointer appearance-none rounded-full bg-transparent"
       />
     </div>
   );
@@ -421,16 +434,16 @@ export function ColorField({
   return (
     <div>
       <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">{label}</span>
-      <div className="flex items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface p-1 pl-1.5 focus-within:shadow-brutal-sm">
+      <div className="flex min-h-[44px] items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface px-2 py-1 focus-within:shadow-brutal-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink has-[:focus-visible]:outline-offset-2">
         <label
-          className="relative h-7 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full border border-ink"
+          className="relative h-7 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full border border-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink has-[:focus-visible]:outline-offset-2"
           style={{ background: value }}
         >
           <input
             type="color"
             value={isValidHex(value) ? (value.startsWith("#") ? value : `#${value}`) : "#000000"}
             onChange={(e) => onChange(e.target.value)}
-            className="absolute inset-0 cursor-pointer opacity-0"
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
             aria-label={`${label} colour picker`}
           />
         </label>
@@ -448,7 +461,7 @@ export function ColorField({
           spellCheck={false}
           aria-label={`${label} hex value`}
           placeholder="#1c1c1a"
-          className="w-full bg-transparent font-mono text-[12px] font-bold uppercase text-ink outline-none"
+          className="min-h-[34px] w-full rounded-full bg-transparent px-1 py-1 font-mono text-[12.5px] font-bold uppercase text-ink"
         />
       </div>
     </div>
@@ -487,24 +500,189 @@ export function SpecCell({
 }
 
 /* ------------------------------------------------------------------ */
-/* Radix tooltip                                                       */
+/* Accessible help popover / tooltip                                   */
 /* ------------------------------------------------------------------ */
-export function Tip({ text, children }: { text: string; children?: ReactNode }) {
+function HelpPopover({ text, label }: { text: string; label?: string }) {
+  const [pinned, setPinned] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number; placement: "bottom" | "top" }>({
+    top: 0,
+    left: 0,
+    placement: "bottom",
+  });
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
+  const closeTimer = useRef<number | null>(null);
+  const popoverId = useId();
+  const open = pinned || hovered;
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  }, []);
+
+  const updatePos = useCallback(() => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const vw = window.visualViewport?.width ?? window.innerWidth;
+    const vh = window.visualViewport?.height ?? window.innerHeight;
+    const popWidth = Math.min(264, vw - 24);
+    const spaceBelow = vh - rect.bottom;
+    const placement: "bottom" | "top" = spaceBelow < 150 && rect.top > spaceBelow ? "top" : "bottom";
+    const rawLeft = rect.left + rect.width / 2 - popWidth / 2;
+    const left = Math.max(12, Math.min(rawLeft, vw - popWidth - 12));
+    const top = placement === "bottom" ? rect.bottom + 8 : rect.top - 8;
+    setPos({ top, left, placement });
+  }, []);
+
+  const close = useCallback(
+    (returnFocus = false) => {
+      clearCloseTimer();
+      setPinned(false);
+      setHovered(false);
+      if (returnFocus) {
+        triggerRef.current?.focus();
+      }
+    },
+    [clearCloseTimer],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        close(true);
+      }
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        !triggerRef.current?.contains(target) &&
+        !popoverRef.current?.contains(target)
+      ) {
+        close(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("scroll", updatePos, true);
+    window.addEventListener("resize", updatePos);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("scroll", updatePos, true);
+      window.removeEventListener("resize", updatePos);
+    };
+  }, [open, close, updatePos]);
+
+  useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
+
+  const onTriggerPointerEnter = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType !== "mouse") return;
+    clearCloseTimer();
+    updatePos();
+    setHovered(true);
+  };
+
+  const onTriggerPointerLeave = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType !== "mouse") return;
+    clearCloseTimer();
+    closeTimer.current = window.setTimeout(() => setHovered(false), 150);
+  };
+
+  const onTriggerClick = () => {
+    clearCloseTimer();
+    if (pinned) {
+      setPinned(false);
+      setHovered(false);
+    } else {
+      updatePos();
+      setPinned(true);
+    }
+  };
+
+  return (
+    <>
+      <button
+        ref={triggerRef}
+        type="button"
+        aria-expanded={open}
+        aria-controls={popoverId}
+        aria-label={label ? `More information about ${label}` : "More information"}
+        onClick={onTriggerClick}
+        onPointerEnter={onTriggerPointerEnter}
+        onPointerLeave={onTriggerPointerLeave}
+        className={`inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] transition-colors ${
+          open
+            ? "border-ink bg-ink text-bg"
+            : "border-ink/40 bg-surface text-ink-dim hover:border-ink hover:bg-ink hover:text-bg"
+        }`}
+      >
+        <Info size={13} aria-hidden="true" />
+      </button>
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            id={popoverId}
+            role="region"
+            aria-label={label ? `${label} help` : "Help information"}
+            onPointerEnter={(e) => {
+              if (e.pointerType === "mouse") clearCloseTimer();
+            }}
+            onPointerLeave={(e) => {
+              if (e.pointerType === "mouse") {
+                clearCloseTimer();
+                closeTimer.current = window.setTimeout(() => setHovered(false), 150);
+              }
+            }}
+            style={{
+              position: "fixed",
+              top: pos.top,
+              left: pos.left,
+              width: "min(264px, calc(100vw - 24px))",
+              transform: pos.placement === "top" ? "translateY(-100%)" : undefined,
+            }}
+            className="z-[80] rounded-[10px] border-[1.5px] border-ink bg-ink py-2.5 pl-3 pr-9 text-[11.5px] font-semibold leading-snug text-bg shadow-brutal-accent"
+          >
+            <p>{text}</p>
+            <button
+              type="button"
+              aria-label="Close help"
+              onClick={() => close(true)}
+              className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-bg/80 transition-colors hover:bg-bg/15 hover:text-bg"
+            >
+              <X size={13} aria-hidden="true" />
+            </button>
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
+export function Tip({
+  text,
+  children,
+  label,
+}: {
+  text: string;
+  children?: ReactNode;
+  label?: string;
+}) {
+  if (!children) {
+    return <HelpPopover text={text} label={label} />;
+  }
   return (
     <RadixTooltip.Provider delayDuration={120}>
       <RadixTooltip.Root>
-        {children ? (
-          <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
-        ) : (
-          <RadixTooltip.Trigger asChild>
-            <span
-              tabIndex={0}
-              className="inline-flex cursor-help items-center text-ink-muted hover:text-accent"
-            >
-              <Info size={12} />
-            </span>
-          </RadixTooltip.Trigger>
-        )}
+        <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
         <RadixTooltip.Portal>
           <RadixTooltip.Content
             sideOffset={6}
@@ -539,7 +717,7 @@ export function SelectField<T extends string>({
     <div>
       <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
         {label}
-        {tip && <Tip text={tip} />}
+        {tip && <Tip text={tip} label={label} />}
       </span>
       <RadixSelect.Root value={value} onValueChange={(v) => onChange(v as T)}>
         <RadixSelect.Trigger aria-label={label} className="flex w-full items-center justify-between gap-2 rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-2 text-[12.5px] font-bold text-ink shadow-brutal-sm transition-shadow hover:shadow-brutal data-[state=open]:shadow-brutal">

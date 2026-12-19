@@ -3,9 +3,9 @@ import globals from "globals";
 import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
-import { globalIgnores } from "eslint/config";
+import { defineConfig, globalIgnores } from "eslint/config";
 
-export default tseslint.config([
+export default defineConfig([
   globalIgnores([
     "dist",
     "dist-electron",
@@ -42,11 +42,31 @@ export default tseslint.config([
   },
   {
     files: ["electron/**/*.cjs", "electron/**/*.js", "*.config.js", "*.config.ts"],
+    extends: [js.configs.recommended],
     languageOptions: {
+      ecmaVersion: 2022,
       globals: globals.node,
+    },
+    rules: {
+      "no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
     },
   },
   {
+    files: ["electron/**/*.{js,cjs}"],
+    languageOptions: {
+      sourceType: "commonjs",
+    },
+  },
+  {
+    files: ["scripts/sw.template.js"],
+    extends: [js.configs.recommended],
+    languageOptions: {
+      ecmaVersion: 2022,
+      globals: { ...globals.serviceworker, __PRECACHE_ASSETS__: "readonly" },
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
     plugins: { "react-refresh": reactRefresh },
     rules: {
       // useToast is consumed across the app from the ui module.

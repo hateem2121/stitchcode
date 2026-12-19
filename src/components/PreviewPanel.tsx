@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog as RadixDialog } from "radix-ui";
-import DOMPurify from "dompurify";
+import { sanitizeSvg } from "../lib/sanitizeSvg";
 import { decodeQR } from "../lib/decode";
-import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2, FileText } from "lucide-react";
+import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2, Search, FileText } from "lucide-react";
 import type { QRMatrix } from "../lib/qr";
 import {
   canvasToBlob,
@@ -68,6 +68,8 @@ export function PreviewPanel({
   proMode?: boolean;
 }) {
   const toast = useToast();
+  const hasValidationErrors = Boolean(validationErrors && validationErrors.length > 0);
+  const effectiveMatrix = hasValidationErrors ? null : matrix;
   const [substrate, setSubstrate] = useState<SubstrateId>("white");
   const [sheet, setSheet] = useState(false);
   /* Real decode test state: results are tagged with the epoch (input set)
@@ -81,24 +83,53 @@ export function PreviewPanel({
   } | null>(null);
   const decodeReq = useRef(0);
 
-  /* print-shop loupe: magnify the squares under the cursor */
+  /* print-shop loupe: magnify the squares under the cursor or via tap-to-zoom toggle */
+  const [loupeOn, setLoupeOn] = useState(false);
   const [lens, setLens] = useState<{ x: number; y: number; w: number } | null>(null);
+  const scopeRef = useRef<HTMLDivElement>(null);
   const lensRaf = useRef(0);
   const finePointer = useMemo(
     () => typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches,
     [],
   );
-  const onScopeMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!finePointer) return;
-    const r = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - r.left;
-    const y = e.clientY - r.top;
+  const positionLens = (el: HTMLDivElement, clientX: number, clientY: number) => {
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0 || r.height <= 0) return;
+    const x = Math.max(0, Math.min(r.width, clientX - r.left));
+    const y = Math.max(0, Math.min(r.height, clientY - r.top));
     cancelAnimationFrame(lensRaf.current);
     lensRaf.current = requestAnimationFrame(() => setLens({ x, y, w: r.width }));
   };
+  const onScopeDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!loupeOn) return;
+    positionLens(e.currentTarget, e.clientX, e.clientY);
+  };
+  const onScopeMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!loupeOn && !(finePointer && e.pointerType === "mouse")) return;
+    positionLens(e.currentTarget, e.clientX, e.clientY);
+  };
   const onScopeLeave = () => {
+    if (loupeOn) return;
     cancelAnimationFrame(lensRaf.current);
     setLens(null);
+  };
+  const onToggleLoupe = () => {
+    if (loupeOn) {
+      cancelAnimationFrame(lensRaf.current);
+      setLoupeOn(false);
+      setLens(null);
+      return;
+    }
+    setLoupeOn(true);
+    const el = scopeRef.current;
+    if (el) {
+      const r = el.getBoundingClientRect();
+      const w = r.width || 240;
+      const h = r.height || w;
+      setLens({ x: w / 2, y: h / 2, w });
+    } else {
+      setLens({ x: 120, y: 120, w: 240 });
+    }
   };
   const sub = SUBSTRATES.find((s) => s.id === substrate)!;
 
@@ -117,14 +148,14 @@ export function PreviewPanel({
      confirming the payload round-trips. When transparentBg is enabled,
      composite over the active substrate colour so contrast is tested realistically. */
   useEffect(() => {
-    if (!matrix) return;
+    if (!effectiveMatrix) return;
     const id = ++decodeReq.current;
     const epoch = decodeEpoch;
     const t = window.setTimeout(async () => {
       try {
         const eo = exportOpts();
         const scanOpts = eo.bg === "transparent" ? { ...eo, bg: sub.color } : eo;
-        const canvas = await renderCanvas(matrix, scanOpts, 768);
+        const canvas = await renderCanvas(effectiveMatrix, scanOpts, 768);
         const ctx = canvas.getContext("2d");
         if (!ctx) {
           if (decodeReq.current === id) setDecodeRes({ epoch, status: "error" });
@@ -146,13 +177,13 @@ export function PreviewPanel({
     }, 450);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [matrix, style, logoGrid, logoN, payload, sub.color]);
+  }, [effectiveMatrix, style, logoGrid, logoN, payload, sub.color]);
 
   /* Bump the epoch during render whenever the scanned inputs change, so the
      previous result is derived stale immediately (no effect round-trip). */
   const effectiveSubColor = style.transparentBg ? sub.color : "";
   const [prevScanInputs, setPrevScanInputs] = useState({
-    matrix,
+    matrix: effectiveMatrix,
     style,
     logoGrid,
     logoN,
@@ -160,7 +191,7 @@ export function PreviewPanel({
     subColor: effectiveSubColor,
   });
   const scanInputsChanged =
-    prevScanInputs.matrix !== matrix ||
+    prevScanInputs.matrix !== effectiveMatrix ||
     prevScanInputs.style !== style ||
     prevScanInputs.logoGrid !== logoGrid ||
     prevScanInputs.logoN !== logoN ||
@@ -168,7 +199,7 @@ export function PreviewPanel({
     prevScanInputs.subColor !== effectiveSubColor;
   if (scanInputsChanged) {
     setPrevScanInputs({
-      matrix,
+      matrix: effectiveMatrix,
       style,
       logoGrid,
       logoN,
@@ -181,32 +212,29 @@ export function PreviewPanel({
 
   /* derived: pending while the newest epoch has no result */
   const decode =
-    !matrix || !decodeRes || decodeRes.epoch !== liveEpoch
-      ? matrix
+    !effectiveMatrix || !decodeRes || decodeRes.epoch !== liveEpoch
+      ? effectiveMatrix
         ? { status: "testing" as const }
         : null
       : { status: decodeRes.status, ms: decodeRes.ms };
 
   /* transparent-bg render so the code sits ON the substrate */
   const printedSVG = useMemo(
-    () => (matrix ? renderSVG(matrix, renderOpts("transparent"), 640) : ""),
+    () => (effectiveMatrix ? renderSVG(effectiveMatrix, renderOpts("transparent"), 640) : ""),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [matrix, style, logoGrid, logoN],
+    [effectiveMatrix, style, logoGrid, logoN],
   );
   
-  // Sanitize SVG with DOMPurify for defense-in-depth
-  const printed = useMemo(() => 
-    printedSVG ? DOMPurify.sanitize(printedSVG, { USE_PROFILES: { svg: true, svgFilters: true } }) : "",
-    [printedSVG]
-  );
+  // Sanitize SVG for defense-in-depth
+  const printed = useMemo(() => sanitizeSvg(printedSVG), [printedSVG]);
 
   const subContrast = useMemo(
-    () => (matrix ? contrastRatio(style.fg, sub.color) : 0),
-    [matrix, style.fg, sub.color],
+    () => (effectiveMatrix ? contrastRatio(style.fg, sub.color) : 0),
+    [effectiveMatrix, style.fg, sub.color],
   );
 
   const checks = useMemo<Check[]>(() => {
-    if (!matrix) return [];
+    if (!effectiveMatrix) return [];
     const effectiveBg = style.transparentBg ? sub.color : style.bg;
     const ratio = contrastRatio(style.fg, effectiveBg);
     const polarity = luminance(style.fg) < luminance(effectiveBg);
@@ -242,18 +270,18 @@ export function PreviewPanel({
            and modules should print ≥ 0.4 mm before ink spread closes gaps */
         label: "Print size",
         detail: (() => {
-          const modules = matrix.size + 2 * Math.max(4, style.margin);
+          const modules = effectiveMatrix.size + 2 * Math.max(4, style.margin);
           const mmAt5cm = 50 / modules;
           const minCm = (modules * 0.4) / 10;
           return mmAt5cm >= 0.4
             ? `At 5 cm across, each square prints ${mmAt5cm.toFixed(2)} mm — comfortably scannable from ~50 cm`
             : `Needs ≥ ${minCm.toFixed(1)} cm across (at 5 cm the squares print only ${mmAt5cm.toFixed(2)} mm — below the 0.4 mm floor)`;
         })(),
-        pass: 50 / (matrix.size + 2 * Math.max(4, style.margin)) >= 0.4,
+        pass: 50 / (effectiveMatrix.size + 2 * Math.max(4, style.margin)) >= 0.4,
       },
     ];
     if (style.logo) {
-      const area = logoN > 0 ? (logoN * logoN) / (matrix.size * matrix.size) : 0;
+      const area = logoN > 0 ? (logoN * logoN) / (effectiveMatrix.size * effectiveMatrix.size) : 0;
       const areaPct = Math.round(area * 100);
       if (style.logoMode === "stitch") {
         list.push({
@@ -303,33 +331,34 @@ export function PreviewPanel({
     list.push({
       label: "How busy it is",
       detail:
-        matrix.version <= 10
+        effectiveMatrix.version <= 10
           ? "Nice and simple — scans fast, even when small"
-          : matrix.version <= 20
+          : effectiveMatrix.version <= 20
             ? "A fair bit going on — print it 3 cm wide or bigger"
             : "Very busy — print it large, and always test it first",
-      pass: matrix.version <= 20,
+      pass: effectiveMatrix.version <= 20,
     });
     return list;
-  }, [matrix, style, payload, logoN, inlaySafety, inlayClamped, sub.color, sub.label]);
+  }, [effectiveMatrix, style, payload, logoN, inlaySafety, inlayClamped, sub.color, sub.label]);
 
   const passed = checks.filter((c) => c.pass).length;
   /* fold the real decode test into the headline pass count */
   const totalChecks = checks.length + (decode ? 1 : 0);
   const totalPassed = passed + (decode?.status === "pass" ? 1 : 0);
   const verified =
-    matrix !== null && totalChecks > 0 && totalPassed === totalChecks;
+    effectiveMatrix !== null && totalChecks > 0 && totalPassed === totalChecks;
 
-  const modulePx = matrix ? style.exportPx / (matrix.size + style.margin * 2) : 0;
+  const modulePx = effectiveMatrix ? style.exportPx / (effectiveMatrix.size + style.margin * 2) : 0;
   const printCm = ((style.exportPx / 300) * 2.54).toFixed(1);
 
   const doPng = async (): Promise<Blob | null> => {
-    if (!matrix) return null;
-    const canvas = await renderCanvas(matrix, exportOpts(), style.exportPx);
+    if (!effectiveMatrix) return null;
+    const canvas = await renderCanvas(effectiveMatrix, exportOpts(), style.exportPx);
     return canvasToBlob(canvas);
   };
 
   const onDownloadPng = async () => {
+    if (!effectiveMatrix) return;
     try {
       const blob = await doPng();
       if (!blob) return;
@@ -341,8 +370,8 @@ export function PreviewPanel({
   };
 
   const onDownloadSvg = () => {
-    if (!matrix) return;
-    const blob = new Blob([renderSVG(matrix, exportOpts(), style.exportPx)], {
+    if (!effectiveMatrix) return;
+    const blob = new Blob([renderSVG(effectiveMatrix, exportOpts(), style.exportPx)], {
       type: "image/svg+xml",
     });
     downloadBlob(blob, `${filenameBase}.svg`);
@@ -350,9 +379,9 @@ export function PreviewPanel({
   };
 
   const onDownloadPdf = () => {
-    if (!matrix) return;
+    if (!effectiveMatrix) return;
     try {
-      const pdfBytes = renderPDF(matrix, exportOpts(), {
+      const pdfBytes = renderPDF(effectiveMatrix, exportOpts(), {
         widthMm: style.pdfWidthMm,
         cropMarks: style.pdfCropMarks,
       });
@@ -369,6 +398,7 @@ export function PreviewPanel({
   };
 
   const onCopy = async () => {
+    if (!effectiveMatrix) return;
     try {
       const blob = await doPng();
       if (!blob) return;
@@ -383,6 +413,7 @@ export function PreviewPanel({
     typeof navigator !== "undefined" && typeof navigator.share === "function";
 
   const onShare = async () => {
+    if (!effectiveMatrix) return;
     try {
       const blob = await doPng();
       if (!blob) return;
@@ -410,8 +441,13 @@ export function PreviewPanel({
             <span className="pulse-dot h-2 w-2 rounded-full bg-ok" />
             <h2 className="font-display text-[15px] font-black tracking-tight text-ink">03 · Your QR code</h2>
           </div>
-          {matrix && verified && <Tele tone="ok">✓ ready to scan</Tele>}
-          {matrix && !verified && <Tele tone="warn">check the notes below</Tele>}
+          {hasValidationErrors ? (
+            <Tele tone="danger">fix errors to export</Tele>
+          ) : effectiveMatrix && verified ? (
+            <Tele tone="ok">✓ ready to scan</Tele>
+          ) : effectiveMatrix && !verified ? (
+            <Tele tone="warn">check the notes below</Tele>
+          ) : null}
         </div>
 
         {/* substrate selector */}
@@ -426,7 +462,7 @@ export function PreviewPanel({
                 type="button"
                 aria-pressed={substrate === s.id}
                 onClick={() => setSubstrate(s.id)}
-                className={`flex items-center gap-1.5 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
+                className={`flex min-h-[28px] items-center gap-1.5 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
                   substrate === s.id
                     ? "border-ink bg-ink text-bg shadow-brutal-accent"
                     : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
@@ -441,22 +477,44 @@ export function PreviewPanel({
 
         {/* QR viewport on substrate */}
         <div
-          className={`scan-sweep relative mx-5 mt-3.5 flex items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink p-6 ${sub.cls}`}
+          className={`scan-sweep relative mx-5 mt-3.5 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-5 pb-6 pt-3.5 ${sub.cls}`}
         >
-          <span className="absolute left-3 top-3 z-[2] -rotate-2 border border-ink/25 bg-surface/85 px-2 py-[3px] font-mono text-[8.5px] font-bold uppercase tracking-[0.16em] text-ink-dim">
-            on {sub.label.toLowerCase()} · {sub.finish}
-          </span>
-          {matrix ? (
+          <div className="relative z-[2] mb-3 flex w-full items-center justify-between gap-2">
+            <span className="-rotate-1 border border-ink/25 bg-surface/90 px-2 py-[3px] font-mono text-[8.5px] font-bold uppercase tracking-[0.16em] text-ink-dim">
+              on {sub.label.toLowerCase()} · {sub.finish}
+            </span>
+            {effectiveMatrix && (
+              <button
+                type="button"
+                aria-pressed={loupeOn}
+                aria-label={loupeOn ? "Turn off QR magnifier" : "Magnify QR code"}
+                onClick={onToggleLoupe}
+                className={`inline-flex min-h-[28px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] px-2.5 py-1 font-mono text-[10.5px] font-bold transition-colors ${
+                  loupeOn
+                    ? "border-ink bg-ink text-bg shadow-brutal-accent"
+                    : "border-ink bg-surface/95 text-ink hover:bg-ink hover:text-bg"
+                }`}
+              >
+                <Search size={12} aria-hidden="true" />
+                Magnify
+              </button>
+            )}
+          </div>
+          {effectiveMatrix ? (
             <div className="relative w-full max-w-[300px]">
               <div
-                key={`${payload}:${style.fg}:${style.bg}:${style.transparentBg}:${style.margin}:${style.dotStyle}:${style.cornerStyle}:${style.dotGain}:${style.frameStyle}:${style.frameText}:${style.ec}:${style.logoMode}:${style.logoScale}:${style.logoThreshold}:${style.logoBrightness}:${style.logoContrast}:${style.logoFade}:${style.logoEdge}:${logoN}`}
-                className="qr-pop qr-live"
+                ref={scopeRef}
+                role="img"
+                aria-label={`Live QR code preview on ${sub.label.toLowerCase()} ${sub.finish} for ${payload.length > 80 ? `${payload.slice(0, 77)}…` : payload}`}
+                className={`qr-pop qr-live ${loupeOn ? "touch-none cursor-crosshair" : ""}`}
                 dangerouslySetInnerHTML={{ __html: printed }}
+                onPointerDown={onScopeDown}
                 onPointerMove={onScopeMove}
                 onPointerLeave={onScopeLeave}
               />
               {lens && (
                 <div
+                  data-testid="qr-loupe-lens"
                   className="pointer-events-none absolute z-20 h-[132px] w-[132px] overflow-hidden rounded-full border-[1.5px] border-ink shadow-brutal"
                   style={{ left: lens.x - 66, top: lens.y - 66, background: sub.color }}
                   aria-hidden
@@ -470,25 +528,37 @@ export function PreviewPanel({
                   <span className="absolute left-1/2 top-1/2 h-[1.5px] w-[15px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
                 </div>
               )}
-              {finePointer && !lens && (
+              {loupeOn ? (
                 <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
-                  hover to magnify
+                  tap or drag to move
                 </span>
+              ) : (
+                finePointer &&
+                !lens && (
+                  <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] font-mono text-[8.5px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+                    hover to magnify
+                  </span>
+                )
               )}
             </div>
           ) : (
-            <div className="flex aspect-square w-full max-w-[300px] flex-col items-center justify-center gap-3 rounded-[10px] border-[1.5px] border-dashed border-ink/30 bg-surface/70 text-center backdrop-blur-[1px]">
-              <ScanLine size={28} className="text-accent2" />
-              {validationErrors && validationErrors.length > 0 ? (
-                <div className="flex flex-col items-center gap-1 px-8" role="alert">
-                  {validationErrors.slice(0, 2).map((e) => (
-                    <p key={e} className="text-[13px] font-bold text-ink-dim">
+            <div className="flex aspect-square w-full max-w-[300px] flex-col items-center justify-center gap-3 rounded-[10px] border-[1.5px] border-dashed border-ink/30 bg-surface/70 px-6 text-center backdrop-blur-[1px]">
+              <span className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-line bg-surface2/80 text-accent2">
+                <ScanLine size={20} />
+              </span>
+              {hasValidationErrors ? (
+                <div className="flex flex-col items-center gap-1.5" role="alert">
+                  <p className="text-[13px] font-extrabold leading-snug text-ink">
+                    Fix the highlighted fields above to generate your code.
+                  </p>
+                  {validationErrors!.slice(0, 2).map((e) => (
+                    <p key={e} className="text-[11.5px] font-bold text-danger">
                       {e}
                     </p>
                   ))}
                 </div>
               ) : (
-                <p className="px-8 text-[13px] font-bold text-ink-dim">
+                <p className="px-2 text-[13px] font-bold text-ink-dim">
                   {payload
                     ? "That's too much to fit! Shorten what you're sharing, or turn the Safety level down a little."
                     : "Fill in the form and your code appears here instantly."}
@@ -499,7 +569,7 @@ export function PreviewPanel({
         </div>
 
         {/* 2×2 spec grid */}
-        {matrix && (
+        {effectiveMatrix && (
           <div className="grid grid-cols-2 gap-2 px-5 pt-4">
             <SpecCell
               label="Size when saved"
@@ -523,8 +593,11 @@ export function PreviewPanel({
         )}
 
         {/* scan-safety report */}
-        {matrix && (
-          <div className="mx-5 mt-4 overflow-hidden rounded-[12px] border-[1.5px] border-line">
+        {effectiveMatrix && (
+          <div
+            aria-live="polite"
+            className="mx-5 mt-4 overflow-hidden rounded-[12px] border-[1.5px] border-line"
+          >
             <div className="flex items-center justify-between border-b-[1.5px] border-line bg-surface2/60 px-4 py-2">
               <span className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-ink-muted">
                 <Gauge size={12} /> Scan checks
@@ -570,7 +643,7 @@ export function PreviewPanel({
                     <button
                       type="button"
                       onClick={onAutoFix}
-                      className="ml-auto flex shrink-0 items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.04] active:scale-95"
+                      className="ml-auto flex min-h-[28px] shrink-0 items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.04] active:scale-95"
                     >
                       <Sparkles size={11} /> Fix it for me
                     </button>
@@ -593,39 +666,42 @@ export function PreviewPanel({
         {/* export */}
         <div className="p-5">
           <div className="flex flex-col gap-2.5 sm:flex-row">
-            <Pill onClick={onDownloadPng} disabled={!matrix} className="flex-1">
-              <Download size={15} /> Save image
+            <Pill onClick={onDownloadPng} disabled={!effectiveMatrix} className="flex-1">
+              <Download size={15} aria-hidden="true" /> Save image
             </Pill>
-            <Pill variant="dark" onClick={onDownloadSvg} disabled={!matrix} className="flex-1">
-              <ImageIcon size={15} /> Save SVG
+            <Pill variant="dark" onClick={onDownloadSvg} disabled={!effectiveMatrix} className="flex-1">
+              <ImageIcon size={15} aria-hidden="true" /> Save SVG
             </Pill>
             <Pill
               variant="ghost"
               onClick={onCopy}
-              disabled={!matrix}
+              disabled={!effectiveMatrix}
               title="Copy to clipboard"
+              aria-label="Copy QR code to clipboard"
               className="!px-4"
             >
-              <Copy size={15} />
+              <Copy size={15} aria-hidden="true" />
             </Pill>
             {canShare && (
               <Pill
                 variant="ghost"
                 onClick={onShare}
-                disabled={!matrix}
+                disabled={!effectiveMatrix}
                 title="Send to a friend"
+                aria-label="Share QR code"
                 className="!px-4"
               >
-                <Share2 size={15} />
+                <Share2 size={15} aria-hidden="true" />
               </Pill>
             )}
             <Pill
               variant="ghost"
               onClick={() => setSheet(true)}
-              disabled={!matrix}
+              disabled={!effectiveMatrix}
               title="Open a ready-to-print sheet"
+              aria-label="Print QR code"
             >
-              <Printer size={15} /> <span className="hidden sm:inline">Print it</span>
+              <Printer size={15} aria-hidden="true" /> <span className="hidden sm:inline">Print it</span>
             </Pill>
           </div>
           {proMode && (
@@ -637,10 +713,10 @@ export function PreviewPanel({
                 <Pill
                   variant="dark"
                   onClick={onDownloadPdf}
-                  disabled={!matrix}
+                  disabled={!effectiveMatrix}
                   className="!px-3.5 !py-1.5 !text-[10.5px]"
                 >
-                  <FileText size={13} /> Save PDF
+                  <FileText size={13} aria-hidden="true" /> Save PDF
                 </Pill>
               </div>
               {setStyle && (
@@ -651,9 +727,9 @@ export function PreviewPanel({
                       type="button"
                       onClick={() => setStyle((s) => ({ ...s, pdfWidthMm: mm }))}
                       aria-pressed={style.pdfWidthMm === mm}
-                      className={`rounded-full border-[1.5px] px-2 py-0.5 font-mono text-[9.5px] font-bold transition-all ${
+                      className={`min-h-[28px] rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-[9.5px] font-bold transition-all ${
                         style.pdfWidthMm === mm
-                          ? "border-ink bg-ink text-surface"
+                          ? "border-ink bg-ink text-bg"
                           : "border-line text-ink-muted hover:border-ink hover:text-ink"
                       }`}
                     >
@@ -675,7 +751,15 @@ export function PreviewPanel({
               )}
             </div>
           )}
-          {matrix && (
+          {style.margin < 4 && (
+            <p
+              role="note"
+              className="mt-2.5 rounded-[10px] border border-warn/45 bg-warn/10 px-3 py-2 text-[11px] font-bold leading-snug text-warn"
+            >
+              Preview shows {style.margin} {style.margin === 1 ? "square" : "squares"} — saved files always keep at least a 4-square blank border for scan safety.
+            </p>
+          )}
+          {effectiveMatrix && (
             <p className="mt-2.5 flex items-center justify-between text-[10.5px] font-semibold text-ink-muted">
               <span>
                 Prints about <span className="font-bold text-ink-dim">{printCm} cm</span> wide
@@ -688,11 +772,11 @@ export function PreviewPanel({
         </div>
       </IndustrialCard>
 
-      {matrix && (
+      {effectiveMatrix && (
         <PrintSheet
           open={sheet}
           onOpenChange={setSheet}
-          matrix={matrix}
+          matrix={effectiveMatrix}
           style={style}
           payload={payload}
           logoGrid={logoGrid}
@@ -733,13 +817,12 @@ function PrintSheet({
   const cm = ((style.exportPx / 300) * 2.54).toFixed(1);
   /* print exports always carry the 4-module quiet zone; sanitized like
      every other innerHTML sink (the esc() pass in the renderer is layer 1) */
-  const svg = DOMPurify.sanitize(
+  const svg = sanitizeSvg(
     renderSVG(
       matrix,
       { ...toRenderOptions(style, logoGrid, logoN), margin: Math.max(4, style.margin) },
       640,
     ),
-    { USE_PROFILES: { svg: true, svgFilters: true } },
   );
   const date = new Date().toLocaleDateString(undefined, {
     day: "2-digit",
@@ -757,11 +840,11 @@ function PrintSheet({
   }, [onOpenChange]);
 
   const framed = (width: string, key: string) => (
-    <div className="relative" key={key}>
+    <div className="print-qr-frame relative min-w-0 max-w-full" key={key}>
       {TICKS.map((t) => (
         <span key={t} className={`pointer-events-none absolute h-3.5 w-3.5 border-neutral-400 ${t}`} />
       ))}
-      <div className="qr-live" style={{ width }} dangerouslySetInnerHTML={{ __html: svg }} />
+      <div className="print-qr qr-live max-w-full" style={{ width }} dangerouslySetInnerHTML={{ __html: svg }} />
     </div>
   );
 
@@ -769,8 +852,13 @@ function PrintSheet({
   return (
     <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
       <RadixDialog.Portal>
-        <RadixDialog.Overlay className="print-overlay fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]" />
-        <RadixDialog.Content className="fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-none">
+        <RadixDialog.Overlay className="print-backdrop fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]" />
+        <RadixDialog.Content
+          onClick={(e) => {
+            if (e.target === e.currentTarget) onOpenChange(false);
+          }}
+          className="print-overlay fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-none"
+        >
           <RadixDialog.Title className="sr-only">Print proof sheet</RadixDialog.Title>
           <RadixDialog.Description className="sr-only">
             Paper-size proof of your QR code with a minimum-size scan check.
@@ -839,11 +927,11 @@ function PrintSheet({
                   }
                 />
                 <Meta label="Safety" value={`Level ${style.ec}`} />
-                <Meta label="Blank border" value={`${style.margin} squares`} />
+                <Meta label="Blank border" value={`${Math.max(4, style.margin)} squares`} />
                 <Meta label="Content" value={excerpt} />
               </div>
 
-              <div className="mt-8 flex items-center justify-between gap-3 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-neutral-400">
+              <div className="mt-8 flex items-center justify-between gap-3 font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-neutral-600">
                 <span>Print at 100% scale — never “fit to page”</span>
                 <span>generated locally · nothing sent</span>
               </div>
@@ -858,7 +946,7 @@ function PrintSheet({
 function Meta({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className="min-w-0">
-      <p className="font-mono text-[8.5px] font-bold uppercase tracking-[0.18em] text-neutral-400">
+      <p className="font-mono text-[8.5px] font-bold uppercase tracking-[0.18em] text-neutral-600">
         {label}
       </p>
       <p className="mt-0.5 truncate font-mono text-[11px] font-bold text-neutral-800">{value}</p>

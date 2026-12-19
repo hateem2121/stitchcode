@@ -41,10 +41,11 @@ export function matrixToImageData(
  */
 export function svgToImageData(
   svg: string,
-  opts: { scale?: number; substrateBg?: [number, number, number] } = {},
+  opts: number | { scale?: number; substrateBg?: [number, number, number] } = {},
 ): ImageData {
-  const scale = opts.scale ?? 8;
-  const substrate = opts.substrateBg ?? [255, 255, 255];
+  const scale = typeof opts === "number" ? opts : (opts.scale ?? 8);
+  const substrate: [number, number, number] =
+    typeof opts === "number" ? [255, 255, 255] : (opts.substrateBg ?? [255, 255, 255]);
   const vb = svg.match(/viewBox="0 0 ([0-9.]+) ([0-9.]+)"/);
   if (!vb) throw new Error("svgToImageData: missing viewBox");
   const vw = Number(vb[1]);
@@ -79,6 +80,7 @@ export function svgToImageData(
         data[idx] = rgb[0];
         data[idx + 1] = rgb[1];
         data[idx + 2] = rgb[2];
+        data[idx + 3] = 255;
       }
     }
   };
@@ -137,6 +139,7 @@ export function svgToImageData(
               data[idx] = rgb[0];
               data[idx + 1] = rgb[1];
               data[idx + 2] = rgb[2];
+              data[idx + 3] = 255;
             }
           }
         }
