@@ -240,4 +240,36 @@ describe("PreviewPanel component", () => {
     expect(screen.getByText(/Save PDF/i)).toBeInTheDocument();
     expect(screen.getByText(/Crop marks/i)).toBeInTheDocument();
   });
+
+  it("renders transparency checkerboard in preview viewport and loupe lens when transparentBg is enabled on white substrate", async () => {
+    const user = userEvent.setup();
+    const { container } = render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={{ ...DEFAULT_STYLE, transparentBg: true }}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    const viewport = container.querySelector(".scan-sweep");
+    expect(viewport).toHaveClass("bg-checkerboard");
+    expect(screen.getByText(/transparent · paper/i)).toBeInTheDocument();
+
+    // Opening the loupe lens also applies the transparency checkerboard
+    await user.click(screen.getByRole("button", { name: /Magnify QR code/i }));
+    const lens = screen.getByTestId("qr-loupe-lens");
+    expect(lens).toHaveClass("bg-checkerboard");
+
+    // Switching to Kraft substrate switches away from checkerboard to kraft texture
+    await user.click(screen.getByRole("button", { name: "Kraft" }));
+    expect(viewport).not.toHaveClass("bg-checkerboard");
+    expect(viewport).toHaveClass("sub-kraft");
+    expect(lens).not.toHaveClass("bg-checkerboard");
+  });
 });

@@ -84,8 +84,8 @@ export function resolveCanonicalSiteUrl(config: Pick<ResolvedConfig, "env">): st
 /**
  * Injects the single-source schema.org JSON-LD @graph into index.html and
  * emits sitemap.xml, robots.txt, llms.txt, and llms-full.txt using the
- * canonical site URL (while keeping `base: "./"` intact for Electron and
- * portable builds).
+ * canonical site URL and package version (while keeping `base: "./"` intact
+ * for Electron and portable builds).
  */
 function seoMetadataPlugin(): Plugin {
   let version = "0.0.0";
@@ -114,8 +114,8 @@ function seoMetadataPlugin(): Plugin {
       const manifests: ReadonlyArray<{ fileName: string; source: string }> = [
         { fileName: "sitemap.xml", source: buildSitemapXml(siteUrl) },
         { fileName: "robots.txt", source: buildRobotsTxt(siteUrl) },
-        { fileName: "llms.txt", source: buildLlmsTxt(siteUrl) },
-        { fileName: "llms-full.txt", source: buildLlmsFullTxt(siteUrl) },
+        { fileName: "llms.txt", source: buildLlmsTxt(version, siteUrl) },
+        { fileName: "llms-full.txt", source: buildLlmsFullTxt(version, siteUrl) },
       ];
       for (const manifest of manifests) {
         this.emitFile({
