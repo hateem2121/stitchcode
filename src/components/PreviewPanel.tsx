@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import * as RadixDialog from "@radix-ui/react-dialog";
+import { Dialog as RadixDialog } from "radix-ui";
 import DOMPurify from "dompurify";
 import { decodeQR } from "../lib/decode";
 import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2 } from "lucide-react";

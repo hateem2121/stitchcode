@@ -1,5 +1,5 @@
 import { useId } from "react";
-import * as Tabs from "@radix-ui/react-tabs";
+import { Tabs } from "radix-ui";
 import {
   Link as LinkIcon,
   Type as TypeIcon,

@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
-import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
+import { defineConfig, type Plugin } from "vite";
+import react, { reactCompilerPreset } from "@vitejs/plugin-react";
+import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 
 /**
@@ -8,7 +9,7 @@ import tailwindcss from "@tailwindcss/vite";
  * the manual bump in the worker source could (and did) drift behind
  * releases, leaving PWA users on stale caches.
  */
-function serviceWorkerVersionPlugin() {
+function serviceWorkerVersionPlugin(): Plugin {
   let version = "0.0.0";
   let template = "";
   return {
@@ -18,11 +19,21 @@ function serviceWorkerVersionPlugin() {
       version = JSON.parse(readFileSync("./package.json", "utf8")).version;
       template = readFileSync("./scripts/sw.template.js", "utf8");
     },
-    generateBundle() {
+    generateBundle(_options, bundle) {
+      const precache = [
+        "./",
+        "./index.html",
+        "./manifest.webmanifest",
+        ...Object.keys(bundle)
+          .filter((name) => /\.(js|css|wasm)$/i.test(name) && name !== "sw.js")
+          .map((name) => `./${name}`),
+      ];
       this.emitFile({
         type: "asset",
         fileName: "sw.js",
-        source: template.replace("__SW_VERSION__", `v${version}`),
+        source: template
+          .replace("__SW_VERSION__", `v${version}`)
+          .replace("__PRECACHE_ASSETS__", JSON.stringify(precache)),
       });
     },
   };
@@ -33,14 +44,14 @@ function serviceWorkerVersionPlugin() {
  * an inline HMR/react-refresh preamble that CSP would block — so during
  * `vite` (serve mode only) this plugin swaps the meta tag for a relaxed one.
  */
-function devCspPlugin() {
+function devCspPlugin(): Plugin {
   return {
     name: "stitchcode-dev-csp",
     apply: "serve",
     transformIndexHtml(html) {
       return html.replace(
         /<meta http-equiv="Content-Security-Policy"[^>]*>/,
-        '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\' blob:; style-src \'self\' \'unsafe-inline\'; img-src \'self\' blob: data:; font-src \'self\'; connect-src \'self\' ws: http://localhost:* http://127.0.0.1:*; base-uri \'self\'; object-src \'none\';" />',
+        '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\' \'wasm-unsafe-eval\' blob:; style-src \'self\' \'unsafe-inline\'; img-src \'self\' blob: data:; font-src \'self\' data:; connect-src \'self\' ws: http://localhost:* http://127.0.0.1:*; base-uri \'self\'; object-src \'none\';" />',
       );
     },
   };
@@ -48,11 +59,10 @@ function devCspPlugin() {
 
 export default defineConfig({
   plugins: [
-    react({
-      // React Compiler v1 — automatic memoisation (keeps Babel in the
-      // pipeline just for this plugin; Oxc handles the rest).
-      babel: { plugins: [["babel-plugin-react-compiler", {}]] },
-    }),
+    react(),
+    // React Compiler v1 — @vitejs/plugin-react v6 moved default transforms to Oxc
+    // and removed its inline `babel` option; @rolldown/plugin-babel runs the compiler.
+    babel({ presets: [reactCompilerPreset()] }),
     tailwindcss(),
     devCspPlugin(),
     serviceWorkerVersionPlugin(),
@@ -72,15 +82,12 @@ export default defineConfig({
         index: "index.html",
       },
       output: {
-        // Whole-path-segment matching (the old substring `includes` also
-        // captured unrelated packages). jsQR group disappears with the
-        // barcode-detector swap.
-        advancedChunks: {
+        codeSplitting: {
           groups: [
             { name: "vendor-react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: "vendor-motion", test: /node_modules[\\/](motion|framer-motion)[\\/]/ },
-            { name: "vendor-ui", test: /node_modules[\\/](@radix-ui|lucide-react|@dnd-kit)[\\/]/ },
-            { name: "vendor-qr", test: /node_modules[\\/](qrcode|dompurify|barcode-detector|zxing-wasm)[\\/]/ },
+            { name: "vendor-ui", test: /node_modules[\\/](radix-ui|@radix-ui|lucide-react)[\\/]/ },
+            { name: "vendor-qr", test: /node_modules[\\/](qrcode|dompurify|barcode-detector|zxing-wasm|fflate)[\\/]/ },
           ],
         },
       },

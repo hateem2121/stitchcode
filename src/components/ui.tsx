@@ -9,8 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import * as RadixSelect from "@radix-ui/react-select";
-import * as RadixTooltip from "@radix-ui/react-tooltip";
+import { Select as RadixSelect, Tooltip as RadixTooltip } from "radix-ui";
 import { Check, ChevronDown, Info, AlertTriangle, CheckCircle2 } from "lucide-react";
 import { isValidHex } from "../lib/qr";
 
