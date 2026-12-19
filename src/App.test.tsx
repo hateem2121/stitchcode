@@ -289,4 +289,124 @@ describe("App component & progressive disclosure", () => {
     expect(screen.getByRole("button", { name: "Theme control" })).toBeInTheDocument();
     consoleError.mockRestore();
   });
+
+  it("gates scrollIntoView on prefers-reduced-motion and updates live on media query toggle", async () => {
+    let matches = false;
+    const listeners = new Set<(e: MediaQueryListEvent) => void>();
+    window.matchMedia = vi.fn((query: string) => ({
+      get matches() {
+        return query.includes("prefers-reduced-motion") ? matches : false;
+      },
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
+        if (typeof cb === "function") listeners.add(cb as (e: MediaQueryListEvent) => void);
+      },
+      removeEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
+        if (typeof cb === "function") listeners.delete(cb as (e: MediaQueryListEvent) => void);
+      },
+      dispatchEvent: () => true,
+    })) as unknown as typeof window.matchMedia;
+
+    const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+
+    await openVault();
+    await vaultSet("history", [
+      {
+        id: "hist-scroll",
+        ts: Date.now() - 4000,
+        type: "url",
+        forms: { ...DEFAULT_FORMS, url: "https://scroll.example.com" },
+        style: DEFAULT_STYLE,
+        payload: "https://scroll.example.com",
+      },
+    ]);
+
+    render(<App />);
+    const restoreBtn = await screen.findByTitle("Restore this build");
+
+    fireEvent.click(screen.getByRole("button", { name: /Open the studio/i }));
+    expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "smooth" });
+
+    act(() => {
+      matches = true;
+      listeners.forEach((cb) => cb({ matches: true } as MediaQueryListEvent));
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Open the studio/i }));
+    expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto" });
+
+    fireEvent.click(screen.getByRole("button", { name: /See the tips/i }));
+    expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto" });
+
+    fireEvent.click(restoreBtn);
+    expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto" });
+  }, 15_000);
+
+  it("suppresses hover and tap transforms under reduced motion", async () => {
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: () => true,
+    })) as unknown as typeof window.matchMedia;
+
+    render(<App />);
+    await act(async () => {});
+
+    const openStudioBtn = screen.getByRole("button", { name: /Open the studio/i });
+    const randomThemeBtn = screen.getByRole("button", { name: "Random theme" });
+    const themeBtn = document.querySelector('header button[aria-label^="Switch to "]') as HTMLElement;
+    expect(themeBtn).not.toBeNull();
+
+    for (const btn of [openStudioBtn, randomThemeBtn, themeBtn]) {
+      fireEvent.mouseEnter(btn);
+      fireEvent.pointerEnter(btn);
+      fireEvent.pointerDown(btn);
+      expect(btn.style.transform).toBe("");
+      fireEvent.pointerUp(btn);
+      fireEvent.mouseLeave(btn);
+    }
+  }, 15_000);
+
+  it("switches between Single code and Batch CSV without .reveal wrappers and positions loupe with translate3d", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    const workspaceContainer = document.querySelector("#studio > .space-y-6");
+    expect(workspaceContainer).not.toBeNull();
+    expect(workspaceContainer?.querySelectorAll(".reveal").length).toBe(0);
+
+    // Enable Print Pro and toggle Batch CSV <-> Single code
+    await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
+    await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
+    expect(screen.getByText(/Load 3-row demo/i)).toBeInTheDocument();
+    expect(workspaceContainer?.querySelectorAll(".reveal").length).toBe(0);
+
+    await user.click(screen.getByRole("radio", { name: /Single code/i }));
+    expect(screen.getByPlaceholderText("your-site.com")).toBeInTheDocument();
+    expect(workspaceContainer?.querySelectorAll(".reveal").length).toBe(0);
+
+    // Magnify loupe uses translate3d instead of left/top inline offsets
+    await user.click(screen.getByRole("button", { name: /Magnify QR code/i }));
+    const lens = screen.getByTestId("qr-loupe-lens");
+    expect(lens).toHaveClass("left-0", "top-0");
+    expect(lens.style.transform).toMatch(/^translate3d\(/);
+    expect(lens.style.left).toBe("");
+    expect(lens.style.top).toBe("");
+
+    const innerQr = lens.querySelector(".qr-live") as HTMLElement | null;
+    expect(innerQr).not.toBeNull();
+    expect(innerQr).toHaveClass("left-0", "top-0");
+    expect(innerQr?.style.transform).toMatch(/^translate3d\(/);
+    expect(innerQr?.style.left).toBe("");
+    expect(innerQr?.style.top).toBe("");
+  }, 15_000);
 });

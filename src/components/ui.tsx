@@ -129,6 +129,7 @@ export function Pill({
   "aria-label"?: string;
   "aria-pressed"?: boolean;
 }) {
+  const reduced = usePrefersReducedMotion();
   const base =
     "inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[13px] font-extrabold uppercase tracking-[0.08em] border-[1.5px] border-ink transition-colors select-none";
   const variants = {
@@ -144,8 +145,8 @@ export function Pill({
       aria-pressed={ariaPressed}
       disabled={disabled}
       onClick={onClick}
-      whileHover={disabled ? undefined : { scale: 1.03, y: -1 }}
-      whileTap={disabled ? undefined : { scale: 0.96 }}
+      whileHover={disabled || reduced ? undefined : { scale: 1.03, y: -1 }}
+      whileTap={disabled || reduced ? undefined : { scale: 0.96 }}
       transition={{ type: "spring", stiffness: 400, damping: 25 }}
       className={`${base} ${variants} ${
         disabled ? "cursor-not-allowed opacity-40" : "cursor-pointer"

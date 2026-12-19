@@ -144,6 +144,7 @@ export default function App() {
 /* Header with quick-theme selector                                    */
 /* ------------------------------------------------------------------ */
 function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => void }) {
+  const reduced = usePrefersReducedMotion();
   const [progress, setProgress] = useState(0);
   useEffect(() => {
     let raf = 0;
@@ -208,8 +209,8 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                   aria-label={`Switch to ${t.name} theme`}
                   aria-pressed={theme === t.id}
                   onClick={() => onTheme(t.id)}
-                  whileHover={{ scale: 1.12 }}
-                  whileTap={{ scale: 0.9 }}
+                  whileHover={reduced ? undefined : { scale: 1.12 }}
+                  whileTap={reduced ? undefined : { scale: 0.9 }}
                   transition={{ type: "spring", stiffness: 500, damping: 24 }}
                   className={`relative h-6 w-6 overflow-hidden rounded-full border-[1.5px] ${
                     theme === t.id ? "border-ink ring-2 ring-accent ring-offset-1 ring-offset-bg" : "border-ink/40"
@@ -234,8 +235,8 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                   const others = THEMES.filter((t) => t.id !== theme);
                   onTheme(others[Math.floor(Math.random() * others.length)].id);
                 }}
-                whileHover={{ scale: 1.12, rotate: 12 }}
-                whileTap={{ scale: 0.9, rotate: -12 }}
+                whileHover={reduced ? undefined : { scale: 1.12, rotate: 12 }}
+                whileTap={reduced ? undefined : { scale: 0.9, rotate: -12 }}
                 transition={{ type: "spring", stiffness: 500, damping: 24 }}
                 className="ml-0.5 flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink"
               >
@@ -412,13 +413,14 @@ function Opener() {
             <br />
             <span className="relative inline-block">
               <span className="relative z-10">first try,</span>
-              <motion.span
-                initial={{ scaleX: 0 }}
-                animate={{ scaleX: 1 }}
-                transition={{ delay: 0.45, type: "spring", stiffness: 120, damping: 20 }}
-                className="absolute inset-x-0 bottom-[0.08em] z-0 h-[0.28em] origin-left bg-accent"
-                style={{ transform: "skewX(-8deg)" }}
-              />
+              <span className="pointer-events-none absolute inset-x-0 bottom-[0.08em] z-0 h-[0.28em] -skew-x-[8deg]">
+                <motion.span
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{ delay: 0.45, type: "spring", stiffness: 120, damping: 20 }}
+                  className="block h-full w-full origin-left bg-accent"
+                />
+              </span>
             </span>
             <br />
             every time.
@@ -429,12 +431,18 @@ function Opener() {
             real scanner before you print it.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3.5">
-            <Pill onClick={() => document.getElementById("studio")?.scrollIntoView?.({ behavior: "smooth" })}>
+            <Pill
+              onClick={() =>
+                document.getElementById("studio")?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth" })
+              }
+            >
               Open the studio <ArrowDown size={14} />
             </Pill>
             <Pill
               variant="ghost"
-              onClick={() => document.getElementById("checklist")?.scrollIntoView?.({ behavior: "smooth" })}
+              onClick={() =>
+                document.getElementById("checklist")?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth" })
+              }
             >
               <ScanLine size={14} /> See the tips
             </Pill>
@@ -452,9 +460,9 @@ function Opener() {
             initial={{ opacity: 0, y: 30, rotate: -8 }}
             animate={{ opacity: 1, y: 0, rotate: -4 }}
             transition={{ type: "spring", stiffness: 90, damping: 16 }}
-            className="animate-floaty relative w-[330px]"
-            style={{ ["--fl-rot" as string]: "-4deg" }}
+            className="relative w-[330px]"
           >
+            <div className="animate-floaty relative">
             <div className="absolute -left-8 top-10 h-full w-full rounded-[16px] border-[1.5px] border-ink bg-accent2" />
             <div
               ref={cardRef}
@@ -480,7 +488,7 @@ function Opener() {
                     type="button"
                     onClick={() => setSpec(p.id)}
                     aria-pressed={spec === p.id}
-                    className={`min-h-[28px] rounded-full border-[1.5px] px-3 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.12em] transition-all ${
+                    className={`min-h-[28px] rounded-full border-[1.5px] px-3 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.12em] transition-[color,background-color,border-color,box-shadow] ${
                       spec === p.id
                         ? "border-ink bg-ink text-white shadow-brutal-accent"
                         : "border-neutral-300 text-neutral-500 hover:border-ink hover:text-neutral-800"
@@ -501,6 +509,7 @@ function Opener() {
             </div>
             <div className="absolute -right-6 -top-5 rotate-6 rounded-full border-[1.5px] border-ink bg-accent px-3.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-accent-ink shadow-brutal-sm">
               scans ✓
+            </div>
             </div>
           </motion.div>
         </Reveal>
@@ -526,6 +535,7 @@ function getInitialStudioMode(): StudioMode {
 
 function Workbench() {
   const toast = useToast();
+  const reduced = usePrefersReducedMotion();
   const [studioMode, setStudioMode] = useState<StudioMode>(getInitialStudioMode);
   const [workspace, setWorkspace] = useState<WorkspaceView>("single");
   const [type, setType] = useState<QRType>("url");
@@ -739,7 +749,7 @@ function Workbench() {
         ? "Build restored — switched to Print Pro so all controls are visible"
         : "Build restored from history",
     );
-    document.getElementById("studio")?.scrollIntoView?.({ behavior: "smooth" });
+    document.getElementById("studio")?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth" });
   };
 
   const removeItem = (id: string) => {
@@ -843,10 +853,10 @@ function Workbench() {
       <div className="space-y-6">
         {proMode && workspace === "batch" ? (
           <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-            <Reveal className="min-w-0">
+            <div className="min-w-0">
               <BatchPanel style={style} />
-            </Reveal>
-            <Reveal className="min-w-0">
+            </div>
+            <div className="min-w-0">
               <StylePanel
                 style={style}
                 setStyle={setStyle}
@@ -856,11 +866,11 @@ function Workbench() {
                 inlayClamped={inlayClamped}
                 proMode={proMode}
               />
-            </Reveal>
+            </div>
           </div>
         ) : (
           <>
-            <Reveal>
+            <div>
               <ContentForms
                 type={type}
                 setType={setType}
@@ -869,10 +879,10 @@ function Workbench() {
                 validation={validation}
                 proMode={proMode}
               />
-            </Reveal>
+            </div>
             {/* on desktop the live proof sits side-by-side with the style settings */}
             <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-              <Reveal className="min-w-0">
+              <div className="min-w-0">
                 <StylePanel
                   style={style}
                   setStyle={setStyle}
@@ -882,8 +892,8 @@ function Workbench() {
                   inlayClamped={inlayClamped}
                   proMode={proMode}
                 />
-              </Reveal>
-              <Reveal className="min-w-0">
+              </div>
+              <div className="min-w-0">
                 <PreviewPanel
                   payload={payload}
                   matrix={matrix}
@@ -898,7 +908,7 @@ function Workbench() {
                   onAutoFix={autoFix}
                   proMode={proMode}
                 />
-              </Reveal>
+              </div>
             </div>
           </>
         )}

@@ -339,11 +339,26 @@ body {
   animation: popin 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
 }
 @keyframes pulse-dot {
-  0%, 100% { opacity: 1; box-shadow: 0 0 0 0 var(--t-glow); }
-  50% { opacity: 0.55; box-shadow: 0 0 0 5px transparent; }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+@keyframes pulse-dot-ring {
+  0% { transform: scale(1); opacity: 0.75; }
+  50% { transform: scale(2.4); opacity: 0; }
+  100% { transform: scale(2.4); opacity: 0; }
 }
 .pulse-dot {
+  position: relative;
   animation: pulse-dot 1.8s ease-in-out infinite;
+}
+.pulse-dot::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  background: var(--t-glow);
+  pointer-events: none;
+  animation: pulse-dot-ring 1.8s ease-in-out infinite;
 }
 @keyframes spin-slow {
   to { transform: rotate(360deg); }
@@ -362,14 +377,15 @@ body {
 }
 /* Periodic scan sweep across the live proof */
 @keyframes scan-sweep {
-  0% { top: -20%; opacity: 0; }
+  0% { transform: translateY(-100%); opacity: 0; }
   7% { opacity: 1; }
-  24% { top: 104%; opacity: 0; }
-  100% { top: 104%; opacity: 0; }
+  24% { transform: translateY(520%); opacity: 0; }
+  100% { transform: translateY(520%); opacity: 0; }
 }
 .scan-sweep::after {
   content: "";
   position: absolute;
+  top: 0;
   left: 5%;
   right: 5%;
   height: 20%;
@@ -380,6 +396,8 @@ body {
     color-mix(in srgb, var(--t-accent2) 32%, transparent),
     transparent
   );
+  opacity: 0;
+  transform: translateY(-100%);
   animation: scan-sweep 7.5s ease-in-out 2.4s infinite;
   pointer-events: none;
   z-index: 1;
@@ -429,13 +447,18 @@ body {
   .animate-drift,
   .qr-pop,
   .pulse-dot,
-  .scan-sweep::after,
   .reveal,
   .reveal.is-in,
   .stagger > *,
   .stagger.is-in > * {
     animation: none;
     opacity: 1;
+  }
+  .scan-sweep::after,
+  .pulse-dot::after {
+    animation: none;
+    display: none;
+    opacity: 0;
   }
   .qr-slider::-webkit-slider-thumb,
   .qr-slider::-webkit-slider-thumb:hover,

@@ -326,7 +326,7 @@ export function Anatomy() {
                     onClick={() => setActive(pt.id)}
                     aria-pressed={on}
                     aria-label={pt.name}
-                    className={`absolute z-10 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.5px] transition-all duration-200 ${
+                    className={`absolute z-10 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.5px] transition-[transform,color,background-color,border-color,box-shadow] duration-200 ${
                       on
                         ? "scale-125 border-ink bg-accent shadow-brutal-sm"
                         : "border-bg bg-ink hover:scale-110 hover:bg-accent2"
@@ -353,7 +353,7 @@ export function Anatomy() {
             return (
               <div
                 key={pt.id}
-                className={`rounded-[12px] border-[1.5px] transition-all ${
+                className={`rounded-[12px] border-[1.5px] transition-[color,background-color,border-color,box-shadow] ${
                   on ? "border-ink bg-surface shadow-brutal" : "border-line bg-surface/60 hover:border-ink/60"
                 }`}
               >
