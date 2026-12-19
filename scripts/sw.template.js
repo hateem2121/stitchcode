@@ -96,7 +96,9 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         } catch {
-          const hit = (await caches.match(request)) || (await caches.match("./index.html"));
+          const hit =
+            (await caches.match(request, { ignoreVary: true })) ||
+            (await caches.match("./index.html", { ignoreVary: true }));
           return (
             hit ||
             new Response("Offline and no cached copy yet — connect once, then reload.", {
@@ -111,10 +113,12 @@ self.addEventListener("fetch", (event) => {
   }
 
   /* Everything else (scripts, styles, fonts, wasm): serve from cache, refill
-     from same-origin on cache miss */
+     from same-origin on cache miss. ignoreVary prevents servers emitting
+     Vary: Origin / Accept-Encoding from breaking precached crossorigin
+     module scripts and @font-face lookups when offline. */
   event.respondWith(
     (async () => {
-      const hit = await caches.match(request);
+      const hit = await caches.match(request, { ignoreVary: true });
       if (hit) return hit;
       const response = await fetch(request);
       if (response.ok && response.type === "basic") {

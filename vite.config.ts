@@ -25,7 +25,14 @@ function serviceWorkerVersionPlugin(): Plugin {
         "./index.html",
         "./manifest.webmanifest",
         ...Object.keys(bundle)
-          .filter((name) => /\.(js|css|wasm)$/i.test(name) && name !== "sw.js")
+          .filter(
+            (name) =>
+              name !== "sw.js" &&
+              (/\.(js|css|wasm)$/i.test(name) ||
+                /(?:^|\/)(?:inter-latin-wght|jetbrains-mono-latin-\d+)-normal-[^/]+\.woff2$/i.test(
+                  name,
+                )),
+          )
           .map((name) => `./${name}`),
       ];
       this.emitFile({

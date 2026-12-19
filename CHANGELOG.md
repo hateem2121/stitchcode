@@ -9,6 +9,40 @@ and this project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.ht
 > "Changed" means things that work differently now, and "Security" means
 > safety repairs.
 
+## [1.4.0] — 2026-12-19
+
+True offline-first decoding, compact vector output, and a progressive-disclosure **Print Pro** workspace for apparel, packaging, and press-ready production.
+
+### Fixed — offline decoding, SVG geometry & v1.3.0 regressions
+- **100% offline ZXing WASM decoding:** `zxing_reader.wasm` is now bundled locally in `dist/assets/` and precached by the service worker instead of fetching from jsDelivr CDN at runtime; `decodeImageData()` now throws `DecodeUnavailableError` when no decoder backend is available instead of falsely reporting a scan failure
+- **Service-worker cache pruning & offline reload:** `pruneCaches()` now matches `v`-prefixed versions (`/^v?\d+\.\d+\.\d+$/`) and compares semver numerically; `fetch` matches precached assets with `{ ignoreVary: true }` so `Vary: Origin` headers on `<script type="module" crossorigin>` and `@font-face` never break offline reloads, while precaching the app shell, JS, CSS, Latin `.woff2` fonts, and local WASM binary
+- **True hollow finders & transparent-safe Stitch:** transparent exports now draw hollow finder rings with `evenodd` fill rules instead of painting solid dark squares, punch exact geometric quiet centers for light modules in transparent Stitch mode, and skip base dark modules inside active logo areas
+- **False HTTP warning & URL default:** bare domains like `example.com` no longer trigger the "Plain HTTP" warning (only explicit `http://` does); default URL updated to `https://stitchcode.run`
+- **Active React Compiler v1:** wired `@rolldown/plugin-babel` with `reactCompilerPreset()` for Vite 8 + `@vitejs/plugin-react` 6 so React Compiler memoization actually runs in production builds (previously a silent no-op)
+- **RS-block safety UI wiring:** `useLogoGrid` now exposes `inlaySafety` and `clamped` so StylePanel, PreviewPanel, and History thumbnails surface live weakest Reed-Solomon block budget percentages and auto-clamping feedback
+
+### Added
+- **Progressive-disclosure `Studio | Print Pro` toggle** (persisted in `localStorage` under `stitchcode:mode`, defaulting to clean `Studio`; auto-activates `Print Pro` when restoring a saved GS1, framed, or dot-gain build from history)
+- **Transparent paper toggle** (available in Studio & Print Pro) with substrate-aware contrast checks
+- **Compact merged `<path>` SVG output:** contiguous dark module runs merge into minimal SVG `<path>` elements, cutting stitched SVGs from ~5,000 `<rect>` nodes down to under 20 paths for fast Illustrator / Figma / Inkscape editing
+- **GS1 Digital Link 1.6/1.7 (Print Pro):** 8th payload tab with GS1 check-digit validation, GTIN-8/12/13/14 normalization, canonical `/01/<GTIN-14>/22/<CPV>/10/<LOT>/21/<SERIAL>?17=<YYMMDD>` URI builder, and one-tap `"Garment hangtag"` starter
+- **CTA Frames & Captions (Print Pro):** `None | Bottom | Top | Box` call-to-action strips placed strictly outside the 4-module quiet zone so scan reliability is untouched
+- **ISO/IEC 15415:2024 Dot-Gain compensation (Print Pro):** `0–12%` dark-module inset for screen printing, knitwear, cotton, and flexo ink spread, verified by round-trip decode tests
+- **Zero-dependency Vector PDF 1.4 exporter (Print Pro):** pure TypeScript `src/lib/pdf.ts` generating exact-millimetre `MediaBox`/`TrimBox`, optional 3 mm bleed + 8 registration crop marks, even-odd hollow finders, merged module paths, and WinAnsi Helvetica-Bold captions
+- **Offline Batch CSV/TSV → ZIP engine (Print Pro):** generate up to 500 QR codes (SVG, PNG, PDF, or SVG+PNG) locally with `fflate` DEFLATE ZIP, raw URL or GS1 Digital Link mapping, filename sanitization, logo raster caching, optional decode verification, AbortSignal cancel, and formula-safe `manifest.csv`
+- **Playwright E2E smoke suite (`npm run test:e2e`) & CI job:** verifies zero outbound requests, zero CSP/console errors, forced local `zxing_reader.wasm` decoding under strict CSP, offline Service Worker reload + decode, and Print Pro PDF/Batch ZIP output
+
+### Changed
+- **Dec 2026 stack refresh:** Node 26 LTS (`node:26-alpine` & `nginx-unprivileged:1.31-alpine` digest-pinned), Vite 8.4, Vitest 5.1, TypeScript 6.0, Electron 45.8, ESLint 10.17, Tailwind CSS 4.3, Motion 15, unified `radix-ui` 1.9, `barcode-detector` 3.2, `dompurify` 3.5, `lucide-react` 1.94, and SHA-pinned GitHub Actions (`checkout@v7`, `setup-node@v7`, `upload-artifact@v6`, `codeql-action@v4`)
+- Removed unused runtime dependencies (`@dnd-kit/*`, `canvas-confetti`, `date-fns`) and legacy individual `@radix-ui/react-*` packages
+
+### Security
+- Added `'wasm-unsafe-eval'` to CSP `script-src` in `index.html`, `nginx.conf` (plus `application/wasm` gzip), and `electron/main.cjs` so local WebAssembly decoding runs under strict CSP with zero `'unsafe-eval'`
+- Hardened Electron `BrowserWindow` with explicit `sandbox: true` and strict `distRoot` path containment in the `app://` custom protocol handler
+- CI `osv` job now gates on `npm audit --omit=dev --audit-level=moderate` (0 production vulnerabilities) alongside full lockfile OSV scanning
+
+[1.4.0]: https://github.com/RUN-APPAREL/stitchcode/releases/tag/v1.4.0
+
 ## [1.3.0] — 2026-10-17
 
 A production-readiness release: every layer audited, modernized, and re-verified.

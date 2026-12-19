@@ -64,4 +64,50 @@ describe("sw.template.js cache pruning", () => {
     ]);
     expect(kept).toEqual(["stitchcode-v1.3.0", "stitchcode-v1.4.0"]);
   });
+
+  it("matches precached module/font assets with ignoreVary so Vary: Origin headers never break offline reload", async () => {
+    const src = readFileSync(resolve(process.cwd(), "scripts/sw.template.js"), "utf8")
+      .replace("__SW_VERSION__", "v1.4.0")
+      .replace("__PRECACHE_ASSETS__", JSON.stringify(["./", "./index.html"]));
+
+    const matchCalls: Array<{ opts: unknown }> = [];
+    const listeners = new Map<string, (e: unknown) => void>();
+    const selfMock = {
+      location: { origin: "http://localhost:4173" },
+      registration: { navigationPreload: null },
+      clients: { claim: async () => {} },
+      skipWaiting: () => {},
+      addEventListener: (type: string, fn: (e: unknown) => void) => listeners.set(type, fn),
+    };
+    const fakeResponse = { ok: true, status: 200 };
+    const cachesMock = {
+      keys: async () => [],
+      delete: async () => true,
+      open: async () => ({ add: async () => {}, put: async () => {} }),
+      match: async (_req: unknown, opts?: unknown) => {
+        matchCalls.push({ opts });
+        return opts && (opts as { ignoreVary?: boolean }).ignoreVary ? fakeResponse : undefined;
+      },
+    };
+
+    const run = new Function("self", "caches", src);
+    run(selfMock, cachesMock);
+
+    const onFetch = listeners.get("fetch");
+    expect(onFetch).toBeDefined();
+    let responded: Promise<unknown> | undefined;
+    onFetch!({
+      request: {
+        method: "GET",
+        mode: "cors",
+        url: "http://localhost:4173/assets/index-abc.js",
+      },
+      respondWith: (p: Promise<unknown>) => {
+        responded = p;
+      },
+    });
+    const res = await responded;
+    expect(res).toBe(fakeResponse);
+    expect(matchCalls[0]?.opts).toEqual({ ignoreVary: true });
+  });
 });

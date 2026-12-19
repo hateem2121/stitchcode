@@ -10,6 +10,8 @@ export default tseslint.config([
     "dist",
     "dist-electron",
     "coverage",
+    "playwright-report",
+    "test-results",
     // Vendored reference implementation (kept verbatim, excluded from lint)
     "src/lib/qrcodegen",
   ]),
@@ -31,6 +33,8 @@ export default tseslint.config([
       "src/**/*.test.tsx",
       "src/test/**/*.ts",
       "vitest.config.ts",
+      "playwright.config.ts",
+      "e2e/**/*.ts",
     ],
     languageOptions: {
       globals: { ...globals.browser, ...globals.node },

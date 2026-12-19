@@ -1,0 +1,212 @@
+import { readFileSync } from "node:fs";
+import { expect, test, type Page } from "@playwright/test";
+
+const ALLOWED_ORIGINS = new Set(["http://localhost:4173", "http://127.0.0.1:4173"]);
+
+function attachTelemetryGuards(page: Page) {
+  const outbound: string[] = [];
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+
+  page.on("request", (req) => {
+    const url = req.url();
+    if (url.startsWith("data:") || url.startsWith("blob:") || url.startsWith("about:")) {
+      return;
+    }
+    try {
+      const origin = new URL(url).origin;
+      if (!ALLOWED_ORIGINS.has(origin)) {
+        outbound.push(url);
+      }
+    } catch {
+      outbound.push(url);
+    }
+  });
+
+  page.on("console", (msg) => {
+    const text = msg.text();
+    if (msg.type() === "error" || /Content Security Policy|Refused to/i.test(text)) {
+      consoleErrors.push(`[${msg.type()}] ${text}`);
+    }
+  });
+
+  page.on("pageerror", (err) => {
+    pageErrors.push(err.message);
+  });
+
+  return { outbound, consoleErrors, pageErrors };
+}
+
+test.describe("StitchCode Studio E2E", () => {
+  test("zero outbound network requests and zero CSP/console errors on default Studio", async ({
+    page,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+
+    await page.goto("/");
+
+    // Default progressive disclosure posture: Studio mode hides Print Pro controls
+    await expect(page.getByRole("radio", { name: "Studio", exact: true })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    await expect(page.getByRole("tab", { name: /GS1/i })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Save PDF/i })).toHaveCount(0);
+
+    // Real decode check succeeds on default code
+    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
+
+  test("decodes with local bundled zxing_reader.wasm under strict CSP when BarcodeDetector is absent", async ({
+    page,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+    const wasmResponses: Array<{ url: string; status: number }> = [];
+
+    page.on("response", (res) => {
+      if (/zxing_reader.*\.wasm$/i.test(res.url())) {
+        wasmResponses.push({ url: res.url(), status: res.status() });
+      }
+    });
+
+    await page.addInitScript(() => {
+      delete (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector;
+    });
+
+    await page.goto("/");
+    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+    // Edit the URL so the local ZXing WASM path actually re-decodes a fresh QR matrix
+    const linkInput = page.getByLabel(/Your link/i);
+    await linkInput.fill("https://stitchcode.run/local-wasm-csp-check");
+    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+    expect(wasmResponses.length).toBeGreaterThan(0);
+    expect(wasmResponses.every((r) => r.status === 200 && r.url.startsWith("http://localhost:4173/"))).toBe(
+      true,
+    );
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
+
+  test("reloads and decodes completely offline via precached Service Worker", async ({
+    context,
+    page,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+
+    await page.addInitScript(() => {
+      delete (window as unknown as { BarcodeDetector?: unknown }).BarcodeDetector;
+    });
+
+    await page.goto("/");
+    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+    // Wait for SW registration, activation, and active control over this client
+    await page.evaluate(async () => {
+      const reg = await navigator.serviceWorker.ready;
+      if (!navigator.serviceWorker.controller) {
+        await new Promise<void>((resolve) => {
+          navigator.serviceWorker.addEventListener("controllerchange", () => resolve(), {
+            once: true,
+          });
+          setTimeout(resolve, 3000);
+        });
+      }
+      return Boolean(reg.active);
+    });
+
+    // Reload once online if needed so the SW controls navigation cleanly
+    const controlled = await page.evaluate(() => Boolean(navigator.serviceWorker.controller));
+    if (!controlled) {
+      await page.reload({ waitUntil: "networkidle" });
+    }
+
+    // Cut the network and verify full reload + fresh QR decode works 100% offline
+    await context.setOffline(true);
+    try {
+      await page.reload({ waitUntil: "domcontentloaded" });
+      expect(await page.evaluate(() => navigator.onLine)).toBe(false);
+
+      const linkInput = page.getByLabel(/Your link/i);
+      await expect(linkInput).toBeVisible({ timeout: 10_000 });
+      await linkInput.fill("https://stitchcode.run/offline-sw-verified");
+      await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+    } finally {
+      await context.setOffline(false);
+    }
+
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
+
+  test("Print Pro end-to-end: GS1 Digital Link, transparent bg, CTA frame, Vector PDF & Batch CSV ZIP", async ({
+    page,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+
+    await page.goto("/");
+
+    // Unlock Print Pro mode
+    await page.getByRole("radio", { name: "Print Pro", exact: true }).click();
+    await expect(page.getByRole("tab", { name: /GS1/i })).toBeVisible();
+
+    // Load GS1 Garment hangtag starter and verify canonical Digital Link URI + scan check
+    await page.getByRole("tab", { name: /GS1/i }).click();
+    await page.getByRole("button", { name: /Garment hangtag/i }).click();
+    await expect(
+      page.getByText("https://id.runapparel.com/01/09506000134352/22/AW26/10/LOT42/21/SN0001"),
+    ).toBeVisible();
+    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+    // Enable transparent paper + Bottom CTA frame and confirm code still scans
+    await page.getByRole("checkbox", { name: /Transparent paper/i }).check();
+    await page.getByRole("radio", { name: "Bottom", exact: true }).click();
+    await expect(page.getByLabel("Frame caption text")).toBeVisible();
+    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+    // Trigger Save PDF and verify exact %PDF-1.4 binary header & structure
+    const [pdfDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: /Save PDF/i }).click(),
+    ]);
+    expect(pdfDownload.suggestedFilename()).toMatch(/\.pdf$/i);
+    const pdfPath = await pdfDownload.path();
+    expect(pdfPath).toBeTruthy();
+    const pdfText = readFileSync(pdfPath!).toString("latin1");
+    expect(pdfText.startsWith("%PDF-1.4\n")).toBe(true);
+    expect(pdfText).toContain("/MediaBox");
+    expect(pdfText).toContain("/TrimBox");
+    expect(pdfText).toContain("%%EOF");
+
+    // Switch to Batch CSV workspace, load 3-row demo, build ZIP, assert PK header
+    await page.getByRole("radio", { name: "Batch CSV", exact: true }).click();
+    await page.getByRole("button", { name: /Load 3-row demo/i }).click();
+    await expect(page.getByText(/3 rows ready/i)).toBeVisible();
+
+    const [zipDownload] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: /Build & download ZIP/i }).click(),
+    ]);
+    expect(zipDownload.suggestedFilename()).toMatch(/\.zip$/i);
+    const zipPath = await zipDownload.path();
+    expect(zipPath).toBeTruthy();
+    const zipBytes = readFileSync(zipPath!);
+    // ZIP local file header magic: PK\x03\x04
+    expect(zipBytes[0]).toBe(0x50);
+    expect(zipBytes[1]).toBe(0x4b);
+    expect(zipBytes[2]).toBe(0x03);
+    expect(zipBytes[3]).toBe(0x04);
+    await expect(page.getByText(/3 of 3 generated/i)).toBeVisible();
+
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
+});

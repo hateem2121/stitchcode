@@ -94,17 +94,19 @@ flowchart LR
 
 | Feature | What it means in plain words |
 |---|---|
-| **7 ways to share** | Links, messages, Wi-Fi, contact cards, e-mail, texts, phone numbers |
-| **Stitch a picture in** | A photo or logo becomes part of the code — from a tiny badge to 100% full-bleed |
+| **7 ways to share (+ GS1 in Print Pro)** | Links, messages, Wi-Fi, contact cards, e-mail, texts, phone numbers — plus GS1 Digital Link hangtags in Print Pro |
+| **Stitch a picture in** | A photo or logo becomes part of the code — from a tiny badge to 100% full-bleed, with live Reed-Solomon safety checks |
 | **Three art styles** | Photo-soft (dither), comic-screen (halftone), or razor-crisp |
+| **Transparent paper & compact SVG** | True hollow corners and merged vector `<path>` exports ready for Illustrator, Figma, or Inkscape |
+| **Print Pro mode** | Flip on Print Pro for CTA frames, ISO/IEC 15415:2024 dot-gain ink compensation, exact-mm vector PDF (with crop marks & 3 mm bleed), and offline Batch CSV → ZIP |
 | **Five colour themes** | Whole studio re-skins instantly; choice is remembered on the device |
 | **Paper & fabric previews** | See the code on paper, kraft, knit, cotton or nylon before printing |
 | **Print-shop magnifier** | Hover the proof to inspect single dots, like a loupe |
-| **Scan-safety report** | Border, contrast, colours and density are checked while typing |
-| **Real decode test** | The app scans the code back itself and reports ✓ or ✗ |
+| **Scan-safety report** | Border, contrast, colours, print size and density are checked while typing |
+| **Real decode test** | The app scans the code back itself using a bundled local WASM decoder and reports ✓ or ✗ |
 | **Print proof sheet** | Crop-marked, true-size sheet with a 2 cm minimum check |
-| **Saved builds** | History lives only on the device — close the tab, come back, it's there |
-| **Works offline** | Zero network calls once loaded; fonts and scanner travel with the app |
+| **Saved builds** | Encrypted IndexedDB history lives only on the device (with optional passphrase lock) |
+| **Works 100% offline** | Zero outbound network calls; fonts, service worker, and WASM scanner all travel with the app |
 
 ---
 
@@ -207,18 +209,22 @@ stitchcode/
 │   ├── main.tsx            ← lights on (fonts bundled locally)
 │   ├── index.css           ← the five theme wardrobes
 │   ├── components/         ← the visible parts
-│   │   ├── ContentForms    ← "what it says"
-│   │   ├── StylePanel      ← "make it yours" + picture stitching
-│   │   ├── PreviewPanel    ← live proof, scan report, exports
+│   │   ├── ContentForms    ← "what it says" (+ GS1 Digital Link in Print Pro)
+│   │   ├── StylePanel      ← "make it yours", stitching, frames & dot gain
+│   │   ├── PreviewPanel    ← live proof, scan report, PNG/SVG/PDF exports
+│   │   ├── BatchPanel      ← offline Batch CSV/TSV → ZIP workspace
 │   │   ├── Sections        ← tips, anatomy lesson, questions
 │   │   └── ui              ← buttons, toasts, tooltips
 │   └── lib/                ← the clever bits (all offline)
-│       ├── qr              ← encoder + stitch/inlay renderers
-│       ├── useLogoGrid     ← picture → 0/1 map
-│       ├── decode          ← the real scanner (lazy-loaded)
-│       ├── payloads        ← the 7 ways to share
+│       ├── qr              ← encoder + compact SVG / Canvas stitch & inlay renderers
+│       ├── pdf             ← zero-dependency exact-mm vector PDF 1.4 writer
+│       ├── batch           ← offline CSV/TSV parser & fflate ZIP generator
+│       ├── useLogoGrid     ← picture → 0/1 map + RS-block safety gate
+│       ├── decode          ← local bundled ZXing-WASM / BarcodeDetector scanner
+│       ├── payloads        ← the 7 ways to share + GS1 Digital Link 1.6/1.7
 │       ├── themes          ← the five wardrobes
 │       └── sample          ← the bundled sample picture
+├── e2e/                    ← Playwright offline, CSP & local-WASM E2E tests
 ├── docs/                   ← illustrated guides
 │   └── assets/banner.svg   ← the banner (also the social-preview image)
 ├── wiki/                   ← wiki pages (make wiki-init publishes them)
@@ -245,7 +251,7 @@ flowchart LR
 
 - **No account, no tracker, no analytics.** Fonts and the scanner are bundled
   inside the app.
-- **History and theme choice** live only in the browser's local storage.
+- **Saved history** lives only on your device in encrypted IndexedDB (with an optional passphrase lock); theme and Studio/Print Pro preferences stay in localStorage.
 - Found something scary? The [security policy](./SECURITY.md) explains the
   private way to report it.
 
@@ -262,9 +268,9 @@ flowchart LR
 | Read the wiki | [the wiki](https://github.com/RUN-APPAREL/stitchcode/wiki) |
 | See what changed when | [CHANGELOG.md](./CHANGELOG.md) |
 
-The robots already know what to do: pushing to `main` runs the checks,
-publishes the Pages site, and tagging `v1.2.3` builds a Release **and** a
-Docker image.
+The robots already know what to do: pushing to `main` runs lint, typecheck,
+unit tests, Playwright offline/CSP E2E tests, publishes the Pages site, and
+tagging `v1.4.0` builds a Release **and** a Docker image.
 
 ---
 
