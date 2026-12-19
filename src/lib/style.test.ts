@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import * as qr from "./qr";
+import { maxSafeInlayN } from "./qrSafety";
 import {
   DEFAULT_STYLE,
   logoResolution,
@@ -136,7 +137,11 @@ describe("style.ts", () => {
         margin: 2,
       };
       const expectedMatrix = qr.createMatrix("https://example.com", style.ec);
-      const expectedN = qr.logoRegionModules(expectedMatrix.size, 0.3);
+      const expectedN = qr.logoRegionModules(
+        expectedMatrix.size,
+        0.3,
+        maxSafeInlayN(expectedMatrix, style.ec),
+      );
 
       const svg = await renderStyledSVG("https://example.com", style, 96);
 

@@ -225,6 +225,33 @@ describe("ContentForms component", () => {
     expect(screen.getByText(/Plain HTTP/i)).toBeInTheDocument();
   });
 
+  it("renders GS1 Digital Link tab and live check-digit warning in Print Pro mode", () => {
+    render(
+      <ToastProvider>
+        <ContentForms
+          type="gs1"
+          setType={setType}
+          forms={{
+            ...forms,
+            gs1: {
+              domain: "id.runapparel.com",
+              gtin: "9506000134359",
+              cpv: "",
+              lot: "",
+              serial: "",
+              expiry: "",
+            },
+          }}
+          patch={patch}
+          proMode
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByRole("tab", { name: /GS1/i })).toBeInTheDocument();
+    expect(screen.getByText(/Garment hangtag/i)).toBeInTheDocument();
+    expect(screen.getByText(/should be 2/i)).toBeInTheDocument();
+  });
+
   it("renders semantic url, email, and tel input types across forms", () => {
     const { rerender } = render(
       <ToastProvider>

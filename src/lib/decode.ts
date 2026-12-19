@@ -3,8 +3,11 @@
  *
  * Uses the native BarcodeDetector API when the browser provides it and falls
  * back to the `barcode-detector` ponyfill (ZXing-C++ compiled to WASM) where
- * it doesn't (Firefox, Safari < 17 / disabled-by-default). The WASM payload
- * (~1 MB) is dynamically imported so it never sits on the critical path.
+ * it doesn't (Firefox, Safari, Linux/Windows Chromium & Electron).
+ *
+ * Offline-first invariant: the `.wasm` binary is bundled locally via Vite's
+ * `?url` asset import and wired through `prepareZXingModule`, so the decoder
+ * NEVER fetches from jsDelivr or any external CDN.
  *
  * If the code doesn't read at normal polarity, one inverted pass is tried —
  * some exports legitimately use a light-on-dark palette.
@@ -20,15 +23,55 @@ interface BarcodeDetectorLike {
 
 type BarcodeDetectorCtor = new (options: { formats: string[] }) => BarcodeDetectorLike;
 
+/** Thrown when the decoder backend cannot initialize or run (e.g. WASM blocked
+ *  by CSP) — distinct from returning `null` (which means the decoder ran cleanly
+ *  and found no readable QR code). */
+export class DecodeUnavailableError extends Error {
+  constructor(message = "QR decoder backend is unavailable", options?: { cause?: unknown }) {
+    super(message, options);
+    this.name = "DecodeUnavailableError";
+  }
+}
+
 let detectorPromise: Promise<BarcodeDetectorLike> | null = null;
+let wasmBinaryOverride: ArrayBuffer | null = null;
+
+/** Reset the cached detector instance (used by tests and configuration hooks). */
+export function resetDecoderCache(): void {
+  detectorPromise = null;
+}
+
+/** Supply raw `zxing_reader.wasm` bytes directly (used in Node/Vitest where
+ *  `fetch()` cannot read local filesystem asset URLs) and reset the cache. */
+export function configureZXingBinary(binary: ArrayBuffer | null): void {
+  wasmBinaryOverride = binary;
+  detectorPromise = null;
+}
 
 function getDetector(): Promise<BarcodeDetectorLike> {
   detectorPromise ??= (async () => {
     const native = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
     if (native) return new native({ formats: ["qr_code"] });
-    const { BarcodeDetector } = await import("barcode-detector");
+
+    const [{ BarcodeDetector, prepareZXingModule }, { default: localWasmUrl }] = await Promise.all([
+      import("barcode-detector/ponyfill"),
+      import("zxing-wasm/reader/zxing_reader.wasm?url"),
+    ]);
+
+    prepareZXingModule({
+      overrides: wasmBinaryOverride
+        ? { wasmBinary: wasmBinaryOverride }
+        : {
+            locateFile: (path: string, prefix: string) =>
+              path.endsWith(".wasm") ? localWasmUrl : prefix + path,
+          },
+    });
+
     return new BarcodeDetector({ formats: ["qr_code"] });
-  })();
+  })().catch((err) => {
+    detectorPromise = null;
+    throw new DecodeUnavailableError("Failed to initialize local QR decoder", { cause: err });
+  });
   return detectorPromise;
 }
 
@@ -44,15 +87,15 @@ function invert(image: ImageData): ImageData {
 }
 
 export async function decodeQR(image: ImageData): Promise<string | null> {
+  const detector = await getDetector();
   try {
-    const detector = await getDetector();
     const found = await detector.detect(image);
     if (found.length > 0) return found[0].rawValue;
     const inverted = await detector.detect(invert(image));
     if (inverted.length > 0) return inverted[0].rawValue;
     return null;
-  } catch {
-    // Decoder unavailable (e.g. WASM blocked) — report "cannot decode".
-    return null;
+  } catch (err) {
+    if (err instanceof DecodeUnavailableError) throw err;
+    throw new DecodeUnavailableError("QR decoder failed during scan", { cause: err });
   }
 }

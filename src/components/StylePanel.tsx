@@ -1,7 +1,9 @@
 import { useId, useRef, useState } from "react";
 import { ArrowDownUp, Upload, Trash2, TriangleAlert, Palette, Sparkles } from "lucide-react";
-import type { ECLevel, DotStyle, CornerStyle, LogoEdge } from "../lib/qr";
+import type { ECLevel, DotStyle, CornerStyle, LogoEdge, FrameStyle } from "../lib/qr";
 import { EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
+import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
+import { sanitizePdfText } from "../lib/pdf";
 import type { StyleState } from "../lib/style";
 import { SAMPLE_LOGO_URL } from "../lib/sample";
 import { ColorField, IndustrialCard, Pill, Seg, SelectField, SliderRow, Tele, Tip, useToast } from "./ui";
@@ -22,6 +24,9 @@ export function StylePanel({
   setStyle,
   mergePct,
   logoWarning,
+  inlaySafety,
+  inlayClamped,
+  proMode = false,
 }: {
   style: StyleState;
   setStyle: (fn: (s: StyleState) => StyleState) => void;
@@ -29,6 +34,12 @@ export function StylePanel({
   mergePct: number | null;
   /** diagnostic when the uploaded mark can't produce a visible merge */
   logoWarning?: string | null;
+  /** per-Reed-Solomon-block assessment in inlay mode */
+  inlaySafety?: InlaySafety | null;
+  /** true when inlay scale was capped by maxSafeInlayN */
+  inlayClamped?: boolean;
+  /** reveals Print Pro frame & ISO 15415:2024 dot-gain controls */
+  proMode?: boolean;
 }) {
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -37,6 +48,7 @@ export function StylePanel({
   const cornerStyleId = useId();
   const mixStyleId = useId();
   const logoEdgeId = useId();
+  const frameStyleId = useId();
   const patch = (p: Partial<StyleState>) => setStyle((s) => ({ ...s, ...p }));
 
   const applyLogo = (logo: string, doneMsg: string) => {
@@ -82,15 +94,29 @@ export function StylePanel({
         {/* colours */}
         <div className="grid grid-cols-2 gap-3">
           <ColorField label="Code colour" value={style.fg} onChange={(v) => patch({ fg: v })} />
-          <ColorField label="Paper colour" value={style.bg} onChange={(v) => patch({ bg: v })} />
+          <div className={style.transparentBg ? "pointer-events-none opacity-45" : ""}>
+            <ColorField label="Paper colour" value={style.bg} onChange={(v) => patch({ bg: v })} />
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => patch({ fg: style.bg, bg: style.fg })}
-          className="mt-2.5 inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
-        >
-          <ArrowDownUp size={12} aria-hidden="true" /> Swap colours
-        </button>
+        <div className="mt-2.5 flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => patch({ fg: style.bg, bg: style.fg, transparentBg: false })}
+            className="inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
+          >
+            <ArrowDownUp size={12} aria-hidden="true" /> Swap colours
+          </button>
+          <label className="flex cursor-pointer items-center gap-2 text-[11.5px] font-bold text-ink-dim">
+            <input
+              type="checkbox"
+              checked={style.transparentBg}
+              onChange={(e) => patch({ transparentBg: e.target.checked })}
+              className="h-4 w-4 accent-[var(--t-accent)]"
+            />
+            Transparent paper
+            <Tip text="Exports without a solid background rectangle (true hollow finders + clear quiet zone) — ideal for printing on coloured fabrics, stickers, or hangtags." />
+          </label>
+        </div>
 
         {/* presets */}
         <div className="mt-4">
@@ -373,6 +399,27 @@ export function StylePanel({
                   <p className="flex items-center gap-1.5 text-[11px] font-bold text-ok">
                     ✓ Safe at any size — the whole code sits on top of your picture
                   </p>
+                ) : inlaySafety ? (
+                  <p
+                    className={`flex items-center gap-1.5 text-[11px] font-bold ${
+                      !inlaySafety.ok
+                        ? "text-danger"
+                        : inlaySafety.worstBlockPct >= 55
+                          ? "text-warn"
+                          : "text-ok"
+                    }`}
+                  >
+                    {!inlaySafety.ok ? (
+                      <>
+                        <TriangleAlert size={12} /> {inlaySafety.reason}
+                      </>
+                    ) : (
+                      <>
+                        ✓ Uses {Math.round(inlaySafety.worstBlockPct)}% of weakest correction block
+                        {inlayClamped ? ` (auto-capped at safe ${WORST_BLOCK_BUDGET_PCT}% limit)` : ""}
+                      </>
+                    )}
+                  </p>
                 ) : (
                   mergePct !== null && (
                     <p
@@ -418,6 +465,59 @@ export function StylePanel({
             </p>
           )}
         </div>
+
+        {/* Print Pro: CTA frame & ISO/IEC 15415:2024 dot-gain compensation */}
+        {proMode && (
+          <div className="mt-5 space-y-4 rounded-[12px] border-[1.5px] border-ink/25 bg-surface2/55 p-3.5">
+            <div>
+              <span id={frameStyleId} className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+                Frame & caption
+                <Tip text="Adds a call-to-action strip strictly outside the 4-module quiet zone so scanning is never affected." />
+              </span>
+              <Seg<FrameStyle>
+                aria-labelledby={frameStyleId}
+                value={style.frameStyle}
+                onChange={(v) => patch({ frameStyle: v })}
+                options={[
+                  { value: "none", label: "None" },
+                  { value: "bottom", label: "Bottom" },
+                  { value: "top", label: "Top" },
+                  { value: "box", label: "Box" },
+                ]}
+              />
+              {style.frameStyle !== "none" && (
+                <div className="mt-2.5">
+                  <input
+                    value={style.frameText}
+                    maxLength={32}
+                    onChange={(e) => patch({ frameText: e.target.value })}
+                    aria-label="Frame caption text"
+                    placeholder="SCAN ME"
+                    className="w-full rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-1.5 text-[12.5px] font-bold text-ink shadow-brutal-sm"
+                  />
+                  {sanitizePdfText(style.frameText).hadUnsupportedChars && (
+                    <p className="mt-1.5 text-[10.5px] font-bold text-warn">
+                      PDF captions use Latin-1 Helvetica — emoji/non-Latin characters appear in PNG/SVG only.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div>
+              <SliderRow
+                label="Ink spread (dot gain)"
+                tip="ISO/IEC 15415:2024 Print Growth compensation — slightly insets dark squares so ink bleeding on porous cotton, knit, or flexo presses doesn't close gaps. Try 4–8% for fabric."
+                value={Math.round(style.dotGain * 100)}
+                min={0}
+                max={12}
+                step={1}
+                onChange={(v) => patch({ dotGain: v / 100 })}
+                format={(v) => (v === 0 ? "Off" : `−${v}%`)}
+              />
+            </div>
+          </div>
+        )}
 
         {/* export size */}
         <div className="mt-5">

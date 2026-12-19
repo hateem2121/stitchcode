@@ -4,7 +4,7 @@ Guidance for contributors and coding agents working in this repository.
 
 ## Environment
 
-- **Node.js**: Pinned to Node 24 in `.nvmrc` (`engines.node >= 22`).
+- **Node.js**: Pinned to Node 26 in `.nvmrc` (`engines.node >= 22.12`).
 - **Install dependencies**: Use `npm ci` to install exact versions from `package-lock.json`.
 
 ## Local Verification Commands
@@ -47,7 +47,7 @@ docker run --rm stitchcode:local nginx -t
   - `electron/**`
   - `package.json`
   - `package-lock.json`
-  - `vite.config.js`
+  - `vite.config.ts`
   - `tsconfig.electron.json`
   - `public/icons/**`
   - `.github/workflows/**`

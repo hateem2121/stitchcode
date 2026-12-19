@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   buildPayload,
+  buildGs1DigitalLink,
+  gs1CheckDigit,
+  normalizeGtin14,
   normalizeUrl,
   sanitizeText,
   validate,
@@ -426,6 +429,64 @@ describe("payloads.ts", () => {
       expect(summarize("email", { ...baseForm, email: { ...baseForm.email, to: "a@b.com" } })).toBe("a@b.com");
       expect(summarize("sms", { ...baseForm, sms: { ...baseForm.sms, number: "1234567" } })).toBe("1234567");
       expect(summarize("phone", { ...baseForm, phone: "+123456" })).toBe("+123456");
+    });
+  });
+
+  describe("GS1 Digital Link 1.6/1.7", () => {
+    it("computes GS1 Mod-10 check digits and pads GTIN-8/12/13/14 to 14 digits", () => {
+      expect(gs1CheckDigit("950600013435")).toBe(2);
+      expect(normalizeGtin14("9638-5074")).toEqual({ ok: true, gtin14: "00000096385074" });
+      expect(normalizeGtin14("036000291452")).toEqual({ ok: true, gtin14: "00036000291452" });
+      expect(normalizeGtin14("9506000134352")).toEqual({ ok: true, gtin14: "09506000134352" });
+      expect(normalizeGtin14("10614141000415")).toEqual({ ok: true, gtin14: "10614141000415" });
+    });
+
+    it("rejects invalid GTIN check digits and reports the expected check digit", () => {
+      const res = normalizeGtin14("9506000134359");
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.expectedCheckDigit).toBe(2);
+        expect(res.reason).toContain("2");
+      }
+      const issues = validate("gs1", {
+        ...DEFAULT_FORMS,
+        gs1: {
+          domain: "id.runapparel.com",
+          gtin: "9506000134359",
+          cpv: "",
+          lot: "",
+          serial: "",
+          expiry: "",
+        },
+      });
+      expect(issues[0]).toContain("2");
+    });
+
+    it("builds GS1 Digital Link URI with strict 01 -> 22 -> 10 -> 21 -> ?17= order", () => {
+      const uri = buildGs1DigitalLink({
+        domain: "id.runapparel.com/",
+        gtin: "9506000134352",
+        cpv: "V2",
+        lot: "LOT 42",
+        serial: "SN/001",
+        expiry: "2027-12-31",
+      });
+      expect(uri).toBe(
+        "https://id.runapparel.com/01/09506000134352/22/V2/10/LOT%2042/21/SN%2F001?17=271231",
+      );
+      expect(
+        buildPayload("gs1", {
+          ...DEFAULT_FORMS,
+          gs1: {
+            domain: "id.runapparel.com",
+            gtin: "9506000134352",
+            cpv: "",
+            lot: "BATCH-A",
+            serial: "",
+            expiry: "",
+          },
+        }),
+      ).toBe("https://id.runapparel.com/01/09506000134352/10/BATCH-A");
     });
   });
 });

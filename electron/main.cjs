@@ -24,7 +24,7 @@ const isAppUrl = createIsAppUrl(DEV_URL);
 
 const CSP =
   "default-src 'self'; " +
-  "script-src 'self' blob:; " +
+  "script-src 'self' 'wasm-unsafe-eval' blob:; " +
   "style-src 'self' 'unsafe-inline'; " +
   "img-src 'self' data: blob:; " +
   "font-src 'self' data:; " +
@@ -74,6 +74,7 @@ function createWindow() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
       webSecurity: true,
       allowRunningInsecureContent: false,
       spellcheck: false,

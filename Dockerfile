@@ -5,7 +5,7 @@
 # ------------------------------------------------------------------
 
 # Step 1 — the oven (build-time only; tag-pinned is acceptable here)
-FROM node:25-alpine AS bake
+FROM node:26-alpine AS bake
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -15,7 +15,7 @@ RUN npm run build -- --base=./
 
 # Step 2 — the shop window. nginx-unprivileged runs as UID 101 and listens
 # on 8080 — no root process anywhere in the final image.
-FROM nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e
+FROM nginx/nginx-unprivileged:1.31-alpine@sha256:49e1d0154e09907c0042c8ac6c48b760c3f1a36d0859bbe29be7738134d794b8
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=bake /app/dist /usr/share/nginx/html
 EXPOSE 8080

@@ -153,10 +153,12 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     );
     const nginxCspMatch = nginxConf.match(/add_header\s+Content-Security-Policy\s+"([^"]+)"/);
 
-    expect(htmlCspMatch?.[1]).toContain("script-src 'self' blob:");
+    expect(htmlCspMatch?.[1]).toContain("script-src 'self' 'wasm-unsafe-eval' blob:");
     expect(htmlCspMatch?.[1]).not.toMatch(/script-src[^;]*unsafe-inline/);
-    expect(nginxCspMatch?.[1]).toContain("script-src 'self' blob:");
+    expect(htmlCspMatch?.[1]).not.toMatch(/script-src[^;]*'unsafe-eval'/);
+    expect(nginxCspMatch?.[1]).toContain("script-src 'self' 'wasm-unsafe-eval' blob:");
     expect(nginxCspMatch?.[1]).not.toMatch(/script-src[^;]*unsafe-inline/);
+    expect(nginxCspMatch?.[1]).not.toMatch(/script-src[^;]*'unsafe-eval'/);
   });
 
   it("excludes web crawler discovery files from Electron packaging", () => {

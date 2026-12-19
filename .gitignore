@@ -6,6 +6,8 @@ node_modules/
 # Production / Build output
 dist/
 dist-electron/
+playwright-report/
+test-results/
 
 # Internal tooling / planning artifacts
 .superpowers/

@@ -9,11 +9,14 @@ import {
   logoToGrid,
   binarizeLogoRgba,
   clearLogoRasterCaches,
+  buildMergedRuns,
+  layoutMetrics,
   type LogoEdge,
   type DotStyle,
   type CornerStyle,
   type QRRenderOptions,
 } from "./qr";
+import { DEFAULT_STYLE } from "./style";
 
 describe("qr.ts", () => {
   describe("createMatrix", () => {
@@ -563,18 +566,31 @@ describe("qr.ts", () => {
               r: pendingArc.r,
               fill: fillStyle,
             });
-          } else if (pendingArcTo.length === 4) {
-            const [right, top, , bottom, rad] = pendingArcTo[0];
-            const [, , left] = pendingArcTo[1];
-            ops.push({
-              kind: "roundRect",
-              x: left,
-              y: top,
-              w: right - left,
-              h: bottom - top,
-              rx: rad,
-              fill: fillStyle,
-            });
+          } else if (pendingArcTo.length >= 4 && pendingArcTo.length % 4 === 0) {
+            for (let g = 0; g < pendingArcTo.length; g += 4) {
+              const [right, top, , bottom, rad] = pendingArcTo[g];
+              const [, , left] = pendingArcTo[g + 1];
+              if (rad === 0) {
+                ops.push({
+                  kind: "rect",
+                  x: left,
+                  y: top,
+                  w: right - left,
+                  h: bottom - top,
+                  fill: fillStyle,
+                });
+              } else {
+                ops.push({
+                  kind: "roundRect",
+                  x: left,
+                  y: top,
+                  w: right - left,
+                  h: bottom - top,
+                  rx: rad,
+                  fill: fillStyle,
+                });
+              }
+            }
           }
           pendingArc = null;
           pendingArcTo = [];
@@ -702,6 +718,10 @@ describe("qr.ts", () => {
                   expect(sv.h).toBeCloseTo(0.62, 2);
                   expect(cv.w).toBeCloseTo(0.62 * s, 4);
                   expect(cv.h).toBeCloseTo(0.62 * s, 4);
+                } else if (sv.h > 2) {
+                  // Hollow even-odd square finder subpaths (7×7, 5×5, 3×3) — no seam overlap
+                  expect(cv.w / s).toBeCloseTo(sv.w, 2);
+                  expect(cv.h / s).toBeCloseTo(sv.h, 2);
                 } else {
                   // Square module / functional / inlay horizontal run: SVG is len×1, Canvas adds 0.5px overlap
                   expect(sv.h).toBe(1);
@@ -728,9 +748,13 @@ describe("qr.ts", () => {
       ]);
 
       const squareOps = parseSvgOps(renderSVG(matrix, squareOpts, px));
-      const finderSquare = squareOps.filter((op) => op.kind === "roundRect");
+      // Square finders are hollow even-odd 7×7, 5×5, 3×3 subpaths with rx=0
+      const finderSquare = squareOps.filter(
+        (op): op is Extract<RecordedOp, { kind: "rect" }> =>
+          op.kind === "rect" && op.w === op.h && (op.w === 7 || op.w === 5 || op.w === 3),
+      );
       expect(finderSquare).toHaveLength(9);
-      expect(finderSquare.map((op) => op.rx)).toEqual([0, 0, 0, 0, 0, 0, 0, 0, 0]);
+      expect(finderSquare.map((op) => op.w)).toEqual([7, 5, 3, 7, 5, 3, 7, 5, 3]);
     });
 
     it("skips light stitch lattice dots when bg is transparent in both SVG and Canvas", async () => {
@@ -752,8 +776,10 @@ describe("qr.ts", () => {
       const transparentSvgOps = parseSvgOps(renderSVG(matrix, transparentStitch, px));
       const transparentCanvasOps = await recordCanvasOps(matrix, transparentStitch, px);
 
-      // Transparent stitch omits light data-module lattice dots
-      expect(transparentSvgOps.length).toBeLessThan(opaqueSvgOps.length);
+      // Transparent stitch omits light data-module lattice dots (zero light circles, fewer total circles)
+      const opaqueCircles = opaqueSvgOps.filter((op) => op.kind === "circle");
+      const transparentCircles = transparentSvgOps.filter((op) => op.kind === "circle");
+      expect(transparentCircles.length).toBeLessThan(opaqueCircles.length);
       expect(transparentCanvasOps.length).toBe(transparentSvgOps.length);
 
       const lightCircles = transparentSvgOps.filter(
@@ -774,6 +800,163 @@ describe("qr.ts", () => {
 
       const roundedSvg = renderSVG(matrix, { ...baseOpts, dotStyle: "rounded" }, 512);
       expect(roundedSvg).not.toContain('shape-rendering="crispEdges"');
+    });
+
+    it("merges square modules and full-bleed stitch halftones into compact <path> elements", () => {
+      const m = createMatrix("https://stitchcode.run/compact-svg-test", "H");
+      const logoN = logoRegionModules(m.size, 1);
+      const N = logoN * 3;
+      const logoGrid = new Uint8Array(N * N);
+      for (let i = 0; i < logoGrid.length; i++) logoGrid[i] = i % 2;
+
+      const svg = renderSVG(
+        m,
+        {
+          ...baseOpts,
+          bg: "#ffffff",
+          logoGrid,
+          logoN,
+          logoRes: 3,
+          logoMode: "stitch",
+        },
+        512,
+      );
+      const rectCount = (svg.match(/<rect\b/g) ?? []).length;
+      const pathCount = (svg.match(/<path\b/g) ?? []).length;
+      expect(rectCount).toBeLessThan(20);
+      expect(pathCount).toBeGreaterThanOrEqual(2);
+      expect(svg).toContain('fill-rule="evenodd"');
+    });
+
+    it("renders hollow even-odd finder rings on transparent backgrounds with zero transparent fills", () => {
+      const m = createMatrix("https://stitchcode.run", "M");
+      const svg = renderSVG(m, { ...baseOpts, bg: "transparent" }, 512);
+      expect(svg).toContain('fill-rule="evenodd"');
+      expect(svg).not.toContain('fill="transparent"');
+    });
+
+    it("clears light data-module centers in transparent stitch mode", () => {
+      const m = createMatrix("https://stitchcode.run", "H");
+      const logoN = logoRegionModules(m.size, 0.5);
+      const N = logoN * 3;
+      // Worst-case all-dark logo on transparent bg
+      const allDark = new Uint8Array(N * N).fill(1);
+      const svg = renderSVG(
+        m,
+        {
+          ...baseOpts,
+          bg: "transparent",
+          logoGrid: allDark,
+          logoN,
+          logoRes: 3,
+          logoMode: "stitch",
+        },
+        512,
+      );
+      expect(svg).not.toContain('fill="transparent"');
+      expect(svg).toContain('fill-rule="evenodd"');
+    });
+
+    it("applies ISO 15415:2024 dotGain inset to dark square modules", () => {
+      const m = createMatrix("https://stitchcode.run", "M");
+      const svg = renderSVG(m, { ...baseOpts, bg: "#ffffff", dotGain: 0.08 }, 512);
+      // 1 - 0.08 = 0.92 module width/height
+      expect(svg).toMatch(/h0?\.92v0?\.92/);
+    });
+
+    it("buildMergedRuns merges contiguous horizontal dark runs per row", () => {
+      const grid = [
+        [1, 1, 0, 1],
+        [0, 1, 1, 1],
+      ];
+      const runs = buildMergedRuns(4, 2, (x, y) => grid[y][x] === 1);
+      expect(runs).toEqual([
+        { x: 0, y: 0, w: 2 },
+        { x: 3, y: 0, w: 1 },
+        { x: 1, y: 1, w: 3 },
+      ]);
+    });
+
+    it("layoutMetrics keeps full quiet zone untouched around QR for bottom, top, and box frames", () => {
+      const none = layoutMetrics(25, 4, "none");
+      expect(none.totalW).toBe(33);
+      expect(none.totalH).toBe(33);
+      expect(none.qrOffsetX).toBe(4);
+      expect(none.qrOffsetY).toBe(4);
+
+      const bottom = layoutMetrics(25, 4, "bottom");
+      expect(bottom.totalW).toBe(33);
+      expect(bottom.totalH).toBeGreaterThan(33);
+      expect(bottom.barY).toBeGreaterThanOrEqual(33); // strictly outside quiet zone
+
+      const top = layoutMetrics(25, 4, "top");
+      expect(top.qrOffsetY).toBeGreaterThanOrEqual(top.barH + 4);
+
+      const box = layoutMetrics(25, 4, "box");
+      expect(box.totalW).toBeGreaterThan(33);
+      expect(box.totalH).toBeGreaterThan(box.totalW);
+    });
+
+    it("renders CTA frame outside quiet zone and escapes frameText XML", () => {
+      const m = createMatrix("https://stitchcode.run", "M");
+      const svg = renderSVG(
+        m,
+        { ...baseOpts, bg: "#ffffff", frameStyle: "bottom", frameText: 'SCAN <script>"1"</script>' },
+        512,
+      );
+      expect(svg).toContain("&lt;script&gt;&quot;1&quot;&lt;/script&gt;");
+      expect(svg).not.toContain("<script>");
+      const vb = svg.match(/viewBox="0 0 ([0-9.]+) ([0-9.]+)"/);
+      expect(Number(vb?.[2])).toBeGreaterThan(Number(vb?.[1]));
+    });
+
+    it("merges legacy v1.3.0 style objects cleanly with DEFAULT_STYLE", () => {
+      const legacy = {
+        ec: "H" as const,
+        margin: 4,
+        fg: "#000000",
+        bg: "#ffffff",
+        dotStyle: "square" as const,
+        cornerStyle: "square" as const,
+        logo: null,
+        logoMode: "stitch" as const,
+        logoScale: 0.34,
+        logoThreshold: 0.5,
+        logoBrightness: 1.5,
+        logoContrast: 1.2,
+        logoFade: 0.25,
+        logoEdge: "dither" as const,
+        exportPx: 1024,
+      };
+      const merged = { ...DEFAULT_STYLE, ...legacy };
+      expect(merged.transparentBg).toBe(false);
+      expect(merged.frameStyle).toBe("none");
+      expect(merged.dotGain).toBe(0);
+      expect(merged.pdfWidthMm).toBe(50);
+    });
+
+    it("applies dotGain only to dark dots in Stitch dots mode (light lattice dots remain full radius)", () => {
+      const m = createMatrix("https://stitchcode.run", "H");
+      const logoN = logoRegionModules(m.size, 0.5);
+      const grid = new Uint8Array(logoN * 3 * logoN * 3);
+      const svg = renderSVG(
+        m,
+        {
+          ...baseOpts,
+          bg: "#ffffff",
+          dotStyle: "dots",
+          logoGrid: grid,
+          logoN,
+          logoRes: 3,
+          logoMode: "stitch",
+          dotGain: 0.1,
+        },
+        512,
+      );
+      // Light dots (<path ... fill="#ffffff"/>) must stay at r=.27; dark dots shrink to r=.22
+      const lightPath = svg.match(/<path d="([^"]+)" fill="#ffffff"\/>/)?.[1] ?? "";
+      expect(lightPath).toContain("a.27 .27");
+      expect(lightPath).not.toContain("a.22 .22");
     });
   });
 });

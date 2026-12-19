@@ -6,9 +6,13 @@ import {
   type ECLevel,
   type DotStyle,
   type CornerStyle,
+  type FrameStyle,
   type QRRenderOptions,
   type LogoEdge,
 } from "./qr";
+import { maxSafeInlayN } from "./qrSafety";
+
+export type { FrameStyle };
 
 /**
  * Style state shared between the StylePanel, PreviewPanel and history —
@@ -20,6 +24,8 @@ export interface StyleState {
   margin: number;
   fg: string;
   bg: string;
+  /** when true, exports omit the paper fill (true transparency) */
+  transparentBg: boolean;
   dotStyle: DotStyle;
   cornerStyle: CornerStyle;
   /** uploaded mark, as a data URL */
@@ -30,7 +36,7 @@ export interface StyleState {
    * "inlay" — the mark replaces the data modules (needs level H).
    */
   logoMode: "stitch" | "inlay";
-  /** logo region as a fraction of the code width (0.1 – 0.5) */
+  /** logo region as a fraction of the code width (0.1 – 1.0) */
   logoScale: number;
   /** luminance cutoff — below it, a pixel becomes dark */
   logoThreshold: number;
@@ -46,6 +52,16 @@ export interface StyleState {
    * (hard 1-bit cut).
    */
   logoEdge: LogoEdge;
+  /** optional Print Pro call-to-action frame rendered outside the quiet zone */
+  frameStyle: FrameStyle;
+  /** Print Pro caption inside the frame bar (max 32 chars) */
+  frameText: string;
+  /** ISO/IEC 15415:2024 Print Growth compensation: module inset fraction (0–0.12) */
+  dotGain: number;
+  /** target physical width in mm for Print Pro vector PDF exports (20–300) */
+  pdfWidthMm: number;
+  /** whether Print Pro vector PDF exports include crop marks & 3 mm bleed */
+  pdfCropMarks: boolean;
   exportPx: number;
 }
 
@@ -54,6 +70,7 @@ export const DEFAULT_STYLE: StyleState = {
   margin: 4,
   fg: "#1c1c1a",
   bg: "#ffffff",
+  transparentBg: false,
   dotStyle: "square",
   cornerStyle: "square",
   logo: null,
@@ -64,6 +81,11 @@ export const DEFAULT_STYLE: StyleState = {
   logoContrast: 1.2,
   logoFade: 0.25,
   logoEdge: "dither",
+  frameStyle: "none",
+  frameText: "SCAN ME",
+  dotGain: 0,
+  pdfWidthMm: 50,
+  pdfCropMarks: true,
   exportPx: 1024,
 };
 
@@ -82,20 +104,23 @@ export function toRenderOptions(
   return {
     margin: s.margin,
     fg: s.fg,
-    bg: bgOverride ?? s.bg,
+    bg: bgOverride ?? (s.transparentBg ? "transparent" : s.bg),
     dotStyle: s.dotStyle,
     cornerStyle: s.cornerStyle,
     logoGrid,
     logoN,
     logoRes: logoResolution(s.logoMode),
     logoMode: s.logoMode,
+    dotGain: s.dotGain,
+    frameStyle: s.frameStyle,
+    frameText: s.frameText,
   };
 }
 
 /**
  * Create a QR matrix, rasterise any configured logo, and render the styled SVG.
- * Always composites the logo over `style.bg` (e.g. `"#ffffff"`) even when
- * `bgOverride` is `"transparent"`.
+ * Composites the logo over `"transparent"` when `style.transparentBg` is true,
+ * otherwise over `style.bg` (e.g. `"#ffffff"`) even when `bgOverride` is `"transparent"`.
  */
 export async function renderStyledSVG(
   payload: string,
@@ -107,12 +132,16 @@ export async function renderStyledSVG(
   let logoGrid: Uint8Array | null = null;
   let logoN = 0;
   if (style.logo) {
-    logoN = logoRegionModules(m.size, style.logoScale);
+    logoN =
+      style.logoMode === "inlay"
+        ? logoRegionModules(m.size, style.logoScale, maxSafeInlayN(m, style.ec))
+        : logoRegionModules(m.size, style.logoScale);
+    const logoBg = style.transparentBg ? "transparent" : style.bg;
     logoGrid = await logoToGrid(
       style.logo,
       logoN,
       style.logoThreshold,
-      style.bg,
+      logoBg,
       style.logoEdge,
       {
         res: logoResolution(style.logoMode),

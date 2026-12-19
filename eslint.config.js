@@ -10,6 +10,8 @@ export default defineConfig([
     "dist",
     "dist-electron",
     "coverage",
+    "playwright-report",
+    "test-results",
     // Vendored reference implementation (kept verbatim, excluded from lint)
     "src/lib/qrcodegen",
   ]),
@@ -31,13 +33,15 @@ export default defineConfig([
       "src/**/*.test.tsx",
       "src/test/**/*.ts",
       "vitest.config.ts",
+      "playwright.config.ts",
+      "e2e/**/*.ts",
     ],
     languageOptions: {
       globals: { ...globals.browser, ...globals.node },
     },
   },
   {
-    files: ["electron/**/*.cjs", "electron/**/*.js", "*.config.js"],
+    files: ["electron/**/*.cjs", "electron/**/*.js", "*.config.js", "*.config.ts"],
     extends: [js.configs.recommended],
     languageOptions: {
       ecmaVersion: 2022,
@@ -58,7 +62,7 @@ export default defineConfig([
     extends: [js.configs.recommended],
     languageOptions: {
       ecmaVersion: 2022,
-      globals: globals.serviceworker,
+      globals: { ...globals.serviceworker, __PRECACHE_ASSETS__: "readonly" },
     },
   },
   {

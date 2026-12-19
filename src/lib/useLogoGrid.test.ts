@@ -88,6 +88,19 @@ describe("useLogoGrid.ts", () => {
     expect(result.current.grid?.length).toBe(result.current.n * result.current.n);
   });
 
+  it("exposes per-block inlaySafety and reports clamped when inlay scale exceeds RS budget", async () => {
+    const logo = "data:image/png;base64,AAAA";
+    const matrix = createMatrix("https://stitchcode.run/catalogue?batch=2026", "H");
+    const { result } = renderHook(() =>
+      useLogoGrid(logo, matrix, { ...defaultParams, mode: "inlay", ec: "H", scale: 0.9 }),
+    );
+    await waitFor(() => expect(result.current.grid).not.toBeNull());
+    expect(result.current.inlaySafety).not.toBeNull();
+    expect(result.current.inlaySafety?.ok).toBe(true);
+    expect(result.current.inlaySafety?.worstBlockPct).toBeLessThan(70);
+    expect(result.current.clamped).toBe(true);
+  });
+
   describe("frame coalescing and stale-result guarding", () => {
     afterEach(() => {
       vi.restoreAllMocks();

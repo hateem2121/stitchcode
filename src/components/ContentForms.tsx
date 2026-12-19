@@ -1,5 +1,5 @@
 import { useId, useState, type HTMLInputTypeAttribute } from "react";
-import * as Tabs from "@radix-ui/react-tabs";
+import { Tabs } from "radix-ui";
 import {
   Link as LinkIcon,
   Type as TypeIcon,
@@ -14,9 +14,10 @@ import {
   Map,
   BookOpen,
   Globe,
+  Tag,
 } from "lucide-react";
 import type { QRType, FormState, ValidationField, ValidationResult } from "../lib/payloads";
-import { QR_TYPE_META } from "../lib/payloads";
+import { QR_TYPE_META, buildGs1DigitalLink, normalizeGtin14 } from "../lib/payloads";
 import { IndustrialCard, Seg, Tele, Tip, useToast } from "./ui";
 
 const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
@@ -27,9 +28,11 @@ const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
   email: Mail,
   sms: MessageSquare,
   phone: Phone,
+  gs1: Tag,
 };
 
-const ORDER: QRType[] = ["url", "text", "wifi", "vcard", "email", "sms", "phone"];
+const BASE_ORDER: QRType[] = ["url", "text", "wifi", "vcard", "email", "sms", "phone"];
+const PRO_ORDER: QRType[] = [...BASE_ORDER, "gs1"];
 
 /* one-tap starters — friendly payloads a beginner can load instantly */
 const IDEAS: Array<{
@@ -100,6 +103,23 @@ const IDEAS: Array<{
   },
 ];
 
+const PRO_IDEA: (typeof IDEAS)[number] = {
+  icon: Tag,
+  label: "Garment hangtag",
+  type: "gs1",
+  apply: (f) => ({
+    ...f,
+    gs1: {
+      domain: "id.runapparel.com",
+      gtin: "9506000134352",
+      cpv: "AW26",
+      lot: "LOT42",
+      serial: "SN0001",
+      expiry: "",
+    },
+  }),
+};
+
 const SURPRISES = [
   "The cake is a lie. Also: the treasure is buried where the shadow points at noon.",
   "If you can read this, you found the secret code. You get 10 house points!",
@@ -116,17 +136,23 @@ export function ContentForms({
   setType,
   forms,
   patch,
+  proMode = false,
   validation = EMPTY_VALIDATION,
 }: {
   type: QRType;
   setType: (t: QRType) => void;
   forms: FormState;
   patch: (fn: (f: FormState) => FormState) => void;
+  proMode?: boolean;
   validation?: ValidationResult;
 }) {
   const toast = useToast();
   const wifiSecurityLabelId = useId();
   const [touched, setTouched] = useState<Partial<Record<ValidationField, boolean>>>({});
+  const order = proMode ? PRO_ORDER : BASE_ORDER;
+  const ideas = proMode ? [...IDEAS, PRO_IDEA] : IDEAS;
+  const gs1Check = type === "gs1" && forms.gs1.gtin.trim() ? normalizeGtin14(forms.gs1.gtin) : null;
+  const gs1Preview = type === "gs1" ? buildGs1DigitalLink(forms.gs1) : "";
 
   const touch = (field: ValidationField) =>
     setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
@@ -138,7 +164,6 @@ export function ContentForms({
     (field) => touched[field] && Boolean(validation.fields[field]),
   ).length;
   const hasVisibleErrors = visibleFieldErrorCount > 0 || validation.form.length > 0;
-
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     patch((f) => ({ ...f, [key]: value }));
 
@@ -187,8 +212,10 @@ export function ContentForms({
         </div>
 
         <Tabs.Root value={type} onValueChange={(v) => setType(v as QRType)}>
-          <Tabs.List className="mb-5 grid grid-cols-4 gap-1.5 sm:grid-cols-7">
-            {ORDER.map((t) => {
+          <Tabs.List
+            className={`mb-5 grid grid-cols-4 gap-1.5 ${proMode ? "sm:grid-cols-8" : "sm:grid-cols-7"}`}
+          >
+            {order.map((t) => {
               const Ico = TYPE_ICONS[t];
               return (
                 <Tabs.Trigger
@@ -210,7 +237,7 @@ export function ContentForms({
             <span className="mr-1 flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-ink-muted">
               <WandSparkles size={11} /> quick ideas
             </span>
-            {IDEAS.map((idea) => {
+            {ideas.map((idea) => {
               const Ico = idea.icon;
               return (
                 <button
@@ -466,6 +493,92 @@ export function ContentForms({
                 placeholder="+44 7700 900123"
                 tip="Use full international format for cross-border scans."
               />
+            )}
+
+            {type === "gs1" && proMode && (
+              <>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <TextInput
+                    label="Resolver domain"
+                    value={forms.gs1.domain}
+                    onChange={(v) => {
+                      touch("gs1.domain");
+                      patch((f) => ({ ...f, gs1: { ...f.gs1, domain: v } }));
+                    }}
+                    onBlur={() => touch("gs1.domain")}
+                    error={fieldError("gs1.domain")}
+                    placeholder="id.runapparel.com"
+                    tip="Your GS1 Digital Link resolver host (Sunrise 2027). We prepend https:// automatically."
+                  />
+                  <TextInput
+                    label="GTIN (8, 12, 13, or 14 digits)"
+                    value={forms.gs1.gtin}
+                    onChange={(v) => {
+                      touch("gs1.gtin");
+                      patch((f) => ({ ...f, gs1: { ...f.gs1, gtin: v } }));
+                    }}
+                    onBlur={() => touch("gs1.gtin")}
+                    error={fieldError("gs1.gtin")}
+                    placeholder="9506000134352"
+                    tip="Zero-padded to 14 digits under AI (01) with live Mod-10 check-digit verification."
+                  />
+                </div>
+                {gs1Check && !gs1Check.ok && !fieldError("gs1.gtin") && (
+                  <Note tone="danger">{gs1Check.reason}</Note>
+                )}
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <TextInput
+                    label="Batch / Lot (AI 10)"
+                    value={forms.gs1.lot}
+                    onChange={(v) => {
+                      touch("gs1.lot");
+                      patch((f) => ({ ...f, gs1: { ...f.gs1, lot: v } }));
+                    }}
+                    onBlur={() => touch("gs1.lot")}
+                    error={fieldError("gs1.lot")}
+                    placeholder="LOT42"
+                  />
+                  <TextInput
+                    label="Serial (AI 21)"
+                    value={forms.gs1.serial}
+                    onChange={(v) => {
+                      touch("gs1.serial");
+                      patch((f) => ({ ...f, gs1: { ...f.gs1, serial: v } }));
+                    }}
+                    onBlur={() => touch("gs1.serial")}
+                    error={fieldError("gs1.serial")}
+                    placeholder="SN0001"
+                  />
+                  <TextInput
+                    label="Variant (AI 22)"
+                    value={forms.gs1.cpv}
+                    onChange={(v) => {
+                      touch("gs1.cpv");
+                      patch((f) => ({ ...f, gs1: { ...f.gs1, cpv: v } }));
+                    }}
+                    onBlur={() => touch("gs1.cpv")}
+                    error={fieldError("gs1.cpv")}
+                    placeholder="AW26"
+                  />
+                </div>
+                <TextInput
+                  label="Expiry date (AI 17 — optional)"
+                  value={forms.gs1.expiry}
+                  onChange={(v) => {
+                    touch("gs1.expiry");
+                    patch((f) => ({ ...f, gs1: { ...f.gs1, expiry: v } }));
+                  }}
+                  onBlur={() => touch("gs1.expiry")}
+                  error={fieldError("gs1.expiry")}
+                  placeholder="2027-12-31 or 271231"
+                  tip="Formatted as YYMMDD in the ?17= query parameter."
+                />
+                {gs1Preview && (
+                  <p className="truncate rounded-[10px] border border-line bg-surface2/60 px-3 py-2 font-mono text-[11px] font-bold text-ink-dim">
+                    {gs1Preview}
+                  </p>
+                )}
+              </>
             )}
 
             {validation.form.map((msg) => (

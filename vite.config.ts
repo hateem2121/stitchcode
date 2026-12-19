@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
-import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
+import { defineConfig, type Plugin } from "vite";
+import react, { reactCompilerPreset } from "@vitejs/plugin-react";
+import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import {
   DEFAULT_SITE_URL,
@@ -14,7 +15,7 @@ import {
  * the manual bump in the worker source could (and did) drift behind
  * releases, leaving PWA users on stale caches.
  */
-function serviceWorkerVersionPlugin() {
+function serviceWorkerVersionPlugin(): Plugin {
   let version = "0.0.0";
   let template = "";
   return {
@@ -24,11 +25,28 @@ function serviceWorkerVersionPlugin() {
       version = JSON.parse(readFileSync("./package.json", "utf8")).version;
       template = readFileSync("./scripts/sw.template.js", "utf8");
     },
-    generateBundle() {
+    generateBundle(_options, bundle) {
+      const precache = [
+        "./",
+        "./index.html",
+        "./manifest.webmanifest",
+        ...Object.keys(bundle)
+          .filter(
+            (name) =>
+              name !== "sw.js" &&
+              (/\.(js|css|wasm)$/i.test(name) ||
+                /(?:^|\/)(?:inter-latin-wght|jetbrains-mono-latin-\d+)-normal-[^/]+\.woff2$/i.test(
+                  name,
+                )),
+          )
+          .map((name) => `./${name}`),
+      ];
       this.emitFile({
         type: "asset",
         fileName: "sw.js",
-        source: template.replace("__SW_VERSION__", `v${version}`),
+        source: template
+          .replace("__SW_VERSION__", `v${version}`)
+          .replace("__PRECACHE_ASSETS__", JSON.stringify(precache)),
       });
     },
   };
@@ -39,7 +57,7 @@ function serviceWorkerVersionPlugin() {
  * emits sitemap.xml using the canonical site URL (while keeping `base: "./"`
  * intact for Electron and portable builds).
  */
-function seoMetadataPlugin() {
+function seoMetadataPlugin(): Plugin {
   let version = "0.0.0";
   let siteUrl = DEFAULT_SITE_URL;
   return {
@@ -75,14 +93,14 @@ function seoMetadataPlugin() {
  * an inline HMR/react-refresh preamble that CSP would block — so during
  * `vite` (serve mode only) this plugin swaps the meta tag for a relaxed one.
  */
-function devCspPlugin() {
+function devCspPlugin(): Plugin {
   return {
     name: "stitchcode-dev-csp",
     apply: "serve",
     transformIndexHtml(html) {
       return html.replace(
         /<meta http-equiv="Content-Security-Policy"[^>]*>/,
-        '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\' blob:; style-src \'self\' \'unsafe-inline\'; img-src \'self\' blob: data:; font-src \'self\'; connect-src \'self\' ws: http://localhost:* http://127.0.0.1:*; base-uri \'self\'; object-src \'none\';" />',
+        '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'unsafe-inline\' \'wasm-unsafe-eval\' blob:; style-src \'self\' \'unsafe-inline\'; img-src \'self\' blob: data:; font-src \'self\' data:; connect-src \'self\' ws: http://localhost:* http://127.0.0.1:*; base-uri \'self\'; object-src \'none\';" />',
       );
     },
   };
@@ -92,7 +110,7 @@ function devCspPlugin() {
  * Normalize VITE_SITE_URL to always end with a single trailing slash, falling
  * back to the default GitHub Pages origin when unset, blank, or slash-only.
  */
-function resolveSiteUrl(raw) {
+function resolveSiteUrl(raw: unknown): string {
   const trimmed = typeof raw === "string" ? raw.trim().replace(/\/+$/, "") : "";
   return trimmed ? `${trimmed}/` : DEFAULT_SITE_URL;
 }
@@ -101,7 +119,7 @@ function resolveSiteUrl(raw) {
  * Injects the canonical site origin and same-host og-image.png URL into
  * index.html during both serve and build.
  */
-function siteMetaPlugin() {
+function siteMetaPlugin(): Plugin {
   let siteUrl = DEFAULT_SITE_URL;
   return {
     name: "stitchcode-site-meta",
@@ -119,11 +137,10 @@ function siteMetaPlugin() {
 
 export default defineConfig({
   plugins: [
-    react({
-      // React Compiler v1 — automatic memoisation (keeps Babel in the
-      // pipeline just for this plugin; Oxc handles the rest).
-      babel: { plugins: [["babel-plugin-react-compiler", {}]] },
-    }),
+    react(),
+    // React Compiler v1 — @vitejs/plugin-react v6 moved default transforms to Oxc
+    // and removed its inline `babel` option; @rolldown/plugin-babel runs the compiler.
+    babel({ presets: [reactCompilerPreset()] }),
     tailwindcss(),
     siteMetaPlugin(),
     devCspPlugin(),
@@ -153,12 +170,13 @@ export default defineConfig({
           groups: [
             { name: "vendor-react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: "vendor-motion", test: /node_modules[\\/](motion|framer-motion)[\\/]/ },
-            { name: "vendor-ui", test: /node_modules[\\/](@radix-ui|lucide-react|@dnd-kit)[\\/]/ },
+            { name: "vendor-ui", test: /node_modules[\\/](radix-ui|@radix-ui|lucide-react)[\\/]/ },
             { name: "vendor-dompurify", test: /node_modules[\\/]dompurify[\\/]/ },
             {
               name: "vendor-barcode-detector",
               test: /node_modules[\\/](barcode-detector|zxing-wasm)[\\/]/,
             },
+            { name: "vendor-fflate", test: /node_modules[\\/]fflate[\\/]/ },
           ],
         },
       },

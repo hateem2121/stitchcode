@@ -14,11 +14,12 @@ import { DEFAULT_FORMS, buildPayload, summarize, validateFields } from "./lib/pa
 import { createMatrix, type QRMatrix, luminance } from "./lib/qr";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
 import { SITE_URL, siteUrl } from "./lib/site";
-import { ToastProvider, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
+import { ToastProvider, Reveal, Pill, Seg, Tele, Tip, Decode, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, renderStyledSVG, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
+import { BatchPanel } from "./components/BatchPanel";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
 import { usePrefersReducedMotion } from "./lib/usePrefersReducedMotion";
@@ -428,12 +429,12 @@ function Opener() {
             real scanner before you print it.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3.5">
-            <Pill onClick={() => document.getElementById("studio")?.scrollIntoView({ behavior: "smooth" })}>
+            <Pill onClick={() => document.getElementById("studio")?.scrollIntoView?.({ behavior: "smooth" })}>
               Open the studio <ArrowDown size={14} />
             </Pill>
             <Pill
               variant="ghost"
-              onClick={() => document.getElementById("checklist")?.scrollIntoView({ behavior: "smooth" })}
+              onClick={() => document.getElementById("checklist")?.scrollIntoView?.({ behavior: "smooth" })}
             >
               <ScanLine size={14} /> See the tips
             </Pill>
@@ -511,11 +512,40 @@ function Opener() {
 /* ------------------------------------------------------------------ */
 /* Workbench + history                                                 */
 /* ------------------------------------------------------------------ */
+type StudioMode = "studio" | "pro";
+type WorkspaceView = "single" | "batch";
+const MODE_STORAGE_KEY = "stitchcode:mode";
+
+function getInitialStudioMode(): StudioMode {
+  try {
+    return window.localStorage.getItem(MODE_STORAGE_KEY) === "pro" ? "pro" : "studio";
+  } catch {
+    return "studio";
+  }
+}
+
 function Workbench() {
   const toast = useToast();
+  const [studioMode, setStudioMode] = useState<StudioMode>(getInitialStudioMode);
+  const [workspace, setWorkspace] = useState<WorkspaceView>("single");
   const [type, setType] = useState<QRType>("url");
   const [forms, setForms] = useState<FormState>(DEFAULT_FORMS);
   const [style, setStyle] = useState<StyleState>(DEFAULT_STYLE);
+
+  const proMode = studioMode === "pro";
+
+  const switchStudioMode = (next: StudioMode) => {
+    setStudioMode(next);
+    try {
+      window.localStorage.setItem(MODE_STORAGE_KEY, next);
+    } catch {
+      /* storage unavailable */
+    }
+    if (next === "studio") {
+      setWorkspace("single");
+      if (type === "gs1") setType("url");
+    }
+  };
   const [history, setHistory] = useState<HistoryItem[]>([]);
   /* autosave waits for the initial load so a fresh first save can never
      clobber stored builds with a single-entry list */
@@ -609,14 +639,20 @@ function Workbench() {
   }, [payload, style.ec, validationErrors.length]);
 
   /* rasterise the uploaded mark into a module grid for the merge */
-  const { grid: logoGrid, n: logoN, warning: logoWarning } = useLogoGrid(
+  const {
+    grid: logoGrid,
+    n: logoN,
+    warning: logoWarning,
+    inlaySafety,
+    clamped: inlayClamped,
+  } = useLogoGrid(
     style.logo,
     matrix,
     {
       scale: style.logoScale,
       threshold: style.logoThreshold,
       edge: style.logoEdge,
-      bg: style.bg,
+      bg: style.transparentBg ? "transparent" : style.bg,
       mode: style.logoMode,
       ec: style.ec,
       brightness: style.logoBrightness,
@@ -680,12 +716,30 @@ function Workbench() {
   }, [history, historyLoaded, toast]);
 
   const restore = (item: HistoryItem) => {
+    const mergedForms: FormState = {
+      ...DEFAULT_FORMS,
+      ...item.forms,
+      gs1: { ...DEFAULT_FORMS.gs1, ...(item.forms.gs1 ?? {}) },
+    };
+    const mergedStyle: StyleState = { ...DEFAULT_STYLE, ...item.style };
+    const needsPro =
+      item.type === "gs1" ||
+      mergedStyle.frameStyle !== "none" ||
+      mergedStyle.dotGain > 0;
+    if (needsPro && studioMode !== "pro") {
+      switchStudioMode("pro");
+    }
+    setWorkspace("single");
     setType(item.type);
-    setForms(item.forms);
-    /* merge with defaults so older saved items lacking new fields stay valid */
-    setStyle({ ...DEFAULT_STYLE, ...item.style });
-    toast("success", "Build restored from history");
-    document.getElementById("studio")?.scrollIntoView({ behavior: "smooth" });
+    setForms(mergedForms);
+    setStyle(mergedStyle);
+    toast(
+      "success",
+      needsPro && studioMode !== "pro"
+        ? "Build restored — switched to Print Pro so all controls are visible"
+        : "Build restored from history",
+    );
+    document.getElementById("studio")?.scrollIntoView?.({ behavior: "smooth" });
   };
 
   const removeItem = (id: string) => {
@@ -752,44 +806,102 @@ function Workbench() {
             <Decode text="Pick, style, print." />
           </h2>
         </div>
-        <p className="max-w-[300px] text-[13px] font-semibold leading-relaxed text-ink-dim">
-          Everything you change re-encodes in real time. The proof panel re-runs every safety check on each keystroke.
-        </p>
+        <div className="flex flex-col items-start gap-2.5 sm:items-end">
+          <div className="w-[240px]">
+            <span id="studio-mode-label" className="sr-only">
+              Studio mode
+            </span>
+            <Seg<StudioMode>
+              aria-labelledby="studio-mode-label"
+              value={studioMode}
+              onChange={switchStudioMode}
+              options={[
+                { value: "studio", label: "Studio" },
+                { value: "pro", label: "Print Pro" },
+              ]}
+            />
+          </div>
+          {proMode && (
+            <div className="w-[240px]">
+              <span id="workspace-view-label" className="sr-only">
+                Workspace view
+              </span>
+              <Seg<WorkspaceView>
+                aria-labelledby="workspace-view-label"
+                value={workspace}
+                onChange={setWorkspace}
+                options={[
+                  { value: "single", label: "Single code" },
+                  { value: "batch", label: "Batch CSV" },
+                ]}
+              />
+            </div>
+          )}
+        </div>
       </Reveal>
 
       <div className="space-y-6">
-        <Reveal>
-          <ContentForms
-            type={type}
-            setType={setType}
-            forms={forms}
-            patch={setForms}
-            validation={validation}
-          />
-        </Reveal>
-        {/* on desktop the live proof sits side-by-side with the style settings */}
-        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-        <Reveal className="min-w-0">
-          <StylePanel
-            style={style}
-            setStyle={setStyle}
-            mergePct={mergePct}
-            logoWarning={logoWarning}
-          />
-        </Reveal>
-        <Reveal className="min-w-0">
-          <PreviewPanel
-            payload={payload}
-            matrix={matrix}
-            style={style}
-            filenameBase={filenameBase}
-            logoGrid={logoGrid}
-            logoN={logoN}
-            validationErrors={validationErrors}
-            onAutoFix={autoFix}
-          />
-        </Reveal>
-        </div>
+        {proMode && workspace === "batch" ? (
+          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+            <Reveal className="min-w-0">
+              <BatchPanel style={style} />
+            </Reveal>
+            <Reveal className="min-w-0">
+              <StylePanel
+                style={style}
+                setStyle={setStyle}
+                mergePct={mergePct}
+                logoWarning={logoWarning}
+                inlaySafety={inlaySafety}
+                inlayClamped={inlayClamped}
+                proMode={proMode}
+              />
+            </Reveal>
+          </div>
+        ) : (
+          <>
+            <Reveal>
+              <ContentForms
+                type={type}
+                setType={setType}
+                forms={forms}
+                patch={setForms}
+                validation={validation}
+                proMode={proMode}
+              />
+            </Reveal>
+            {/* on desktop the live proof sits side-by-side with the style settings */}
+            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+              <Reveal className="min-w-0">
+                <StylePanel
+                  style={style}
+                  setStyle={setStyle}
+                  mergePct={mergePct}
+                  logoWarning={logoWarning}
+                  inlaySafety={inlaySafety}
+                  inlayClamped={inlayClamped}
+                  proMode={proMode}
+                />
+              </Reveal>
+              <Reveal className="min-w-0">
+                <PreviewPanel
+                  payload={payload}
+                  matrix={matrix}
+                  style={style}
+                  setStyle={setStyle}
+                  filenameBase={filenameBase}
+                  logoGrid={logoGrid}
+                  logoN={logoN}
+                  inlaySafety={inlaySafety}
+                  inlayClamped={inlayClamped}
+                  validationErrors={validationErrors}
+                  onAutoFix={autoFix}
+                  proMode={proMode}
+                />
+              </Reveal>
+            </div>
+          </>
+        )}
       </div>
 
       {/* vault locked — unlock prompt replaces history */}

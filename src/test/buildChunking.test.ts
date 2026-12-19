@@ -22,7 +22,7 @@ type OutputItem = OutputAsset | OutputChunk;
 describe("production bundle chunking", () => {
   it("keeps barcode-detector and zxing-wasm off initial modulepreload while keeping dompurify static", async () => {
     const result = await build({
-      configFile: resolve(process.cwd(), "vite.config.js"),
+      configFile: resolve(process.cwd(), "vite.config.ts"),
       logLevel: "silent",
       build: {
         write: false,
