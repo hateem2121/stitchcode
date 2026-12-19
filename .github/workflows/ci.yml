@@ -216,7 +216,7 @@ jobs:
             CHANGED=$(git diff --name-only HEAD^1 HEAD)
           fi
 
-          MATCHES=$(printf '%s\n' "$CHANGED" | grep -E '^(electron/|package\.json$|package-lock\.json$|vite\.config\.(js|ts)$|tsconfig\.electron\.json$|public/icons/|\.github/workflows/)' || true)
+          MATCHES=$(printf '%s\n' "$CHANGED" | grep -E '^(electron/|package\.json$|package-lock\.json$|vite\.config\.(js|ts)$|tsconfig\.electron\.json$|public/icons/|\.github/workflows/|\.github/actions/)' || true)
           if [ -n "$MATCHES" ]; then
             echo "Packaging-relevant files changed:"
             printf '%s\n' "$MATCHES"
@@ -240,7 +240,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
+        include:
+          - os: ubuntu-latest
+            csc_auto_discovery: ""
+          - os: macos-latest
+            csc_auto_discovery: "false"
+          - os: windows-latest
+            csc_auto_discovery: ""
     steps:
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -251,51 +257,16 @@ jobs:
           node-version-file: .nvmrc
           cache: npm
 
-      - name: Cache Electron & electron-builder (Linux)
-        if: matrix.os == 'ubuntu-latest'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        with:
-          path: |
-            ~/.cache/electron
-            ~/.cache/electron-builder
-          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            electron-${{ runner.os }}-
-
-      - name: Cache Electron & electron-builder (macOS)
-        if: matrix.os == 'macos-latest'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        with:
-          path: |
-            ~/Library/Caches/electron
-            ~/Library/Caches/electron-builder
-          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            electron-${{ runner.os }}-
-
-      - name: Cache Electron & electron-builder (Windows)
-        if: matrix.os == 'windows-latest'
-        uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
-        with:
-          path: |
-            ~/AppData/Local/electron/Cache
-            ~/AppData/Local/electron-builder/Cache
-          key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: |
-            electron-${{ runner.os }}-
+      - name: Cache Electron & electron-builder
+        uses: ./.github/actions/cache-electron
 
       - name: Install the parts (exact versions from the lockfile)
         run: npm ci
 
-      - name: Package unpacked Electron app (macOS)
-        if: matrix.os == 'macos-latest'
+      - name: Package unpacked Electron app
         run: npm run electron:pack:dir
         env:
-          CSC_IDENTITY_AUTO_DISCOVERY: "false"
-
-      - name: Package unpacked Electron app
-        if: matrix.os != 'macos-latest'
-        run: npm run electron:pack:dir
+          CSC_IDENTITY_AUTO_DISCOVERY: ${{ matrix.csc_auto_discovery }}
 
       - name: Verify unpacked executable and app.asar
         shell: bash
@@ -313,6 +284,17 @@ jobs:
             console.log(`Verified ${label}: ${filePath}`);
           };
 
+          const verifyUnpackedDir = (dirPattern, execName, osLabel) => {
+            const dir = entries.find((e) => dirPattern.test(e) && fs.statSync(path.join(outRoot, e)).isDirectory());
+            if (!dir) throw new Error(`No ${osLabel} unpacked directory in ${outRoot} — have: ${entries.join(", ")}`);
+            const unpacked = path.join(outRoot, dir);
+            const files = fs.readdirSync(unpacked);
+            const execHit = files.find((f) => f.toLowerCase() === execName);
+            if (!execHit) throw new Error(`Missing expected ${osLabel} executable in ${unpacked} — have: ${files.join(", ")}`);
+            assertFile(path.join(unpacked, execHit), `${osLabel} executable`);
+            assertFile(path.join(unpacked, "resources", "app.asar"), `${osLabel} app.asar`);
+          };
+
           if (process.platform === "darwin") {
             const macDir = entries.find((e) => /^mac(-.*)?$/.test(e) && fs.statSync(path.join(outRoot, e)).isDirectory());
             if (!macDir) throw new Error(`No mac unpacked directory in ${outRoot} — have: ${entries.join(", ")}`);
@@ -324,23 +306,9 @@ jobs:
             assertFile(path.join(macOsDir, execHit), "macOS executable");
             assertFile(path.join(appBundle, "Contents", "Resources", "app.asar"), "macOS app.asar");
           } else if (process.platform === "win32") {
-            const winDir = entries.find((e) => /^win.*unpacked$/.test(e) && fs.statSync(path.join(outRoot, e)).isDirectory());
-            if (!winDir) throw new Error(`No Windows unpacked directory in ${outRoot} — have: ${entries.join(", ")}`);
-            const unpacked = path.join(outRoot, winDir);
-            const files = fs.readdirSync(unpacked);
-            const execHit = files.find((f) => f.toLowerCase() === "stitchcode.exe");
-            if (!execHit) throw new Error(`Missing expected Windows executable in ${unpacked} — have: ${files.join(", ")}`);
-            assertFile(path.join(unpacked, execHit), "Windows executable");
-            assertFile(path.join(unpacked, "resources", "app.asar"), "Windows app.asar");
+            verifyUnpackedDir(/^win.*unpacked$/, "stitchcode.exe", "Windows");
           } else {
-            const linuxDir = entries.find((e) => /^linux.*unpacked$/.test(e) && fs.statSync(path.join(outRoot, e)).isDirectory());
-            if (!linuxDir) throw new Error(`No Linux unpacked directory in ${outRoot} — have: ${entries.join(", ")}`);
-            const unpacked = path.join(outRoot, linuxDir);
-            const files = fs.readdirSync(unpacked);
-            const execHit = files.find((f) => f.toLowerCase() === "stitchcode");
-            if (!execHit) throw new Error(`Missing expected Linux executable in ${unpacked} — have: ${files.join(", ")}`);
-            assertFile(path.join(unpacked, execHit), "Linux executable");
-            assertFile(path.join(unpacked, "resources", "app.asar"), "Linux app.asar");
+            verifyUnpackedDir(/^linux.*unpacked$/, "stitchcode", "Linux");
           }
           EOF
 
