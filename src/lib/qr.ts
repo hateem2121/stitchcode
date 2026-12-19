@@ -723,28 +723,72 @@ const STITCH_SQUARE_SIZE = 0.62;
 export const SVG_HALFTONE_OVERLAP = 0.02;
 const CANVAS_SEAM_OVERLAP_PX = 0.5;
 
-function pushFinderCommand(
-  commands: DrawCommand[],
+function emitSubtractedRect(
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number,
+  cx: number,
+  cy: number,
+  cw: number,
+  ch: number,
+  fill: string,
+  sink: DrawPlanSink,
+): void {
+  const rx1 = rx + rw;
+  const ry1 = ry + rh;
+  const cx1 = cx + cw;
+  const cy1 = cy + ch;
+  if (rx1 <= cx || rx >= cx1 || ry1 <= cy || ry >= cy1) {
+    sink.rect(rx, ry, rw, rh, fill, "none");
+    return;
+  }
+  if (cy > ry) sink.rect(rx, ry, rw, cy - ry, fill, "none");
+  if (cy1 < ry1) sink.rect(rx, cy1, rw, ry1 - cy1, fill, "none");
+  const midY0 = Math.max(ry, cy);
+  const midY1 = Math.min(ry1, cy1);
+  if (midY1 > midY0) {
+    if (cx > rx) sink.rect(rx, midY0, cx - rx, midY1 - midY0, fill, "none");
+    if (cx1 < rx1) sink.rect(cx1, midY0, rx1 - cx1, midY1 - midY0, fill, "none");
+  }
+}
+
+interface DrawPlanSink {
+  rect(x: number, y: number, w: number, h: number, fill: string, seam: SeamRole): void;
+  roundRect(x: number, y: number, w: number, h: number, rx: number, fill: string): void;
+  circle(cx: number, cy: number, r: number, fill: string): void;
+  evenOddFinder(
+    x: number,
+    y: number,
+    rOuter: number,
+    rInner: number,
+    rCore: number,
+    gain: number,
+    fill: string,
+  ): void;
+}
+
+function emitFinderCommand(
+  sink: DrawPlanSink,
   ox: number,
   oy: number,
   o: QRRenderOptions,
   gain: number,
 ): void {
   const rounded = o.cornerStyle === "rounded";
-  commands.push({
-    kind: "evenOddFinder",
-    x: ox,
-    y: oy,
-    rOuter: rounded ? FINDER_OUTER_RADIUS : 0,
-    rInner: rounded ? FINDER_INNER_RADIUS : 0,
-    rCore: rounded ? FINDER_CENTER_RADIUS : 0,
+  sink.evenOddFinder(
+    ox,
+    oy,
+    rounded ? FINDER_OUTER_RADIUS : 0,
+    rounded ? FINDER_INNER_RADIUS : 0,
+    rounded ? FINDER_CENTER_RADIUS : 0,
     gain,
-    fill: o.fg,
-  });
+    o.fg,
+  );
 }
 
-function pushLogoCommands(
-  commands: DrawCommand[],
+function emitLogoCommands(
+  sink: DrawPlanSink,
   m: QRMatrix,
   o: QRRenderOptions,
   funcMask: Uint8Array,
@@ -795,163 +839,135 @@ function pushLogoCommands(
           ) {
             i++;
           }
-          commands.push({
-            kind: "rect",
-            x: ox0 + ox + start * u,
-            y: ry,
-            w: (i - start) * u,
-            h: u,
-            fill: o.fg,
-            seam: "halftone",
-          });
+          sink.rect(ox0 + ox + start * u, ry, (i - start) * u, u, o.fg, "halftone");
         }
       }
     } else {
       const pad = SVG_HALFTONE_OVERLAP;
+      const rw = u + pad;
       for (let j = 0; j < N; j++) {
         const my = ox + Math.floor(j / res);
         const maskRow = my * size;
         const rowOff = j * N;
+        const ry = oy0 + ox + j * u;
+        const cutY = oy0 + my + STITCH_SQUARE_OFFSET;
         for (let i = 0; i < N; i++) {
           if (grid[rowOff + i] !== 1) continue;
           const mx = ox + Math.floor(i / res);
           if (funcMask[maskRow + mx] !== 0) continue;
           const rx = ox0 + ox + i * u;
-          const ry = oy0 + ox + j * u;
-          const rw = u + pad;
           if (!m.get(mx, my)) {
-            for (const [px_, py_, pw, ph] of subtractRect(
+            emitSubtractedRect(
               rx,
               ry,
               rw,
               rw,
               ox0 + mx + STITCH_SQUARE_OFFSET,
-              oy0 + my + STITCH_SQUARE_OFFSET,
+              cutY,
               STITCH_SQUARE_SIZE,
               STITCH_SQUARE_SIZE,
-            )) {
-              commands.push({
-                kind: "rect",
-                x: px_,
-                y: py_,
-                w: pw,
-                h: ph,
-                fill: o.fg,
-                seam: "none",
-              });
-            }
+              o.fg,
+              sink,
+            );
           } else {
-            commands.push({
-              kind: "rect",
-              x: rx,
-              y: ry,
-              w: rw,
-              h: rw,
-              fill: o.fg,
-              seam: "none",
-            });
+            sink.rect(rx, ry, rw, rw, o.fg, "none");
           }
         }
       }
     }
 
-    /* pass 2 — complete code lattice over the halftone, grouped by polarity */
-    const pass2Bg: DrawCommand[] = [];
-    const pass2Fg: DrawCommand[] = [];
+    /* pass 2 — complete code lattice over the halftone, grouped by polarity
+       via two lightweight passes (background first, then foreground) */
+    const isDots = o.dotStyle === "dots";
+    const isRounded = o.dotStyle === "rounded";
+    const end = ox + n;
+
+    if (!transparentBg) {
+      const bgDotR = Math.max(0.18, STITCH_DOT_RADIUS);
+      const bgRoundW = Math.max(0.4, STITCH_ROUNDED_SIZE);
+      const bgRoundOff = (1 - bgRoundW) / 2;
+
+      for (let y = ox; y < end; y++) {
+        const maskRow = y * size;
+        const Y = oy0 + y;
+        let x = ox;
+        while (x < end) {
+          const flag = funcMask[maskRow + x];
+          if ((flag & FINDER_BIT) !== 0) {
+            x++;
+            continue;
+          }
+          if (flag !== 0) {
+            if (!m.get(x, y)) {
+              const start = x;
+              x++;
+              while (x < end && funcMask[maskRow + x] === FUNC_BIT && !m.get(x, y)) {
+                x++;
+              }
+              sink.rect(ox0 + start, Y, x - start, 1, o.bg, "module");
+            } else {
+              x++;
+            }
+            continue;
+          }
+
+          if (!m.get(x, y)) {
+            const X = ox0 + x;
+            if (isDots) {
+              sink.circle(X + 0.5, Y + 0.5, bgDotR, o.bg);
+            } else if (isRounded) {
+              sink.roundRect(
+                X + bgRoundOff,
+                Y + bgRoundOff,
+                bgRoundW,
+                bgRoundW,
+                STITCH_ROUNDED_RADIUS,
+                o.bg,
+              );
+            } else {
+              sink.rect(
+                X + STITCH_SQUARE_OFFSET,
+                Y + STITCH_SQUARE_OFFSET,
+                STITCH_SQUARE_SIZE,
+                STITCH_SQUARE_SIZE,
+                o.bg,
+                "none",
+              );
+            }
+          }
+          x++;
+        }
+      }
+    }
+
+    const fgDotR = Math.max(0.18, STITCH_DOT_RADIUS - g);
+    const fgRoundW = Math.max(0.4, STITCH_ROUNDED_SIZE - gain);
+    const fgRoundOff = (1 - fgRoundW) / 2;
     const dotSquare = Math.max(0.4, STITCH_SQUARE_SIZE - gain);
     const dotOffset = (1 - dotSquare) / 2;
 
-    for (let y = ox; y < ox + n; y++) {
+    for (let y = ox; y < end; y++) {
       const maskRow = y * size;
       const Y = oy0 + y;
-      let x = ox;
-      while (x < ox + n) {
-        const flag = funcMask[maskRow + x];
-        if ((flag & FINDER_BIT) !== 0) {
-          x++;
-          continue;
+      for (let x = ox; x < end; x++) {
+        if (funcMask[maskRow + x] !== 0 || !m.get(x, y)) continue;
+        const X = ox0 + x;
+        if (isDots) {
+          sink.circle(X + 0.5, Y + 0.5, fgDotR, o.fg);
+        } else if (isRounded) {
+          sink.roundRect(
+            X + fgRoundOff,
+            Y + fgRoundOff,
+            fgRoundW,
+            fgRoundW,
+            STITCH_ROUNDED_RADIUS,
+            o.fg,
+          );
+        } else {
+          sink.rect(X + dotOffset, Y + dotOffset, dotSquare, dotSquare, o.fg, "none");
         }
-        if (flag !== 0) {
-          if (!transparentBg && !m.get(x, y)) {
-            const start = x;
-            x++;
-            while (
-              x < ox + n &&
-              funcMask[maskRow + x] === FUNC_BIT &&
-              !m.get(x, y)
-            ) {
-              x++;
-            }
-            pass2Bg.push({
-              kind: "rect",
-              x: ox0 + start,
-              y: Y,
-              w: x - start,
-              h: 1,
-              fill: o.bg,
-              seam: "module",
-            });
-          } else {
-            x++;
-          }
-          continue;
-        }
-
-        const dark = m.get(x, y);
-        if (dark || !transparentBg) {
-          const X = ox0 + x;
-          const fill = dark ? o.fg : o.bg;
-          const target = dark ? pass2Fg : pass2Bg;
-          if (o.dotStyle === "dots") {
-            target.push({
-              kind: "circle",
-              cx: X + 0.5,
-              cy: Y + 0.5,
-              r: Math.max(0.18, STITCH_DOT_RADIUS - (dark ? g : 0)),
-              fill,
-              seam: "none",
-            });
-          } else if (o.dotStyle === "rounded") {
-            const w = Math.max(0.4, STITCH_ROUNDED_SIZE - (dark ? gain : 0));
-            const off = (1 - w) / 2;
-            target.push({
-              kind: "roundRect",
-              x: X + off,
-              y: Y + off,
-              w,
-              h: w,
-              rx: STITCH_ROUNDED_RADIUS,
-              fill,
-              seam: "none",
-            });
-          } else if (dark) {
-            target.push({
-              kind: "rect",
-              x: X + dotOffset,
-              y: Y + dotOffset,
-              w: dotSquare,
-              h: dotSquare,
-              fill,
-              seam: "none",
-            });
-          } else {
-            target.push({
-              kind: "rect",
-              x: X + STITCH_SQUARE_OFFSET,
-              y: Y + STITCH_SQUARE_OFFSET,
-              w: STITCH_SQUARE_SIZE,
-              h: STITCH_SQUARE_SIZE,
-              fill,
-              seam: "none",
-            });
-          }
-        }
-        x++;
       }
     }
-
-    for (const cmd of pass2Bg) commands.push(cmd);
-    for (const cmd of pass2Fg) commands.push(cmd);
     return;
   }
 
@@ -976,45 +992,25 @@ function pushLogoCommands(
         while (i < region && funcMask[maskRow + ox + i] === 0 && grid[rowOff + i] === 1) {
           i++;
         }
-        commands.push({
-          kind: "rect",
-          x: ox0 + ox + start,
-          y: py,
-          w: i - start,
-          h: 1,
-          fill: o.fg,
-          seam: "module",
-        });
+        sink.rect(ox0 + ox + start, py, i - start, 1, o.fg, "module");
       }
     }
   } else {
     const sz = 1 - gain;
     for (let j = 0; j < region; j++) {
       const y = ox + j;
+      const py = oy0 + y + g;
       const maskRow = y * size;
       const rowOff = j * region;
       for (let i = 0; i < region; i++) {
         if (funcMask[maskRow + ox + i] !== 0 || grid[rowOff + i] !== 1) continue;
-        commands.push({
-          kind: "rect",
-          x: ox0 + ox + i + g,
-          y: oy0 + y + g,
-          w: sz,
-          h: sz,
-          fill: o.fg,
-          seam: "none",
-        });
+        sink.rect(ox0 + ox + i + g, py, sz, sz, o.fg, "none");
       }
     }
   }
 }
 
-/**
- * Computes the complete renderer-agnostic QR draw plan in module-grid
- * coordinates: optional background fill, data/functional modules, three hollow
- * even-odd finder rings, and inlay or two-pass stitch logo compositing.
- */
-export function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
+function emitDrawPlan(m: QRMatrix, o: QRRenderOptions, sink: DrawPlanSink): LayoutMetrics {
   const size = m.size;
   const funcMask = getFunctionalMask(m.version, size);
   const layout = layoutMetrics(size, o.margin, o.frameStyle ?? "none");
@@ -1022,18 +1018,9 @@ export function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
   const oy0 = layout.qrOffsetY;
   const gain = clampDotGain(o.dotGain);
   const g = gain / 2;
-  const commands: DrawCommand[] = [];
 
   if (o.bg !== "transparent") {
-    commands.push({
-      kind: "rect",
-      x: 0,
-      y: 0,
-      w: layout.totalW,
-      h: layout.totalH,
-      fill: o.bg,
-      seam: "background",
-    });
+    sink.rect(0, 0, layout.totalW, layout.totalH, o.bg, "background");
   }
 
   const logoN = o.logoN;
@@ -1050,6 +1037,10 @@ export function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
 
   const isSquare = o.dotStyle === "square";
   const isDots = o.dotStyle === "dots";
+  const dotR = Math.max(0.28, DATA_DOT_RADIUS - g);
+  const roundW = Math.max(0.65, DATA_ROUNDED_SIZE - gain);
+  const roundOff = gain === 0 ? DATA_ROUNDED_OFFSET : (1 - roundW) / 2;
+  const sqSize = 1 - gain;
 
   for (let y = 0; y < size; y++) {
     const py = y + oy0;
@@ -1082,63 +1073,53 @@ export function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
             if (!nextFunc && (!isSquare || (inLogoY && x >= logoOx && x < logoEnd))) break;
             x++;
           }
-          commands.push({
-            kind: "rect",
-            x: start + ox0,
-            y: py,
-            w: x - start,
-            h: 1,
-            fill: o.fg,
-            seam: "module",
-          });
+          sink.rect(start + ox0, py, x - start, 1, o.fg, "module");
         } else {
-          commands.push({
-            kind: "rect",
-            x: x + ox0 + g,
-            y: py + g,
-            w: 1 - gain,
-            h: 1 - gain,
-            fill: o.fg,
-            seam: "none",
-          });
+          sink.rect(x + ox0 + g, py + g, sqSize, sqSize, o.fg, "none");
           x++;
         }
       } else {
         const px_ = x + ox0;
         if (isDots) {
-          commands.push({
-            kind: "circle",
-            cx: px_ + 0.5,
-            cy: py + 0.5,
-            r: Math.max(0.28, DATA_DOT_RADIUS - g),
-            fill: o.fg,
-            seam: "none",
-          });
+          sink.circle(px_ + 0.5, py + 0.5, dotR, o.fg);
         } else {
-          const w = Math.max(0.65, DATA_ROUNDED_SIZE - gain);
-          const off = gain === 0 ? DATA_ROUNDED_OFFSET : (1 - w) / 2;
-          commands.push({
-            kind: "roundRect",
-            x: px_ + off,
-            y: py + off,
-            w,
-            h: w,
-            rx: DATA_ROUNDED_RADIUS,
-            fill: o.fg,
-            seam: "none",
-          });
+          sink.roundRect(px_ + roundOff, py + roundOff, roundW, roundW, DATA_ROUNDED_RADIUS, o.fg);
         }
         x++;
       }
     }
   }
 
-  pushFinderCommand(commands, ox0, oy0, o, gain);
-  pushFinderCommand(commands, ox0 + size - 7, oy0, o, gain);
-  pushFinderCommand(commands, ox0, oy0 + size - 7, o, gain);
+  emitFinderCommand(sink, ox0, oy0, o, gain);
+  emitFinderCommand(sink, ox0 + size - 7, oy0, o, gain);
+  emitFinderCommand(sink, ox0, oy0 + size - 7, o, gain);
 
-  if (hasLogo) pushLogoCommands(commands, m, o, funcMask, ox0, oy0, gain);
+  if (hasLogo) emitLogoCommands(sink, m, o, funcMask, ox0, oy0, gain);
 
+  return layout;
+}
+
+/**
+ * Computes the complete renderer-agnostic QR draw plan in module-grid
+ * coordinates: optional background fill, data/functional modules, three hollow
+ * even-odd finder rings, and inlay or two-pass stitch logo compositing.
+ */
+export function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
+  const commands: DrawCommand[] = [];
+  const layout = emitDrawPlan(m, o, {
+    rect(x, y, w, h, fill, seam) {
+      commands.push({ kind: "rect", x, y, w, h, fill, seam });
+    },
+    roundRect(x, y, w, h, rx, fill) {
+      commands.push({ kind: "roundRect", x, y, w, h, rx, fill, seam: "none" });
+    },
+    circle(cx, cy, r, fill) {
+      commands.push({ kind: "circle", cx, cy, r, fill, seam: "none" });
+    },
+    evenOddFinder(x, y, rOuter, rInner, rCore, gain, fill) {
+      commands.push({ kind: "evenOddFinder", x, y, rOuter, rInner, rCore, gain, fill });
+    },
+  });
   return { layout, commands };
 }
 
@@ -1146,8 +1127,45 @@ export function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
 /* SVG renderer                                                        */
 /* ------------------------------------------------------------------ */
 
-const f = (n: number) => (Math.round(n * 1000) / 1000).toString();
-const fc = (n: number) => f(n).replace(/^0\./, ".");
+const INT_STR: string[] = Array.from({ length: 512 }, (_, i) => String(i));
+const FRAC_STR: string[] = Array.from({ length: 1000 }, (_, i) => {
+  if (i === 0) return "";
+  if (i % 100 === 0) return "." + String(i / 100);
+  if (i % 10 === 0) return (i < 100 ? ".0" : ".") + String(i / 10);
+  return (i < 10 ? ".00" : i < 100 ? ".0" : ".") + String(i);
+});
+
+export function formatSvgNum(n: number): string {
+  const k = Math.round(n * 1000);
+  if (k >= 0 && k < 512000) {
+    const intPart = (k / 1000) | 0;
+    const frac = k - intPart * 1000;
+    return frac === 0 ? INT_STR[intPart] : INT_STR[intPart] + FRAC_STR[frac];
+  }
+  if (k === 0) return "0";
+  if (!Number.isFinite(k)) return String(n);
+  const neg = k < 0;
+  const ak = neg ? -k : k;
+  const intPart = Math.floor(ak / 1000);
+  const frac = ak - intPart * 1000;
+  const intStr = intPart < 512 ? INT_STR[intPart] : String(intPart);
+  const body = frac === 0 ? intStr : intStr + FRAC_STR[frac];
+  return neg ? "-" + body : body;
+}
+
+export function formatSvgCompact(n: number): string {
+  const k = Math.round(n * 1000);
+  if (k > 0 && k < 1000) return FRAC_STR[k];
+  if (k >= 1000 && k < 512000) {
+    const intPart = (k / 1000) | 0;
+    const frac = k - intPart * 1000;
+    return frac === 0 ? INT_STR[intPart] : INT_STR[intPart] + FRAC_STR[frac];
+  }
+  return formatSvgNum(n);
+}
+
+const f = formatSvgNum;
+const fc = formatSvgCompact;
 
 /** Escape dynamic string content for SVG attributes (fg/bg colours, captions). */
 const esc = (s: string) =>
@@ -1174,26 +1192,20 @@ function roundedRectPathD(x: number, y: number, w: number, h: number, r: number)
   );
 }
 
-function finderPathD(cmd: Extract<DrawCommand, { kind: "evenOddFinder" }>): string {
-  const g = cmd.gain / 2;
+function finderPathD(
+  x: number,
+  y: number,
+  rOuter: number,
+  rInner: number,
+  rCore: number,
+  gain: number,
+): string {
+  const g = gain / 2;
   return (
-    roundedRectPathD(cmd.x + g, cmd.y + g, 7 - cmd.gain, 7 - cmd.gain, cmd.rOuter) +
-    roundedRectPathD(cmd.x + 1 - g, cmd.y + 1 - g, 5 + cmd.gain, 5 + cmd.gain, cmd.rInner) +
-    roundedRectPathD(cmd.x + 2 + g, cmd.y + 2 + g, 3 - cmd.gain, 3 - cmd.gain, cmd.rCore)
+    roundedRectPathD(x + g, y + g, 7 - gain, 7 - gain, rOuter) +
+    roundedRectPathD(x + 1 - g, y + 1 - g, 5 + gain, 5 + gain, rInner) +
+    roundedRectPathD(x + 2 + g, y + 2 + g, 3 - gain, 3 - gain, rCore)
   );
-}
-
-function commandToPathData(cmd: Exclude<DrawCommand, { kind: "evenOddFinder" }>): string {
-  if (cmd.kind === "circle") {
-    const r = fc(cmd.r);
-    const d = fc(cmd.r * 2);
-    return `M${f(cmd.cx - cmd.r)} ${f(cmd.cy)}a${r} ${r} 0 1 0 ${d} 0a${r} ${r} 0 1 0 -${d} 0z`;
-  }
-  if (cmd.kind === "roundRect") {
-    return roundedRectPathD(cmd.x, cmd.y, cmd.w, cmd.h, cmd.rx);
-  }
-  const overlap = cmd.seam === "halftone" ? SVG_HALFTONE_OVERLAP : 0;
-  return rectPathD(cmd.x, cmd.y, cmd.w + overlap, cmd.h + overlap);
 }
 
 function frameSVG(o: QRRenderOptions, layout: LayoutMetrics): string {
@@ -1229,39 +1241,147 @@ function frameSVG(o: QRRenderOptions, layout: LayoutMetrics): string {
  * DOMPurify as defense-in-depth.
  */
 export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
-  const plan = buildDrawPlan(m, o);
-  const { layout } = plan;
   const crisp = o.dotStyle === "square" ? ` shape-rendering="crispEdges"` : "";
+  const fgEsc = esc(o.fg);
+  const bgEsc = esc(o.bg);
+  const escFill = (fill: string) =>
+    fill === o.fg ? fgEsc : fill === o.bg ? bgEsc : esc(fill);
+
   const parts: string[] = [];
   let batchFill: string | null = null;
-  let batchCmds: string[] = [];
+  let batchD = "";
 
   const flushBatch = () => {
-    if (batchCmds.length > 0 && batchFill !== null) {
-      parts.push(`<path d="${batchCmds.join("")}" fill="${esc(batchFill)}"/>`);
-      batchCmds = [];
+    if (batchD.length > 0 && batchFill !== null) {
+      parts.push(`<path d="${batchD}" fill="${escFill(batchFill)}"/>`);
+      batchD = "";
       batchFill = null;
     }
   };
 
-  for (const cmd of plan.commands) {
-    if (cmd.kind === "rect" && cmd.seam === "background") {
-      flushBatch();
-      parts.push(`<rect width="${f(cmd.w)}" height="${f(cmd.h)}" fill="${esc(cmd.fill)}"/>`);
-      continue;
-    }
-    if (cmd.kind === "evenOddFinder") {
-      flushBatch();
-      parts.push(`<path d="${finderPathD(cmd)}" fill="${esc(cmd.fill)}" fill-rule="evenodd"/>`);
-      continue;
-    }
+  // Loop-invariant coordinate & subpath tail caches
+  let lastY = NaN;
+  let lastYStr = "";
+  let lastRectH = NaN;
+  let lastRectHMid = "";
+  let lastRectW = NaN;
+  let lastRectTail = "";
+  let lastRectY = NaN;
+  let lastRectYTail = "";
+  let lastCircleR = NaN;
+  let lastCircleTail = "";
+  let lastCircleY = NaN;
+  let lastCircleYTail = "";
+  let lastRRW = NaN;
+  let lastRRH = NaN;
+  let lastRRRx = NaN;
+  let lastRRRad = 0;
+  let lastRRTail = "";
+  let lastRRY = NaN;
+  let lastRRYTail = "";
 
-    if (batchFill !== cmd.fill) {
+  const layout = emitDrawPlan(m, o, {
+    rect(x, y, w, h, fill, seam) {
+      if (seam === "background") {
+        flushBatch();
+        parts.push(`<rect width="${f(w)}" height="${f(h)}" fill="${escFill(fill)}"/>`);
+        return;
+      }
+      if (batchFill !== fill) {
+        flushBatch();
+        batchFill = fill;
+      }
+      const rw = seam === "halftone" ? w + SVG_HALFTONE_OVERLAP : w;
+      const rh = seam === "halftone" ? h + SVG_HALFTONE_OVERLAP : h;
+      if (y === lastRectY && rw === lastRectW && rh === lastRectH) {
+        batchD += "M" + f(x) + lastRectYTail;
+        return;
+      }
+      if (y !== lastY) {
+        lastY = y;
+        lastYStr = " " + f(y);
+      }
+      if (rw !== lastRectW || rh !== lastRectH) {
+        if (rh !== lastRectH) {
+          lastRectH = rh;
+          lastRectHMid = `v${fc(rh)}h-`;
+        }
+        const sw = fc(rw);
+        lastRectW = rw;
+        lastRectTail = `h${sw}${lastRectHMid}${sw}z`;
+      }
+      lastRectY = y;
+      lastRectYTail = lastYStr + lastRectTail;
+      batchD += "M" + f(x) + lastRectYTail;
+    },
+    circle(cx, cy, r, fill) {
+      if (batchFill !== fill) {
+        flushBatch();
+        batchFill = fill;
+      }
+      if (cy === lastCircleY && r === lastCircleR) {
+        batchD += "M" + f(cx - r) + lastCircleYTail;
+        return;
+      }
+      if (cy !== lastY) {
+        lastY = cy;
+        lastYStr = " " + f(cy);
+      }
+      if (r !== lastCircleR) {
+        lastCircleR = r;
+        const sr = fc(r);
+        const sd = fc(r * 2);
+        lastCircleTail = `a${sr} ${sr} 0 1 0 ${sd} 0a${sr} ${sr} 0 1 0 -${sd} 0z`;
+      }
+      lastCircleY = cy;
+      lastCircleYTail = lastYStr + lastCircleTail;
+      batchD += "M" + f(cx - r) + lastCircleYTail;
+    },
+    roundRect(x, y, w, h, rx, fill) {
+      if (batchFill !== fill) {
+        flushBatch();
+        batchFill = fill;
+      }
+      if (y === lastRRY && w === lastRRW && h === lastRRH && rx === lastRRRx) {
+        batchD += "M" + f(lastRRRad > 0 ? x + lastRRRad : x) + lastRRYTail;
+        return;
+      }
+      if (y !== lastY) {
+        lastY = y;
+        lastYStr = " " + f(y);
+      }
+      if (w !== lastRRW || h !== lastRRH || rx !== lastRRRx) {
+        lastRRW = w;
+        lastRRH = h;
+        lastRRRx = rx;
+        const rad = Math.min(rx, w / 2, h / 2);
+        lastRRRad = rad;
+        if (rad <= 0) {
+          const sw = fc(w);
+          const sh = fc(h);
+          lastRRTail = `h${sw}v${sh}h-${sw}z`;
+        } else {
+          const srx = fc(rad);
+          const sw = fc(w - rad * 2);
+          const sh = fc(h - rad * 2);
+          lastRRTail =
+            `h${sw}a${srx} ${srx} 0 0 1 ${srx} ${srx}` +
+            `v${sh}a${srx} ${srx} 0 0 1 -${srx} ${srx}` +
+            `h-${sw}a${srx} ${srx} 0 0 1 -${srx} -${srx}` +
+            `v-${sh}a${srx} ${srx} 0 0 1 ${srx} -${srx}z`;
+        }
+      }
+      lastRRY = y;
+      lastRRYTail = lastYStr + lastRRTail;
+      batchD += "M" + f(lastRRRad > 0 ? x + lastRRRad : x) + lastRRYTail;
+    },
+    evenOddFinder(x, y, rOuter, rInner, rCore, gain, fill) {
       flushBatch();
-      batchFill = cmd.fill;
-    }
-    batchCmds.push(commandToPathData(cmd));
-  }
+      parts.push(
+        `<path d="${finderPathD(x, y, rOuter, rInner, rCore, gain)}" fill="${escFill(fill)}" fill-rule="evenodd"/>`,
+      );
+    },
+  });
   flushBatch();
 
   const frame = frameSVG(o, layout);
@@ -1299,61 +1419,60 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return promise;
 }
 
-function drawCommandCanvas(
-  ctx: CanvasRenderingContext2D,
-  cmd: DrawCommand,
-  s: number,
-  px: number,
-  outH: number,
-): void {
-  ctx.fillStyle = cmd.fill;
-  if (cmd.kind === "evenOddFinder") {
-    const g = cmd.gain / 2;
-    ctx.beginPath();
-    ctx.roundRect((cmd.x + g) * s, (cmd.y + g) * s, (7 - cmd.gain) * s, (7 - cmd.gain) * s, cmd.rOuter * s);
-    ctx.roundRect((cmd.x + 1 - g) * s, (cmd.y + 1 - g) * s, (5 + cmd.gain) * s, (5 + cmd.gain) * s, cmd.rInner * s);
-    ctx.roundRect((cmd.x + 2 + g) * s, (cmd.y + 2 + g) * s, (3 - cmd.gain) * s, (3 - cmd.gain) * s, cmd.rCore * s);
-    ctx.fill("evenodd");
-    return;
-  }
-  if (cmd.kind === "circle") {
-    ctx.beginPath();
-    ctx.arc(cmd.cx * s, cmd.cy * s, cmd.r * s, 0, Math.PI * 2);
-    ctx.fill();
-    return;
-  }
-  if (cmd.kind === "roundRect") {
-    ctx.beginPath();
-    ctx.roundRect(cmd.x * s, cmd.y * s, cmd.w * s, cmd.h * s, cmd.rx * s);
-    ctx.fill();
-    return;
-  }
-  if (cmd.seam === "background") {
-    ctx.fillRect(0, 0, px, outH);
-    return;
-  }
-  const overlap =
-    cmd.seam === "module" || cmd.seam === "halftone" ? CANVAS_SEAM_OVERLAP_PX : 0;
-  ctx.fillRect(cmd.x * s, cmd.y * s, cmd.w * s + overlap, cmd.h * s + overlap);
-}
-
 export async function renderCanvas(
   m: QRMatrix,
   o: QRRenderOptions,
   px: number,
 ): Promise<HTMLCanvasElement> {
-  const plan = buildDrawPlan(m, o);
-  const { layout } = plan;
+  const layout = layoutMetrics(m.size, o.margin, o.frameStyle ?? "none");
   const s = px / layout.totalW;
   const outH = Math.round(layout.totalH * s);
   const canvas = document.createElement("canvas");
   canvas.width = px;
   canvas.height = outH;
   const ctx = canvas.getContext("2d")!;
+  let currentFill = "";
 
-  for (const cmd of plan.commands) {
-    drawCommandCanvas(ctx, cmd, s, px, outH);
-  }
+  const setFill = (fill: string) => {
+    if (currentFill !== fill) {
+      ctx.fillStyle = fill;
+      currentFill = fill;
+    }
+  };
+
+  emitDrawPlan(m, o, {
+    rect(x, y, w, h, fill, seam) {
+      setFill(fill);
+      if (seam === "background") {
+        ctx.fillRect(0, 0, px, outH);
+        return;
+      }
+      const overlap =
+        seam === "module" || seam === "halftone" ? CANVAS_SEAM_OVERLAP_PX : 0;
+      ctx.fillRect(x * s, y * s, w * s + overlap, h * s + overlap);
+    },
+    circle(cx, cy, r, fill) {
+      setFill(fill);
+      ctx.beginPath();
+      ctx.arc(cx * s, cy * s, r * s, 0, Math.PI * 2);
+      ctx.fill();
+    },
+    roundRect(x, y, w, h, rx, fill) {
+      setFill(fill);
+      ctx.beginPath();
+      ctx.roundRect(x * s, y * s, w * s, h * s, rx * s);
+      ctx.fill();
+    },
+    evenOddFinder(x, y, rOuter, rInner, rCore, gain, fill) {
+      setFill(fill);
+      const g = gain / 2;
+      ctx.beginPath();
+      ctx.roundRect((x + g) * s, (y + g) * s, (7 - gain) * s, (7 - gain) * s, rOuter * s);
+      ctx.roundRect((x + 1 - g) * s, (y + 1 - g) * s, (5 + gain) * s, (5 + gain) * s, rInner * s);
+      ctx.roundRect((x + 2 + g) * s, (y + 2 + g) * s, (3 - gain) * s, (3 - gain) * s, rCore * s);
+      ctx.fill("evenodd");
+    },
+  });
 
   /* Optional Print Pro CTA frame strictly outside the quiet zone */
   const frame = computeFrameLayout(o, layout);

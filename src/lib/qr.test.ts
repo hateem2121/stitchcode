@@ -12,6 +12,8 @@ import {
   buildDrawPlan,
   buildMergedRuns,
   computeFrameLayout,
+  formatSvgNum,
+  formatSvgCompact,
   layoutMetrics,
   SVG_HALFTONE_OVERLAP,
   type LogoEdge,
@@ -1035,6 +1037,192 @@ describe("qr.ts", () => {
         () => "   ",
       );
       expect(fallback!.caption).toBe("SCAN ME");
+    });
+
+    it("formatSvgNum and formatSvgCompact match float toString/replace semantics on all edge values", () => {
+      const refF = (n: number) => (Math.round(n * 1000) / 1000).toString();
+      const refFc = (n: number) => refF(n).replace(/^0\./, ".");
+
+      const edgeValues = [
+        0,
+        -0,
+        0.0004,
+        -0.0004,
+        0.0005,
+        -0.0005,
+        0.001,
+        0.01,
+        0.1,
+        0.353,
+        0.5,
+        0.62,
+        0.999,
+        0.9996,
+        -0.001,
+        -0.01,
+        -0.1,
+        -0.5,
+        -0.999,
+        1,
+        -1,
+        1.25,
+        -1.25,
+        42.3333333,
+        511,
+        511.999,
+        511.9996,
+        512,
+        512.001,
+        512.5,
+        1024.375,
+        -511.999,
+        -512,
+        -600.25,
+        Number.NaN,
+        Number.POSITIVE_INFINITY,
+        Number.NEGATIVE_INFINITY,
+      ];
+
+      for (const n of edgeValues) {
+        expect(formatSvgNum(n)).toBe(refF(n));
+        expect(formatSvgCompact(n)).toBe(refFc(n));
+      }
+
+      // Explicitly verify key invariants called out in the SVG path spec
+      expect(formatSvgNum(-0)).toBe("0");
+      expect(formatSvgCompact(-0)).toBe("0");
+      expect(formatSvgCompact(0.5)).toBe(".5");
+      expect(formatSvgCompact(-0.5)).toBe("-0.5");
+      expect(formatSvgNum(512.25)).toBe("512.25");
+      expect(formatSvgCompact(512.25)).toBe("512.25");
+
+      // Exhaustively verify all 0.000..1.000 thousandths
+      for (let k = 0; k <= 1000; k++) {
+        const n = k / 1000;
+        expect(formatSvgNum(n)).toBe(refF(n));
+        expect(formatSvgCompact(n)).toBe(refFc(n));
+        expect(formatSvgNum(-n)).toBe(refF(-n));
+        expect(formatSvgCompact(-n)).toBe(refFc(-n));
+      }
+    });
+
+    it("produces byte-identical renderSVG output to reference buildDrawPlan serialization across V6/V10 combinations", () => {
+      const refF = (n: number) => (Math.round(n * 1000) / 1000).toString();
+      const refFc = (n: number) => refF(n).replace(/^0\./, ".");
+      const refEsc = (s: string) =>
+        s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+      const refRectD = (x: number, y: number, w: number, h: number) => {
+        const sw = refFc(w);
+        const sh = refFc(h);
+        return `M${refF(x)} ${refF(y)}h${sw}v${sh}h-${sw}z`;
+      };
+      const refRoundRectD = (x: number, y: number, w: number, h: number, r: number) => {
+        const rad = Math.min(r, w / 2, h / 2);
+        if (rad <= 0) return refRectD(x, y, w, h);
+        const rx = refFc(rad);
+        const sw = refFc(w - rad * 2);
+        const sh = refFc(h - rad * 2);
+        return (
+          `M${refF(x + rad)} ${refF(y)}` +
+          `h${sw}a${rx} ${rx} 0 0 1 ${rx} ${rx}` +
+          `v${sh}a${rx} ${rx} 0 0 1 -${rx} ${rx}` +
+          `h-${sw}a${rx} ${rx} 0 0 1 -${rx} -${rx}` +
+          `v-${sh}a${rx} ${rx} 0 0 1 ${rx} -${rx}z`
+        );
+      };
+
+      const renderRefSVG = (m: ReturnType<typeof createMatrix>, o: QRRenderOptions, px: number) => {
+        const plan = buildDrawPlan(m, o);
+        const { layout } = plan;
+        const crisp = o.dotStyle === "square" ? ` shape-rendering="crispEdges"` : "";
+        const parts: string[] = [];
+        let batchFill: string | null = null;
+        let batchCmds: string[] = [];
+        const flush = () => {
+          if (batchCmds.length > 0 && batchFill !== null) {
+            parts.push(`<path d="${batchCmds.join("")}" fill="${refEsc(batchFill)}"/>`);
+            batchCmds = [];
+            batchFill = null;
+          }
+        };
+        for (const cmd of plan.commands) {
+          if (cmd.kind === "rect" && cmd.seam === "background") {
+            flush();
+            parts.push(`<rect width="${refF(cmd.w)}" height="${refF(cmd.h)}" fill="${refEsc(cmd.fill)}"/>`);
+            continue;
+          }
+          if (cmd.kind === "evenOddFinder") {
+            flush();
+            const g = cmd.gain / 2;
+            const d =
+              refRoundRectD(cmd.x + g, cmd.y + g, 7 - cmd.gain, 7 - cmd.gain, cmd.rOuter) +
+              refRoundRectD(cmd.x + 1 - g, cmd.y + 1 - g, 5 + cmd.gain, 5 + cmd.gain, cmd.rInner) +
+              refRoundRectD(cmd.x + 2 + g, cmd.y + 2 + g, 3 - cmd.gain, 3 - cmd.gain, cmd.rCore);
+            parts.push(`<path d="${d}" fill="${refEsc(cmd.fill)}" fill-rule="evenodd"/>`);
+            continue;
+          }
+          if (batchFill !== cmd.fill) {
+            flush();
+            batchFill = cmd.fill;
+          }
+          if (cmd.kind === "circle") {
+            const r = refFc(cmd.r);
+            const d = refFc(cmd.r * 2);
+            batchCmds.push(`M${refF(cmd.cx - cmd.r)} ${refF(cmd.cy)}a${r} ${r} 0 1 0 ${d} 0a${r} ${r} 0 1 0 -${d} 0z`);
+          } else if (cmd.kind === "roundRect") {
+            batchCmds.push(refRoundRectD(cmd.x, cmd.y, cmd.w, cmd.h, cmd.rx));
+          } else {
+            const overlap = cmd.seam === "halftone" ? SVG_HALFTONE_OVERLAP : 0;
+            batchCmds.push(refRectD(cmd.x, cmd.y, cmd.w + overlap, cmd.h + overlap));
+          }
+        }
+        flush();
+        const outH = Math.round((px * layout.totalH) / layout.totalW);
+        return (
+          `<svg xmlns="http://www.w3.org/2000/svg" ` +
+          `viewBox="0 0 ${refF(layout.totalW)} ${refF(layout.totalH)}" width="${px}" height="${outH}"${crisp} role="img" aria-label="QR code">` +
+          parts.join("") +
+          `</svg>`
+        );
+      };
+
+      // Locate V6 (41×41) and V10 (57×57) matrices at EC=H
+      let v6: ReturnType<typeof createMatrix> | null = null;
+      let v10: ReturnType<typeof createMatrix> | null = null;
+      for (let len = 1; len <= 300 && (!v6 || !v10); len++) {
+        const cand = createMatrix("https://stitchcode.run/" + "a".repeat(len), "H");
+        if (!v6 && cand.version === 6) v6 = cand;
+        if (!v10 && cand.version === 10) v10 = cand;
+      }
+      expect(v6?.size).toBe(41);
+      expect(v10?.size).toBe(57);
+
+      const gridV6 = makeCheckerGrid(25 * 3);
+      const gridV10 = makeCheckerGrid(41 * 3);
+
+      for (const [m, logoN, logoGrid] of [
+        [v6!, 25, gridV6],
+        [v10!, 41, gridV10],
+      ] as const) {
+        for (const dotStyle of dotStyles) {
+          for (const bg of ["#f7f4e8", "transparent"] as const) {
+            for (const dotGain of [0, 0.08] as const) {
+              const opts: QRRenderOptions = {
+                ...baseOpts,
+                bg,
+                dotStyle,
+                cornerStyle: dotStyle === "square" ? "square" : "rounded",
+                logoMode: "stitch",
+                logoN,
+                logoRes: 3,
+                logoGrid,
+                dotGain,
+              };
+              expect(renderSVG(m, opts, 560)).toBe(renderRefSVG(m, opts, 560));
+            }
+          }
+        }
+      }
     });
   });
 });
