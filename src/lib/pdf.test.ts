@@ -51,7 +51,7 @@ describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
 
   it("adds bleed and 8 crop-mark line segments outside the trim box when cropMarks is true", () => {
     const m = createMatrix("https://stitchcode.run", "M");
-    const bytes = renderPDF(m, baseOpts, { widthMm: 50, cropMarks: true, bleedMm: 3 });
+    const bytes = renderPDF(m, baseOpts, { widthMm: 50, cropMarks: true });
     const text = decodeLatin1(bytes);
 
     expect(text).toContain("/TrimBox [");

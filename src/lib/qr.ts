@@ -66,7 +66,7 @@ export type LogoEdge = "crisp" | "dither" | "ordered";
  */
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
-export interface LogoRasterOptions {
+interface LogoRasterOptions {
   /**
    * Sub-pixels per module. "Stitch" mode rasterises at 3× the module grid so
    * the halftone is far finer than the code itself; "inlay" works at module
@@ -445,7 +445,7 @@ function getFunctionalMask(version: number, size: number): Uint8Array {
 /* Shared compact geometry helpers (reused by SVG, Canvas & PDF)       */
 /* ------------------------------------------------------------------ */
 
-export interface ModuleRun {
+interface ModuleRun {
   x: number;
   y: number;
   w: number;
@@ -512,7 +512,7 @@ export function clampDotGain(dotGain?: number): number {
   return Math.max(0, Math.min(0.12, dotGain));
 }
 
-export interface LayoutMetrics {
+interface LayoutMetrics {
   /** QR matrix + 2×margin (the complete ISO quiet-zone box) */
   qrTotal: number;
   /** full artwork width in module units */

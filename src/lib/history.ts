@@ -16,12 +16,12 @@ export const HISTORY_VAULT_KEY = "history";
  *  logo data URLs) inside the encrypted vault. */
 export const HISTORY_MAX = 8;
 
-export interface StoredHistoryStyle extends Omit<StyleState, "logo"> {
+interface StoredHistoryStyle extends Omit<StyleState, "logo"> {
   logo?: string | null;
   logoRef?: string | null;
 }
 
-export interface StoredHistoryItem extends Omit<HistoryItem, "style"> {
+interface StoredHistoryItem extends Omit<HistoryItem, "style"> {
   style: StoredHistoryStyle;
 }
 

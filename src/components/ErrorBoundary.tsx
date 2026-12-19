@@ -3,7 +3,6 @@ import { AlertTriangle, RotateCcw } from "lucide-react";
 
 interface ErrorBoundaryProps {
   children: ReactNode;
-  onReset?: () => void;
 }
 
 interface ErrorBoundaryState {
@@ -26,7 +25,6 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
       hasError: false,
       resetCount: prev.resetCount + 1,
     }));
-    this.props.onReset?.();
   };
 
   render() {

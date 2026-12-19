@@ -23,7 +23,7 @@ import {
 
 export const BATCH_MAX_ROWS = 500;
 
-export interface ParsedTable {
+interface ParsedTable {
   headers: string[];
   rows: string[][];
   delimiter: "," | "\t";
@@ -153,7 +153,7 @@ export interface BatchRowResult {
   error?: string;
 }
 
-export interface BatchRunOptions {
+interface BatchRunOptions {
   format: BatchFormat;
   verifyDecode: boolean;
   signal?: AbortSignal;

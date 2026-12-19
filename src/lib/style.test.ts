@@ -19,7 +19,7 @@ vi.mock("./qr", async (importOriginal) => {
   const orig = await importOriginal<typeof import("./qr")>();
   return {
     ...orig,
-    logoToGrid: vi.fn(async (_logo: string, n: number, _t: number, _bg: string, _edge: qr.LogoEdge, opts?: qr.LogoRasterOptions) => {
+    logoToGrid: vi.fn(async (_logo: string, n: number, _t: number, _bg: string, _edge: qr.LogoEdge, opts?: Parameters<typeof qr.logoToGrid>[5]) => {
       const res = opts?.res ?? 1;
       const side = n * res;
       const grid = new Uint8Array(side * side);
