@@ -211,7 +211,7 @@ describe("PreviewPanel component", () => {
           filenameBase="stitchcode-test"
           logoGrid={new Uint8Array(49)}
           logoN={7}
-          inlaySafety={{ worstBlockPct: 48.2, finderOverlap: false, ok: true, reason: null }}
+          inlaySafety={{ worstBlockPct: 48.2, ok: true, reason: null }}
           inlayClamped={true}
           onAutoFix={onAutoFix}
         />

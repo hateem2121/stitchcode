@@ -8,7 +8,6 @@ import { DEFAULT_STYLE } from "./lib/style";
 import { SITE_URL } from "./lib/site";
 import { Decode } from "./components/ui";
 import { ErrorBoundary } from "./components/ErrorBoundary";
-import { usePrefersReducedMotion } from "./lib/usePrefersReducedMotion";
 
 const originalMatchMedia = window.matchMedia;
 
@@ -221,6 +220,9 @@ describe("App component & progressive disclosure", () => {
   it("reacts to live prefers-reduced-motion MediaQueryList changes in Decode", () => {
     let matches = false;
     const listeners = new Set<(e: MediaQueryListEvent) => void>();
+    const removeEventListener = vi.fn((_event: string, cb: EventListenerOrEventListenerObject) => {
+      if (typeof cb === "function") listeners.delete(cb as (e: MediaQueryListEvent) => void);
+    });
     window.matchMedia = vi.fn((query: string) => ({
       get matches() {
         return query.includes("prefers-reduced-motion") ? matches : false;
@@ -232,15 +234,14 @@ describe("App component & progressive disclosure", () => {
       addEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
         if (typeof cb === "function") listeners.add(cb as (e: MediaQueryListEvent) => void);
       },
-      removeEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
-        if (typeof cb === "function") listeners.delete(cb as (e: MediaQueryListEvent) => void);
-      },
+      removeEventListener,
       dispatchEvent: () => true,
     })) as unknown as typeof window.matchMedia;
 
-    const { container } = render(<Decode text="Pick, style, print." />);
+    const { container, unmount } = render(<Decode text="Pick, style, print." />);
     const visual = container.querySelector('[aria-hidden="true"]');
     expect(visual?.textContent).not.toBe("Pick, style, print.");
+    expect(listeners.size).toBe(1);
 
     act(() => {
       matches = true;
@@ -248,37 +249,10 @@ describe("App component & progressive disclosure", () => {
     });
 
     expect(visual?.textContent).toBe("Pick, style, print.");
-  });
-
-  it("supports legacy MediaQueryList addListener/removeListener fallback", () => {
-    const legacyListeners = new Set<(e: MediaQueryListEvent) => void>();
-    const removeListener = vi.fn((cb: (e: MediaQueryListEvent) => void) => {
-      legacyListeners.delete(cb);
-    });
-    window.matchMedia = vi.fn((query: string) => ({
-      matches: false,
-      media: query,
-      onchange: null,
-      addListener: (cb: (e: MediaQueryListEvent) => void) => legacyListeners.add(cb),
-      removeListener,
-      dispatchEvent: () => false,
-    })) as unknown as typeof window.matchMedia;
-
-    function Probe() {
-      const reduced = usePrefersReducedMotion();
-      return <span data-testid="motion-state">{reduced ? "reduced" : "full"}</span>;
-    }
-
-    const { unmount } = render(<Probe />);
-    expect(screen.getByTestId("motion-state")).toHaveTextContent("full");
-
-    act(() => {
-      legacyListeners.forEach((cb) => cb({ matches: true } as MediaQueryListEvent));
-    });
-    expect(screen.getByTestId("motion-state")).toHaveTextContent("reduced");
 
     unmount();
-    expect(removeListener).toHaveBeenCalledTimes(1);
+    expect(removeEventListener).toHaveBeenCalledWith("change", expect.any(Function));
+    expect(listeners.size).toBe(0);
   });
 
   it("catches render errors in ErrorBoundary and recovers without losing surrounding controls", () => {

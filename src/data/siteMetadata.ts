@@ -1,9 +1,9 @@
-export interface FaqItem {
+interface FaqItem {
   readonly q: string;
   readonly a: string;
 }
 
-export interface SitemapEntry {
+interface SitemapEntry {
   readonly path: string;
   readonly changefreq?: "always" | "hourly" | "daily" | "weekly" | "monthly" | "yearly" | "never";
   readonly priority?: string;
@@ -19,7 +19,7 @@ export const ORGANIZATION = {
   sameAs: ["https://github.com/RUN-APPAREL/stitchcode"],
 } as const;
 
-export const SITE_INFO = {
+const SITE_INFO = {
   name: "RUN STITCHCODE — QR Code Studio",
   shortName: "RUN STITCHCODE",
   alternateName: "Stitchcode QR Code Studio",
@@ -31,7 +31,7 @@ export const SITE_INFO = {
   imageUrl: "https://raw.githubusercontent.com/RUN-APPAREL/stitchcode/main/docs/assets/og-image.png",
 } as const;
 
-export const SOFTWARE_INFO = {
+const SOFTWARE_INFO = {
   name: "RUN STITCHCODE",
   alternateName: "Stitchcode QR Code Studio",
   applicationCategory: "DesignApplication",
@@ -69,7 +69,7 @@ export const FAQS: readonly FaqItem[] = [
   },
 ];
 
-export const SITEMAP_ENTRIES: readonly SitemapEntry[] = [
+const SITEMAP_ENTRIES: readonly SitemapEntry[] = [
   {
     path: "/",
     changefreq: "weekly",
@@ -78,13 +78,13 @@ export const SITEMAP_ENTRIES: readonly SitemapEntry[] = [
 ];
 
 /**
- * Ensures the canonical site URL is an absolute HTTP(S) URL with a single trailing slash.
+ * Normalize a configured canonical site origin so it always ends with a single
+ * trailing slash. Empty, whitespace-only, or slash-only values fall back to
+ * {@link DEFAULT_SITE_URL}.
  */
-export function normalizeSiteUrl(rawUrl?: string): string {
-  const candidate = rawUrl?.trim() || DEFAULT_SITE_URL;
-  const parsed = new URL(candidate);
-  const normalizedPath = parsed.pathname.endsWith("/") ? parsed.pathname : `${parsed.pathname}/`;
-  return `${parsed.origin}${normalizedPath}`;
+export function normalizeSiteUrl(raw?: string | null): string {
+  const trimmed = typeof raw === "string" ? raw.trim().replace(/\/+$/, "") : "";
+  return trimmed ? `${trimmed}/` : DEFAULT_SITE_URL;
 }
 
 /**

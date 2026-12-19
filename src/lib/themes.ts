@@ -1,6 +1,6 @@
 export type ThemeId = "alpine" | "teal" | "mint" | "chartreuse" | "cinnabar";
 
-export interface ThemeMeta {
+interface ThemeMeta {
   id: ThemeId;
   name: string;
   tag: string;

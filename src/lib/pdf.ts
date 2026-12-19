@@ -9,29 +9,24 @@
  *   optional CTA frame with WinAnsi-sanitized Helvetica-Bold captions.
  */
 import {
-  alignmentCenters,
-  buildMergedRuns,
-  clampDotGain,
-  frameCaptionInk,
+  buildDrawPlan,
+  computeFrameLayout,
   hexToRgb,
-  inFinderRegion,
-  isFunctional,
-  layoutMetrics,
-  subtractRect,
+  SVG_HALFTONE_OVERLAP,
+  type DrawCommand,
   type QRMatrix,
   type QRRenderOptions,
 } from "./qr";
 
-export interface PDFExportOptions {
+interface PDFExportOptions {
   /** Target physical trim width in millimetres (clamped to 20–300 mm). */
   widthMm: number;
   /** Draw registration crop marks & bleed around the trim box. */
   cropMarks: boolean;
-  /** Bleed margin in millimetres when `cropMarks` is enabled (default 3 mm). */
-  bleedMm?: number;
 }
 
 const MM_TO_PT = 72 / 25.4;
+const BLEED_MM = 3;
 const BEZIER_K = 0.55228475;
 
 const p = (n: number) => (Math.round(n * 1000) / 1000).toString();
@@ -39,6 +34,19 @@ const p = (n: number) => (Math.round(n * 1000) / 1000).toString();
 function rgbOps(hex: string): string {
   const [r, g, b] = hexToRgb(hex);
   return `${p(r / 255)} ${p(g / 255)} ${p(b / 255)}`;
+}
+
+function isWinAnsiPrintable(ch: string): boolean {
+  const cp = ch.codePointAt(0) ?? 0;
+  return (cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff);
+}
+
+function stripUnsupportedPdfChars(raw: string): string {
+  let out = "";
+  for (const ch of raw) {
+    if (isWinAnsiPrintable(ch)) out += ch;
+  }
+  return out;
 }
 
 /**
@@ -55,9 +63,7 @@ export function sanitizePdfText(raw: string): {
   let charCount = 0;
   let hadUnsupportedChars = false;
   for (const ch of raw) {
-    const cp = ch.codePointAt(0) ?? 0;
-    const supported = (cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff);
-    if (!supported) {
+    if (!isWinAnsiPrintable(ch)) {
       hadUnsupportedChars = true;
       continue;
     }
@@ -128,14 +134,34 @@ function pdfCirclePath(
   );
 }
 
-function hasActiveLogo(m: QRMatrix, o: QRRenderOptions): boolean {
-  if (!o.logoGrid || o.logoN < 3 || o.logoN > m.size) return false;
-  if (o.logoMode === "stitch") {
-    const res = Math.max(1, Math.round(o.logoRes));
-    const N = o.logoN * res;
-    return o.logoGrid.length === N * N;
+function pdfCommandPath(
+  cmd: Exclude<DrawCommand, { kind: "evenOddFinder" }>,
+  originX: number,
+  trimTop: number,
+  s: number,
+): string {
+  if (cmd.kind === "circle") {
+    return pdfCirclePath(cmd.cx, cmd.cy, cmd.r, originX, trimTop, s);
   }
-  return o.logoGrid.length === o.logoN * o.logoN;
+  if (cmd.kind === "roundRect") {
+    return pdfRoundedRectPath(cmd.x, cmd.y, cmd.w, cmd.h, cmd.rx, originX, trimTop, s);
+  }
+  const overlap = cmd.seam === "halftone" ? SVG_HALFTONE_OVERLAP : 0;
+  return pdfRect(cmd.x, cmd.y, cmd.w + overlap, cmd.h + overlap, originX, trimTop, s);
+}
+
+function pdfFinderPath(
+  cmd: Extract<DrawCommand, { kind: "evenOddFinder" }>,
+  originX: number,
+  trimTop: number,
+  s: number,
+): string {
+  const g = cmd.gain / 2;
+  return (
+    pdfRoundedRectPath(cmd.x + g, cmd.y + g, 7 - cmd.gain, 7 - cmd.gain, cmd.rOuter, originX, trimTop, s) +
+    pdfRoundedRectPath(cmd.x + 1 - g, cmd.y + 1 - g, 5 + cmd.gain, 5 + cmd.gain, cmd.rInner, originX, trimTop, s) +
+    pdfRoundedRectPath(cmd.x + 2 + g, cmd.y + 2 + g, 3 - cmd.gain, 3 - cmd.gain, cmd.rCore, originX, trimTop, s)
+  );
 }
 
 /** Encode a Latin-1 string to raw single-byte `Uint8Array`. */
@@ -151,12 +177,13 @@ export function renderPDF(
   pdfOpts: PDFExportOptions,
 ): Uint8Array {
   const widthMm = Math.max(20, Math.min(300, Number.isFinite(pdfOpts.widthMm) ? pdfOpts.widthMm : 50));
-  const layout = layoutMetrics(m.size, o.margin, o.frameStyle ?? "none");
+  const plan = buildDrawPlan(m, o);
+  const { layout } = plan;
   const trimW = widthMm * MM_TO_PT;
   const trimH = trimW * (layout.totalH / layout.totalW);
   const s = trimW / layout.totalW; // pt per module
 
-  const bleedPt = pdfOpts.cropMarks ? Math.max(0, pdfOpts.bleedMm ?? 3) * MM_TO_PT : 0;
+  const bleedPt = pdfOpts.cropMarks ? BLEED_MM * MM_TO_PT : 0;
   const markPadPt = pdfOpts.cropMarks ? 6 * MM_TO_PT : 0;
   const outerPad = bleedPt + markPadPt;
 
@@ -166,250 +193,84 @@ export function renderPDF(
   const trimBottom = outerPad;
   const trimTop = outerPad + trimH;
 
-  const ox0 = layout.qrOffsetX;
-  const oy0 = layout.qrOffsetY;
-  const gain = clampDotGain(o.dotGain);
-  const g = gain / 2;
-  const transparent = o.bg === "transparent";
-  const centers = alignmentCenters(m.version);
-  const logoActive = hasActiveLogo(m, o);
-  const logoOx = logoActive ? Math.floor((m.size - o.logoN) / 2) : -1;
-  const inLogoData = (x: number, y: number) =>
-    logoActive &&
-    x >= logoOx &&
-    x < logoOx + o.logoN &&
-    y >= logoOx &&
-    y < logoOx + o.logoN &&
-    !isFunctional(x, y, m.size, centers);
-
   let stream = "";
+  let batchFill: string | null = null;
+  let batchRule: "f" | "f*" | null = null;
+  let batchOps: string[] = [];
 
-  /* 1. Background fill (extended into bleed when cropMarks is enabled) */
-  if (!transparent) {
-    stream += `${rgbOps(o.bg)} rg\n`;
-    stream += `${p(originX - bleedPt)} ${p(trimBottom - bleedPt)} ${p(trimW + bleedPt * 2)} ${p(trimH + bleedPt * 2)} re f\n`;
-  }
-
-  /* 2. Base QR modules */
-  let fgPath = "";
-  if (o.dotStyle === "square") {
-    if (gain === 0) {
-      for (const run of buildMergedRuns(
-        m.size,
-        m.size,
-        (x, y) => m.get(x, y) && !inFinderRegion(x, y, m.size) && !inLogoData(x, y),
-      )) {
-        fgPath += pdfRect(ox0 + run.x, oy0 + run.y, run.w, 1, originX, trimTop, s);
-      }
-    } else {
-      const sz = 1 - gain;
-      for (let y = 0; y < m.size; y++) {
-        for (let x = 0; x < m.size; x++) {
-          if (!m.get(x, y) || inFinderRegion(x, y, m.size) || inLogoData(x, y)) continue;
-          fgPath += pdfRect(ox0 + x + g, oy0 + y + g, sz, sz, originX, trimTop, s);
-        }
-      }
+  const flushBatch = () => {
+    if (batchOps.length > 0 && batchFill !== null && batchRule !== null) {
+      stream += `${rgbOps(batchFill)} rg\n${batchOps.join("")}${batchRule}\n`;
+      batchOps = [];
+      batchFill = null;
+      batchRule = null;
     }
-  } else {
-    for (let y = 0; y < m.size; y++) {
-      for (let x = 0; x < m.size; x++) {
-        if (!m.get(x, y) || inFinderRegion(x, y, m.size)) continue;
-        if (isFunctional(x, y, m.size, centers)) {
-          fgPath += pdfRect(ox0 + x + g, oy0 + y + g, 1 - gain, 1 - gain, originX, trimTop, s);
-        } else if (!inLogoData(x, y)) {
-          if (o.dotStyle === "dots") {
-            fgPath += pdfCirclePath(ox0 + x + 0.5, oy0 + y + 0.5, Math.max(0.28, 0.44 - g), originX, trimTop, s);
-          } else {
-            const w = Math.max(0.65, 0.88 - gain);
-            const off = (1 - w) / 2;
-            fgPath += pdfRoundedRectPath(ox0 + x + off, oy0 + y + off, w, w, 0.3, originX, trimTop, s);
-          }
-        }
-      }
+  };
+
+  /* 1. QR draw plan (background with optional bleed, modules, finders, logo) */
+  for (const cmd of plan.commands) {
+    if (cmd.kind === "rect" && cmd.seam === "background") {
+      flushBatch();
+      stream += `${rgbOps(cmd.fill)} rg\n`;
+      stream += `${p(originX - bleedPt)} ${p(trimBottom - bleedPt)} ${p(trimW + bleedPt * 2)} ${p(trimH + bleedPt * 2)} re f\n`;
+      continue;
     }
-  }
-  if (fgPath) {
-    stream += `${rgbOps(o.fg)} rg\n${fgPath}f\n`;
-  }
-
-  /* 3. Three hollow even-odd finder rings (`f*`) */
-  const roundedCorners = o.cornerStyle === "rounded";
-  const ro = roundedCorners ? 2.3 : 0;
-  const ri = roundedCorners ? 1.5 : 0;
-  const rc = roundedCorners ? 1.05 : 0;
-  let findersPath = "";
-  for (const [fx, fy] of [
-    [ox0, oy0],
-    [ox0 + m.size - 7, oy0],
-    [ox0, oy0 + m.size - 7],
-  ] as const) {
-    findersPath += pdfRoundedRectPath(fx + g, fy + g, 7 - gain, 7 - gain, ro, originX, trimTop, s);
-    findersPath += pdfRoundedRectPath(fx + 1 - g, fy + 1 - g, 5 + gain, 5 + gain, ri, originX, trimTop, s);
-    findersPath += pdfRoundedRectPath(fx + 2 + g, fy + 2 + g, 3 - gain, 3 - gain, rc, originX, trimTop, s);
-  }
-  stream += `${rgbOps(o.fg)} rg\n${findersPath}f*\n`;
-
-  /* 4. Stitch / Inlay logo pass */
-  if (logoActive) {
-    const grid = o.logoGrid!;
-    if (o.logoMode === "stitch") {
-      const n = o.logoN;
-      const res = Math.max(1, Math.round(o.logoRes));
-      const N = n * res;
-      const ox = Math.floor((m.size - n) / 2);
-      const u = 1 / res;
-      const pad = 0.02;
-      let htBg = "";
-      let htFg = "";
-
-      if (!transparent) {
-        for (const run of buildMergedRuns(N, N, (i, j) => {
-          const mx = ox + Math.floor(i / res);
-          const my = ox + Math.floor(j / res);
-          return !isFunctional(mx, my, m.size, centers) && grid[j * N + i] === 0;
-        })) {
-          htBg += pdfRect(ox0 + ox + run.x * u, oy0 + ox + run.y * u, run.w * u + pad, u + pad, originX, trimTop, s);
-        }
-        for (const run of buildMergedRuns(N, N, (i, j) => {
-          const mx = ox + Math.floor(i / res);
-          const my = ox + Math.floor(j / res);
-          return !isFunctional(mx, my, m.size, centers) && grid[j * N + i] === 1;
-        })) {
-          htFg += pdfRect(ox0 + ox + run.x * u, oy0 + ox + run.y * u, run.w * u + pad, u + pad, originX, trimTop, s);
-        }
-      } else {
-        for (let j = 0; j < N; j++) {
-          const my = ox + Math.floor(j / res);
-          for (let i = 0; i < N; i++) {
-            if (grid[j * N + i] !== 1) continue;
-            const mx = ox + Math.floor(i / res);
-            if (isFunctional(mx, my, m.size, centers)) continue;
-            const rx = ox0 + ox + i * u;
-            const ry = oy0 + ox + j * u;
-            const rw = u + pad;
-            if (!m.get(mx, my)) {
-              for (const [px_, py_, pw, ph] of subtractRect(rx, ry, rw, rw, ox0 + mx + 0.19, oy0 + my + 0.19, 0.62, 0.62)) {
-                htFg += pdfRect(px_, py_, pw, ph, originX, trimTop, s);
-              }
-            } else {
-              htFg += pdfRect(rx, ry, rw, rw, originX, trimTop, s);
-            }
-          }
-        }
-      }
-
-      if (htBg) stream += `${rgbOps(o.bg)} rg\n${htBg}f\n`;
-      if (htFg) stream += `${rgbOps(o.fg)} rg\n${htFg}f\n`;
-
-      let latBg = "";
-      let latFg = "";
-      const dotSquare = Math.max(0.4, 0.62 - gain);
-      const dotOffset = (1 - dotSquare) / 2;
-      for (let y = ox; y < ox + n; y++) {
-        for (let x = ox; x < ox + n; x++) {
-          if (inFinderRegion(x, y, m.size)) continue;
-          const X = ox0 + x;
-          const Y = oy0 + y;
-          const dark = m.get(x, y);
-          if (isFunctional(x, y, m.size, centers)) {
-            if (dark) latFg += pdfRect(X + g, Y + g, 1 - gain, 1 - gain, originX, trimTop, s);
-            else if (!transparent) latBg += pdfRect(X, Y, 1, 1, originX, trimTop, s);
-          } else {
-            if (!dark && transparent) continue;
-            let seg: string;
-            if (o.dotStyle === "dots") {
-              seg = pdfCirclePath(X + 0.5, Y + 0.5, Math.max(0.18, 0.27 - (dark ? g : 0)), originX, trimTop, s);
-            } else if (o.dotStyle === "rounded") {
-              const w = Math.max(0.4, 0.58 - (dark ? gain : 0));
-              const off = (1 - w) / 2;
-              seg = pdfRoundedRectPath(X + off, Y + off, w, w, 0.17, originX, trimTop, s);
-            } else if (dark) {
-              seg = pdfRect(X + dotOffset, Y + dotOffset, dotSquare, dotSquare, originX, trimTop, s);
-            } else {
-              seg = pdfRect(X + 0.19, Y + 0.19, 0.62, 0.62, originX, trimTop, s);
-            }
-            if (dark) latFg += seg;
-            else latBg += seg;
-          }
-        }
-      }
-      if (latBg) stream += `${rgbOps(o.bg)} rg\n${latBg}f\n`;
-      if (latFg) stream += `${rgbOps(o.fg)} rg\n${latFg}f\n`;
-    } else {
-      const region = o.logoN;
-      const ox = Math.floor((m.size - region) / 2);
-      let inBg = "";
-      let inFg = "";
-      if (!transparent) {
-        for (const run of buildMergedRuns(region, region, (i, j) => {
-          const x = ox + i;
-          const y = ox + j;
-          return !isFunctional(x, y, m.size, centers) && grid[j * region + i] === 0;
-        })) {
-          inBg += pdfRect(ox0 + ox + run.x, oy0 + ox + run.y, run.w, 1, originX, trimTop, s);
-        }
-      }
-      if (gain === 0) {
-        for (const run of buildMergedRuns(region, region, (i, j) => {
-          const x = ox + i;
-          const y = ox + j;
-          return !isFunctional(x, y, m.size, centers) && grid[j * region + i] === 1;
-        })) {
-          inFg += pdfRect(ox0 + ox + run.x, oy0 + ox + run.y, run.w, 1, originX, trimTop, s);
-        }
-      } else {
-        const sz = 1 - gain;
-        for (let j = 0; j < region; j++) {
-          for (let i = 0; i < region; i++) {
-            const x = ox + i;
-            const y = ox + j;
-            if (isFunctional(x, y, m.size, centers)) continue;
-            if (grid[j * region + i] === 1) inFg += pdfRect(ox0 + x + g, oy0 + y + g, sz, sz, originX, trimTop, s);
-          }
-        }
-      }
-      if (inBg) stream += `${rgbOps(o.bg)} rg\n${inBg}f\n`;
-      if (inFg) stream += `${rgbOps(o.fg)} rg\n${inFg}f\n`;
+    const rule: "f" | "f*" = cmd.kind === "evenOddFinder" ? "f*" : "f";
+    if (batchFill !== cmd.fill || batchRule !== rule) {
+      flushBatch();
+      batchFill = cmd.fill;
+      batchRule = rule;
     }
+    batchOps.push(
+      cmd.kind === "evenOddFinder"
+        ? pdfFinderPath(cmd, originX, trimTop, s)
+        : pdfCommandPath(cmd, originX, trimTop, s),
+    );
   }
+  flushBatch();
 
-  /* 5. Optional CTA frame & WinAnsi Helvetica-Bold caption */
-  const frameStyle = o.frameStyle ?? "none";
-  if (frameStyle !== "none") {
-    const rawCaption = (o.frameText ?? "SCAN ME").trim().slice(0, 32) || "SCAN ME";
-    // Strip unsupported chars first, then trim so whitespace-only results fall back cleanly
-    const strippedVisible = Array.from(rawCaption)
-      .filter((ch) => {
-        const cp = ch.codePointAt(0) ?? 0;
-        return (cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff);
-      })
-      .join("")
-      .trim();
-    const finalVisible = strippedVisible || "SCAN ME";
-    const { text: caption, charCount } = sanitizePdfText(finalVisible);
-    const r = Math.min(1.4, layout.barH * 0.25);
+  /* 2. Optional CTA frame & WinAnsi Helvetica-Bold caption */
+  const frame = computeFrameLayout(o, layout, stripUnsupportedPdfChars);
+  if (frame) {
+    const { text: caption, charCount } = sanitizePdfText(frame.caption);
 
-    stream += `${rgbOps(o.fg)} rg\n`;
-    if (frameStyle === "box") {
+    stream += `${rgbOps(frame.fill)} rg\n`;
+    if (frame.style === "box") {
       stream +=
-        pdfRoundedRectPath(0, 0, layout.totalW, layout.totalH, r, originX, trimTop, s) +
-        pdfRect(layout.pad, layout.pad, layout.qrTotal, layout.qrTotal, originX, trimTop, s) +
+        pdfRoundedRectPath(
+          frame.outer.x,
+          frame.outer.y,
+          frame.outer.w,
+          frame.outer.h,
+          frame.cornerRadius,
+          originX,
+          trimTop,
+          s,
+        ) +
+        pdfRect(frame.cutout.x, frame.cutout.y, frame.cutout.w, frame.cutout.h, originX, trimTop, s) +
         `f*\n`;
     } else {
-      stream += pdfRoundedRectPath(0, layout.barY, layout.totalW, layout.barH, r, originX, trimTop, s) + `f\n`;
+      stream +=
+        pdfRoundedRectPath(
+          frame.bar.x,
+          frame.bar.y,
+          frame.bar.w,
+          frame.bar.h,
+          frame.cornerRadius,
+          originX,
+          trimTop,
+          s,
+        ) + `f\n`;
     }
 
-    const ink = frameCaptionInk(o.fg, o.bg);
     const visibleLen = Math.max(1, charCount);
-    const maxFontPt = layout.barH * 0.52 * s;
-    const fitFontPt = (trimW * 0.84) / (visibleLen * 0.62);
-    const fontPt = Math.max(1, Math.min(maxFontPt, fitFontPt));
+    const fontPt = Math.max(1, frame.fontModules * s);
     // Approximate centered X using Helvetica-Bold average character width (~0.62 em)
-    const estWidth = visibleLen * fontPt * 0.62;
+    const estWidth = visibleLen * fontPt * frame.charWidthRatio;
     const textX = originX + Math.max(2, (trimW - estWidth) / 2);
-    const barCenterY = trimTop - (layout.barY + layout.barH * 0.5) * s;
+    const barCenterY = trimTop - (frame.bar.y + frame.bar.h * 0.5) * s;
     const textY = barCenterY - fontPt * 0.34;
-    stream += `BT\n${rgbOps(ink)} rg\n/F1 ${p(fontPt)} Tf\n${p(textX)} ${p(textY)} Td\n(${caption}) Tj\nET\n`;
+    stream += `BT\n${rgbOps(frame.ink)} rg\n/F1 ${p(fontPt)} Tf\n${p(textX)} ${p(textY)} Td\n(${caption}) Tj\nET\n`;
   }
 
   /* 6. Registration crop marks (8 hairline strokes strictly outside bleed) */

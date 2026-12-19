@@ -36,7 +36,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
   }, []);
   return (
-    <ToastCtx.Provider value={push}>
+    <ToastCtx value={push}>
       {children}
       <div
         role="status"
@@ -61,7 +61,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           ))}
         </AnimatePresence>
       </div>
-    </ToastCtx.Provider>
+    </ToastCtx>
   );
 }
 
@@ -72,14 +72,12 @@ export function Reveal({
   children,
   className = "",
   stagger = false,
-  as: Tag = "div",
 }: {
   children: ReactNode;
   className?: string;
   stagger?: boolean;
-  as?: "div" | "section" | "ul" | "span";
 }) {
-  const ref = useRef<HTMLElement | null>(null);
+  const ref = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
@@ -98,12 +96,12 @@ export function Reveal({
     return () => io.disconnect();
   }, []);
   return (
-    <Tag
-      ref={ref as never}
+    <div
+      ref={ref}
       className={`${stagger ? "stagger" : "reveal"} ${className}`}
     >
       {children}
-    </Tag>
+    </div>
   );
 }
 
