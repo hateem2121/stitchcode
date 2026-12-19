@@ -1229,35 +1229,6 @@ export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
 /* Canvas renderer (high-res PNG export)                               */
 /* ------------------------------------------------------------------ */
 
-function rrSubPath(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-) {
-  const rad = Math.min(r, w / 2, h / 2);
-  ctx.moveTo(x + rad, y);
-  ctx.arcTo(x + w, y, x + w, y + h, rad);
-  ctx.arcTo(x + w, y + h, x, y + h, rad);
-  ctx.arcTo(x, y + h, x, y, rad);
-  ctx.arcTo(x, y, x + w, y, rad);
-  ctx.closePath();
-}
-
-function rr(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  w: number,
-  h: number,
-  r: number,
-) {
-  ctx.beginPath();
-  rrSubPath(ctx, x, y, w, h, r);
-}
-
 function loadImage(src: string): Promise<HTMLImageElement> {
   const cached = lruGet(imageCache, src);
   if (cached) return cached;
@@ -1288,9 +1259,9 @@ function drawCommandCanvas(
   if (cmd.kind === "evenOddFinder") {
     const g = cmd.gain / 2;
     ctx.beginPath();
-    rrSubPath(ctx, (cmd.x + g) * s, (cmd.y + g) * s, (7 - cmd.gain) * s, (7 - cmd.gain) * s, cmd.rOuter * s);
-    rrSubPath(ctx, (cmd.x + 1 - g) * s, (cmd.y + 1 - g) * s, (5 + cmd.gain) * s, (5 + cmd.gain) * s, cmd.rInner * s);
-    rrSubPath(ctx, (cmd.x + 2 + g) * s, (cmd.y + 2 + g) * s, (3 - cmd.gain) * s, (3 - cmd.gain) * s, cmd.rCore * s);
+    ctx.roundRect((cmd.x + g) * s, (cmd.y + g) * s, (7 - cmd.gain) * s, (7 - cmd.gain) * s, cmd.rOuter * s);
+    ctx.roundRect((cmd.x + 1 - g) * s, (cmd.y + 1 - g) * s, (5 + cmd.gain) * s, (5 + cmd.gain) * s, cmd.rInner * s);
+    ctx.roundRect((cmd.x + 2 + g) * s, (cmd.y + 2 + g) * s, (3 - cmd.gain) * s, (3 - cmd.gain) * s, cmd.rCore * s);
     ctx.fill("evenodd");
     return;
   }
@@ -1301,7 +1272,8 @@ function drawCommandCanvas(
     return;
   }
   if (cmd.kind === "roundRect") {
-    rr(ctx, cmd.x * s, cmd.y * s, cmd.w * s, cmd.h * s, cmd.rx * s);
+    ctx.beginPath();
+    ctx.roundRect(cmd.x * s, cmd.y * s, cmd.w * s, cmd.h * s, cmd.rx * s);
     ctx.fill();
     return;
   }
@@ -1340,11 +1312,12 @@ export async function renderCanvas(
     ctx.fillStyle = o.fg;
     if (frameStyle === "box") {
       ctx.beginPath();
-      rrSubPath(ctx, 0, 0, layout.totalW * s, layout.totalH * s, r);
-      rrSubPath(ctx, layout.pad * s, layout.pad * s, layout.qrTotal * s, layout.qrTotal * s, 0);
+      ctx.roundRect(0, 0, layout.totalW * s, layout.totalH * s, r);
+      ctx.roundRect(layout.pad * s, layout.pad * s, layout.qrTotal * s, layout.qrTotal * s, 0);
       ctx.fill("evenodd");
     } else {
-      rr(ctx, 0, layout.barY * s, layout.totalW * s, layout.barH * s, r);
+      ctx.beginPath();
+      ctx.roundRect(0, layout.barY * s, layout.totalW * s, layout.barH * s, r);
       ctx.fill();
     }
     const maxFontPx = layout.barH * 0.54 * s;

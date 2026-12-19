@@ -533,7 +533,7 @@ describe("qr.ts", () => {
       const ops: RecordedOp[] = [];
       let fillStyle = "#000000";
       let pendingArc: { cx: number; cy: number; r: number } | null = null;
-      let pendingArcTo: Array<[number, number, number, number, number]> = [];
+      let pendingRoundRects: Array<{ x: number; y: number; w: number; h: number; r: number }> = [];
 
       const spyCtx = {
         get fillStyle() {
@@ -547,16 +547,14 @@ describe("qr.ts", () => {
         },
         beginPath() {
           pendingArc = null;
-          pendingArcTo = [];
+          pendingRoundRects = [];
         },
-        moveTo() {},
         arc(cx: number, cy: number, r: number) {
           pendingArc = { cx, cy, r };
         },
-        arcTo(x1: number, y1: number, x2: number, y2: number, r: number) {
-          pendingArcTo.push([x1, y1, x2, y2, r]);
+        roundRect(x: number, y: number, w: number, h: number, r: number) {
+          pendingRoundRects.push({ x, y, w, h, r });
         },
-        closePath() {},
         fill() {
           if (pendingArc) {
             ops.push({
@@ -566,34 +564,18 @@ describe("qr.ts", () => {
               r: pendingArc.r,
               fill: fillStyle,
             });
-          } else if (pendingArcTo.length >= 4 && pendingArcTo.length % 4 === 0) {
-            for (let g = 0; g < pendingArcTo.length; g += 4) {
-              const [right, top, , bottom, rad] = pendingArcTo[g];
-              const [, , left] = pendingArcTo[g + 1];
+          } else if (pendingRoundRects.length > 0) {
+            for (const { x, y, w, h, r } of pendingRoundRects) {
+              const rad = Math.min(r, w / 2, h / 2);
               if (rad === 0) {
-                ops.push({
-                  kind: "rect",
-                  x: left,
-                  y: top,
-                  w: right - left,
-                  h: bottom - top,
-                  fill: fillStyle,
-                });
+                ops.push({ kind: "rect", x, y, w, h, fill: fillStyle });
               } else {
-                ops.push({
-                  kind: "roundRect",
-                  x: left,
-                  y: top,
-                  w: right - left,
-                  h: bottom - top,
-                  rx: rad,
-                  fill: fillStyle,
-                });
+                ops.push({ kind: "roundRect", x, y, w, h, rx: rad, fill: fillStyle });
               }
             }
           }
           pendingArc = null;
-          pendingArcTo = [];
+          pendingRoundRects = [];
         },
       };
 
@@ -908,6 +890,57 @@ describe("qr.ts", () => {
       expect(svg).not.toContain("<script>");
       const vb = svg.match(/viewBox="0 0 ([0-9.]+) ([0-9.]+)"/);
       expect(Number(vb?.[2])).toBeGreaterThan(Number(vb?.[1]));
+    });
+
+    it("renders CTA frames on canvas via native roundRect for box, bottom, and top", async () => {
+      const m = createMatrix("https://stitchcode.run", "M");
+      for (const frameStyle of ["box", "bottom", "top"] as const) {
+        const roundRectCalls: Array<[number, number, number, number, number]> = [];
+        const fillRules: Array<string | undefined> = [];
+        const spyCtx = {
+          fillStyle: "#000000",
+          font: "",
+          textAlign: "center",
+          textBaseline: "middle",
+          fillRect() {},
+          beginPath() {},
+          arc() {},
+          roundRect(x: number, y: number, w: number, h: number, r: number) {
+            roundRectCalls.push([x, y, w, h, r]);
+          },
+          fill(rule?: string) {
+            fillRules.push(rule);
+          },
+          fillText() {},
+        };
+        const spy = vi
+          .spyOn(HTMLCanvasElement.prototype, "getContext")
+          .mockReturnValue(spyCtx as unknown as CanvasRenderingContext2D);
+        try {
+          const canvas = await renderCanvas(
+            m,
+            { ...baseOpts, bg: "#ffffff", frameStyle, frameText: "SCAN ME" },
+            512,
+          );
+          expect(canvas.width).toBe(512);
+          expect(canvas.height).toBeGreaterThan(512);
+        } finally {
+          spy.mockRestore();
+        }
+
+        if (frameStyle === "box") {
+          // 9 finder subpaths + 2 box frame subpaths (outer rounded + inner 0-radius cutout)
+          const frameCalls = roundRectCalls.slice(-2);
+          expect(frameCalls).toHaveLength(2);
+          expect(frameCalls[0][4]).toBeGreaterThan(0);
+          expect(frameCalls[1][4]).toBe(0);
+          expect(fillRules[fillRules.length - 1]).toBe("evenodd");
+        } else {
+          const frameCall = roundRectCalls[roundRectCalls.length - 1];
+          expect(frameCall[4]).toBeGreaterThan(0);
+          expect(fillRules[fillRules.length - 1]).toBeUndefined();
+        }
+      }
     });
 
     it("merges legacy v1.3.0 style objects cleanly with DEFAULT_STYLE", () => {
