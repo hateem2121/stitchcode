@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { decodeQR } from "./decode";
-import { createMatrix, type ECLevel } from "./qr";
-import { matrixToImageData } from "../test/raster";
+import { createMatrix, logoRegionModules, renderSVG, type ECLevel, type QRRenderOptions } from "./qr";
+import { matrixToImageData, svgToImageData } from "../test/raster";
 
 describe("decode round-trip (render → scan)", () => {
   const cases: Array<[string, ECLevel]> = [
@@ -39,5 +39,49 @@ describe("decode round-trip (render → scan)", () => {
   it("still returns null for blank pixels", async () => {
     const blank = new ImageData(120, 120);
     expect(await decodeQR(blank)).toBeNull();
+  });
+
+  it("decodes compact SVG with ISO 15415:2024 dotGain=0.08 compensation", async () => {
+    const payload = "https://stitchcode.run/dot-gain-test";
+    const m = createMatrix(payload, "H");
+    const opts: QRRenderOptions = {
+      ec: "H",
+      margin: 4,
+      fg: "#1c1c1a",
+      bg: "#ffffff",
+      dotStyle: "square",
+      cornerStyle: "square",
+      logoGrid: null,
+      logoN: 0,
+      logoRes: 1,
+      logoMode: "stitch",
+      logoScale: 0.34,
+      dotGain: 0.08,
+    };
+    const svg = renderSVG(m, opts, 512);
+    expect(await decodeQR(svgToImageData(svg, { scale: 10 }))).toBe(payload);
+  });
+
+  it("decodes transparent-background Stitch SVG with worst-case all-dark logo composited over light substrate", async () => {
+    const payload = "https://stitchcode.run/transparent-stitch";
+    const m = createMatrix(payload, "H");
+    const logoN = logoRegionModules(m.size, 0.7);
+    const N = logoN * 3;
+    const allDark = new Uint8Array(N * N).fill(1);
+    const opts: QRRenderOptions = {
+      ec: "H",
+      margin: 4,
+      fg: "#1c1c1a",
+      bg: "transparent",
+      dotStyle: "square",
+      cornerStyle: "square",
+      logoGrid: allDark,
+      logoN,
+      logoRes: 3,
+      logoMode: "stitch",
+      logoScale: 0.7,
+    };
+    const svg = renderSVG(m, opts, 512);
+    expect(await decodeQR(svgToImageData(svg, { scale: 12, substrateBg: [239, 235, 224] }))).toBe(payload);
   });
 });

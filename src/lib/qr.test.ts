@@ -5,6 +5,7 @@ import {
   luminance,
   contrastRatio,
   renderSVG,
+  buildMergedRuns,
   type QRRenderOptions,
 } from "./qr";
 
@@ -106,6 +107,84 @@ describe("qr.ts", () => {
       );
       expect(svg).toContain("<svg");
       expect(svg).toContain("<circle");
+    });
+
+    it("merges square modules and full-bleed stitch halftones into compact <path> elements", () => {
+      const m = createMatrix("https://stitchcode.run/compact-svg-test", "H");
+      const logoN = logoRegionModules(m.size, 1);
+      const N = logoN * 3;
+      const logoGrid = new Uint8Array(N * N);
+      for (let i = 0; i < logoGrid.length; i++) logoGrid[i] = i % 2;
+
+      const svg = renderSVG(
+        m,
+        {
+          ...renderOpts,
+          ec: "H",
+          logoGrid,
+          logoN,
+          logoRes: 3,
+          logoMode: "stitch",
+          logoScale: 1,
+        },
+        512,
+      );
+      const rectCount = (svg.match(/<rect\b/g) ?? []).length;
+      const pathCount = (svg.match(/<path\b/g) ?? []).length;
+      expect(rectCount).toBeLessThan(20);
+      expect(pathCount).toBeGreaterThanOrEqual(2);
+      expect(svg).toContain('fill-rule="evenodd"');
+    });
+
+    it("renders hollow even-odd finder rings on transparent backgrounds with zero transparent fills", () => {
+      const m = createMatrix("https://stitchcode.run", "M");
+      const svg = renderSVG(m, { ...renderOpts, bg: "transparent" }, 512);
+      expect(svg).toContain('fill-rule="evenodd"');
+      expect(svg).not.toContain('fill="transparent"');
+    });
+
+    it("clears light data-module centers in transparent stitch mode", () => {
+      const m = createMatrix("https://stitchcode.run", "H");
+      const logoN = logoRegionModules(m.size, 0.5);
+      const N = logoN * 3;
+      // Worst-case all-dark logo on transparent bg
+      const allDark = new Uint8Array(N * N).fill(1);
+      const svg = renderSVG(
+        m,
+        {
+          ...renderOpts,
+          ec: "H",
+          bg: "transparent",
+          logoGrid: allDark,
+          logoN,
+          logoRes: 3,
+          logoMode: "stitch",
+          logoScale: 0.5,
+        },
+        512,
+      );
+      expect(svg).not.toContain('fill="transparent"');
+      expect(svg).toContain('fill-rule="evenodd"');
+    });
+
+    it("applies ISO 15415:2024 dotGain inset to dark square modules", () => {
+      const m = createMatrix("https://stitchcode.run", "M");
+      const svg = renderSVG(m, { ...renderOpts, dotGain: 0.08 }, 512);
+      // 1 - 0.08 = 0.92 module width/height
+      expect(svg).toContain("h0.92v0.92");
+    });
+
+    it("buildMergedRuns merges contiguous horizontal dark runs per row", () => {
+      const grid = [
+        [1, 1, 0, 1],
+        [0, 1, 1, 1],
+      ];
+      const runs = buildMergedRuns(4, 2, (x, y) => grid[y][x] === 1);
+      expect(runs).toEqual([
+        { x: 0, y: 0, w: 2 },
+        { x: 3, y: 0, w: 1 },
+        { x: 1, y: 1, w: 3 },
+      ]);
     });
   });
 });

@@ -32,6 +32,8 @@ export interface QRRenderOptions {
   logoMode: "stitch" | "inlay";
   /** logo region as fraction of the code width (0.1 – 0.5) */
   logoScale: number;
+  /** ISO/IEC 15415:2024 Print Growth compensation: module inset fraction (0–0.12) */
+  dotGain?: number;
 }
 
 /**
@@ -381,6 +383,87 @@ export function isFunctional(
 }
 
 /* ------------------------------------------------------------------ */
+/* Shared compact geometry helpers (reused by SVG, Canvas & PDF)       */
+/* ------------------------------------------------------------------ */
+
+export interface ModuleRun {
+  x: number;
+  y: number;
+  w: number;
+}
+
+/** Merge contiguous horizontal runs where `isDark(x, y)` is true. */
+export function buildMergedRuns(
+  cols: number,
+  rows: number,
+  isDark: (x: number, y: number) => boolean,
+): ModuleRun[] {
+  const runs: ModuleRun[] = [];
+  for (let y = 0; y < rows; y++) {
+    let x = 0;
+    while (x < cols) {
+      if (!isDark(x, y)) {
+        x++;
+        continue;
+      }
+      const start = x;
+      while (x < cols && isDark(x, y)) x++;
+      runs.push({ x: start, y, w: x - start });
+    }
+  }
+  return runs;
+}
+
+/**
+ * Exact non-overlapping rectangle subtraction: `[rx, rx+rw]×[ry, ry+rh]` minus
+ * `[cx, cx+cw]×[cy, cy+ch]`. Used so transparent Stitch mode punches out light
+ * QR data-module centers cleanly across SVG, Canvas, and PDF without masks.
+ */
+export function subtractRect(
+  rx: number,
+  ry: number,
+  rw: number,
+  rh: number,
+  cx: number,
+  cy: number,
+  cw: number,
+  ch: number,
+): Array<[number, number, number, number]> {
+  const rx1 = rx + rw;
+  const ry1 = ry + rh;
+  const cx1 = cx + cw;
+  const cy1 = cy + ch;
+  if (rx1 <= cx || rx >= cx1 || ry1 <= cy || ry >= cy1) {
+    return [[rx, ry, rw, rh]];
+  }
+  const out: Array<[number, number, number, number]> = [];
+  if (cy > ry) out.push([rx, ry, rw, cy - ry]);
+  if (cy1 < ry1) out.push([rx, cy1, rw, ry1 - cy1]);
+  const midY0 = Math.max(ry, cy);
+  const midY1 = Math.min(ry1, cy1);
+  if (midY1 > midY0) {
+    if (cx > rx) out.push([rx, midY0, cx - rx, midY1 - midY0]);
+    if (cx1 < rx1) out.push([cx1, midY0, rx1 - cx1, midY1 - midY0]);
+  }
+  return out;
+}
+
+export function clampDotGain(dotGain?: number): number {
+  if (!dotGain || !Number.isFinite(dotGain)) return 0;
+  return Math.max(0, Math.min(0.12, dotGain));
+}
+
+function hasActiveLogo(m: QRMatrix, o: QRRenderOptions): boolean {
+  if (!o.logoGrid || o.logoN < 3 || o.logoN > m.size) return false;
+  if (o.logoMode === "stitch") {
+    const res = Math.max(1, Math.round(o.logoRes));
+    const N = o.logoN * res;
+    return o.logoGrid.length === N * N;
+  }
+  return o.logoGrid.length === o.logoN * o.logoN;
+}
+
+/* ------------------------------------------------------------------ */
 /* SVG renderer                                                        */
 /* ------------------------------------------------------------------ */
 
@@ -390,15 +473,39 @@ const f = (n: number) => (Math.round(n * 1000) / 1000).toString();
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
-function finderSVG(ox: number, oy: number, o: QRRenderOptions): string {
+function rectPathD(x: number, y: number, w: number, h: number): string {
+  const sw = f(w);
+  const sh = f(h);
+  return `M${f(x)} ${f(y)}h${sw}v${sh}h-${sw}z`;
+}
+
+function roundedRectPathD(x: number, y: number, w: number, h: number, r: number): string {
+  const rad = Math.min(r, w / 2, h / 2);
+  if (rad <= 0) return rectPathD(x, y, w, h);
+  const sr = f(rad);
+  const hw = f(w - 2 * rad);
+  const vh = f(h - 2 * rad);
+  return (
+    `M${f(x + rad)} ${f(y)}` +
+    `h${hw}a${sr} ${sr} 0 0 1 ${sr} ${sr}` +
+    `v${vh}a${sr} ${sr} 0 0 1 -${sr} ${sr}` +
+    `h-${hw}a${sr} ${sr} 0 0 1 -${sr} -${sr}` +
+    `v-${vh}a${sr} ${sr} 0 0 1 ${sr} -${sr}z`
+  );
+}
+
+/** Even-odd compound path for a single 7×7 finder (hollow 5×5 ring + 3×3 core).
+ *  Stays genuinely hollow on transparent backgrounds with zero transparent fills. */
+function finderSubPathD(ox: number, oy: number, o: QRRenderOptions, gain: number): string {
+  const g = gain / 2;
   const r = o.cornerStyle === "rounded";
   const ro = r ? 2.3 : 0;
   const ri = r ? 1.5 : 0;
   const rc = r ? 1.05 : 0;
   return (
-    `<rect x="${f(ox)}" y="${f(oy)}" width="7" height="7" rx="${ro}" fill="${esc(o.fg)}"/>` +
-    `<rect x="${f(ox + 1)}" y="${f(oy + 1)}" width="5" height="5" rx="${ri}" fill="${esc(o.bg)}"/>` +
-    `<rect x="${f(ox + 2)}" y="${f(oy + 2)}" width="3" height="3" rx="${rc}" fill="${esc(o.fg)}"/>`
+    roundedRectPathD(ox + g, oy + g, 7 - gain, 7 - gain, ro) +
+    roundedRectPathD(ox + 1 - g, oy + 1 - g, 5 + gain, 5 + gain, ri) +
+    roundedRectPathD(ox + 2 + g, oy + 2 + g, 3 - gain, 3 - gain, rc)
   );
 }
 
@@ -406,29 +513,24 @@ function finderSVG(ox: number, oy: number, o: QRRenderOptions): string {
  * Logo pass. Two philosophies:
  *
  * INLAY — the mark's cells replace the data modules (dark cell → dark module,
- * light cell → field). Every functional pattern — finders, separators,
- * alignment, timing, format rings, version blocks and the dark module — is
- * skipped and stays exactly as the encoder wrote it, because those patterns
- * have little or no error correction. Only true data modules are swapped.
+ * light cell → field). Functional patterns are never touched.
  *
  * STITCH — the mark is dithered at `logoRes`× the module grid and laid down
- * first; then the *complete* code is repainted over it: functional patterns
- * as solid squares, and every data module as a centred dot in its own
- * polarity — dark modules in the ink colour, light modules in the field
- * colour. The picture peeks through the gaps of this two-colour lattice,
- * which maximises local contrast in both directions (the same "shrunken
- * module" trick that keeps dithered QR art scannable). Nothing is erased, so
- * the code stays readable at any error-correction level.
+ * first; then the *complete* code is repainted over it (dark and light centred
+ * lattice dots). On transparent backgrounds, light data-module centers are
+ * geometrically punched out of the dark halftone so scannability is preserved
+ * without opaque background fills.
  */
 function mergedLogoSVG(
   m: QRMatrix,
   o: QRRenderOptions,
   centers: Array<[number, number]>,
   mg: number,
+  gain: number,
 ): string {
-  if (!o.logoGrid || o.logoN < 3 || o.logoN > m.size) return "";
-  if (o.logoMode === "stitch") return stitchLogoSVG(m, o, centers, mg);
-  return inlayLogoSVG(m, o, centers, mg);
+  if (!hasActiveLogo(m, o)) return "";
+  if (o.logoMode === "stitch") return stitchLogoSVG(m, o, centers, mg, gain);
+  return inlayLogoSVG(m, o, centers, mg, gain);
 }
 
 function inlayLogoSVG(
@@ -436,22 +538,48 @@ function inlayLogoSVG(
   o: QRRenderOptions,
   centers: Array<[number, number]>,
   mg: number,
+  gain: number,
 ): string {
   const region = o.logoN;
-  if (!o.logoGrid || o.logoGrid.length !== region * region) return "";
+  const grid = o.logoGrid!;
   const ox = Math.floor((m.size - region) / 2);
-  let out = "";
-  for (let j = 0; j < region; j++) {
-    for (let i = 0; i < region; i++) {
+  const g = gain / 2;
+  let fgD = "";
+  let bgD = "";
+
+  if (gain === 0) {
+    for (const run of buildMergedRuns(region, region, (i, j) => {
       const x = ox + i;
       const y = ox + j;
-      if (isFunctional(x, y, m.size, centers)) continue;
-      const dark = o.logoGrid[j * region + i] === 1;
-      out += `<rect x="${mg + x}" y="${mg + y}" width="1" height="1" fill="${esc(
-        dark ? o.fg : o.bg,
-      )}"/>`;
+      return !isFunctional(x, y, m.size, centers) && grid[j * region + i] === 1;
+    })) {
+      fgD += rectPathD(mg + ox + run.x, mg + ox + run.y, run.w, 1);
+    }
+  } else {
+    const s = 1 - gain;
+    for (let j = 0; j < region; j++) {
+      for (let i = 0; i < region; i++) {
+        const x = ox + i;
+        const y = ox + j;
+        if (isFunctional(x, y, m.size, centers)) continue;
+        if (grid[j * region + i] === 1) fgD += rectPathD(mg + x + g, mg + y + g, s, s);
+      }
     }
   }
+
+  if (o.bg !== "transparent") {
+    for (const run of buildMergedRuns(region, region, (i, j) => {
+      const x = ox + i;
+      const y = ox + j;
+      return !isFunctional(x, y, m.size, centers) && grid[j * region + i] === 0;
+    })) {
+      bgD += rectPathD(mg + ox + run.x, mg + ox + run.y, run.w, 1);
+    }
+  }
+
+  let out = "";
+  if (bgD) out += `<path fill="${esc(o.bg)}" d="${bgD}"/>`;
+  if (fgD) out += `<path fill="${esc(o.fg)}" d="${fgD}"/>`;
   return out;
 }
 
@@ -460,99 +588,215 @@ function stitchLogoSVG(
   o: QRRenderOptions,
   centers: Array<[number, number]>,
   mg: number,
+  gain: number,
 ): string {
   const n = o.logoN;
   const res = Math.max(1, Math.round(o.logoRes));
   const N = n * res;
-  if (!o.logoGrid || o.logoGrid.length !== N * N) return "";
+  const grid = o.logoGrid!;
   const ox = Math.floor((m.size - n) / 2);
   const u = 1 / res;
-  // Use fixed-point arithmetic to avoid floating-point accumulation errors
-  const w = f(u + 0.02); /* slight overlap kills anti-aliasing seams */
-  let out = "";
+  const pad = 0.02;
+  const transparent = o.bg === "transparent";
+  const g = gain / 2;
 
-  /* pass 1 — the dithered halftone, skipping cells under functional patterns */
-  for (let j = 0; j < N; j++) {
-    for (let i = 0; i < N; i++) {
+  let htFgD = "";
+  let htBgD = "";
+
+  /* pass 1 — compact dithered halftone, skipping cells under functional patterns */
+  if (!transparent) {
+    for (const run of buildMergedRuns(N, N, (i, j) => {
       const mx = ox + Math.floor(i / res);
       const my = ox + Math.floor(j / res);
-      if (isFunctional(mx, my, m.size, centers)) continue;
-      const dark = o.logoGrid[j * N + i] === 1;
-      // Use f() for all coordinate calculations to ensure consistency
-      out += `<rect x="${f(mg + ox + i * u)}" y="${f(mg + ox + j * u)}" width="${w}" height="${w}" fill="${esc(dark ? o.fg : o.bg)}"/>`;
+      return !isFunctional(mx, my, m.size, centers) && grid[j * N + i] === 1;
+    })) {
+      htFgD += rectPathD(mg + ox + run.x * u, mg + ox + run.y * u, run.w * u + pad, u + pad);
+    }
+    for (const run of buildMergedRuns(N, N, (i, j) => {
+      const mx = ox + Math.floor(i / res);
+      const my = ox + Math.floor(j / res);
+      return !isFunctional(mx, my, m.size, centers) && grid[j * N + i] === 0;
+    })) {
+      htBgD += rectPathD(mg + ox + run.x * u, mg + ox + run.y * u, run.w * u + pad, u + pad);
+    }
+  } else {
+    /* On transparent backgrounds, geometrically punch out the 0.62×0.62 center
+       of every light QR data module so dark halftone ink never clouds it. */
+    for (let j = 0; j < N; j++) {
+      const my = ox + Math.floor(j / res);
+      for (let i = 0; i < N; i++) {
+        if (grid[j * N + i] !== 1) continue;
+        const mx = ox + Math.floor(i / res);
+        if (isFunctional(mx, my, m.size, centers)) continue;
+        const rx = mg + ox + i * u;
+        const ry = mg + ox + j * u;
+        const rw = u + pad;
+        if (!m.get(mx, my)) {
+          for (const [px_, py_, pw, ph] of subtractRect(
+            rx,
+            ry,
+            rw,
+            rw,
+            mg + mx + 0.19,
+            mg + my + 0.19,
+            0.62,
+            0.62,
+          )) {
+            htFgD += rectPathD(px_, py_, pw, ph);
+          }
+        } else {
+          htFgD += rectPathD(rx, ry, rw, rw);
+        }
+      }
     }
   }
 
-  /* pass 2 — the complete code over the image */
+  /* pass 2 — the complete code lattice over the image */
+  let latFgD = "";
+  let latBgD = "";
+  let dotsFg = "";
+  let dotsBg = "";
+  const dotSquare = Math.max(0.4, 0.62 - gain);
+  const dotOffset = (1 - dotSquare) / 2;
+
   for (let y = ox; y < ox + n; y++) {
     for (let x = ox; x < ox + n; x++) {
       if (inFinderRegion(x, y, m.size)) continue;
       const X = mg + x;
       const Y = mg + y;
+      const dark = m.get(x, y);
       if (isFunctional(x, y, m.size, centers)) {
-        /* alignment / timing stay solid for scan safety */
-        out += `<rect x="${X}" y="${Y}" width="1" height="1" fill="${esc(
-          m.get(x, y) ? o.fg : o.bg,
-        )}"/>`;
+        if (dark) latFgD += rectPathD(X + g, Y + g, 1 - gain, 1 - gain);
+        else if (!transparent) latBgD += rectPathD(X, Y, 1, 1);
       } else {
-        /* data modules as centred dots in their own polarity — dark ink dots
-           and light field dots — so the code reads as a dense lattice and the
-           picture only shows in the gaps */
-        const dark = m.get(x, y);
-        const fill = esc(dark ? o.fg : o.bg);
-        if (!dark && o.bg === "transparent") continue; /* nothing to draw */
+        if (!dark && transparent) continue;
         if (o.dotStyle === "dots") {
-          out += `<circle cx="${f(X + 0.5)}" cy="${f(Y + 0.5)}" r="0.27" fill="${fill}"/>`;
+          const r = Math.max(0.18, 0.27 - g);
+          const el = `<circle cx="${f(X + 0.5)}" cy="${f(Y + 0.5)}" r="${f(r)}"/>`;
+          if (dark) dotsFg += el;
+          else dotsBg += el;
         } else if (o.dotStyle === "rounded") {
-          out += `<rect x="${f(X + 0.21)}" y="${f(Y + 0.21)}" width="0.58" height="0.58" rx="0.17" fill="${fill}"/>`;
+          const w = Math.max(0.4, 0.58 - (dark ? gain : 0));
+          const off = (1 - w) / 2;
+          const el = `<rect x="${f(X + off)}" y="${f(Y + off)}" width="${f(w)}" height="${f(w)}" rx="0.17"/>`;
+          if (dark) dotsFg += el;
+          else dotsBg += el;
         } else {
-          out += `<rect x="${f(X + 0.19)}" y="${f(Y + 0.19)}" width="0.62" height="0.62" fill="${fill}"/>`;
+          if (dark) latFgD += rectPathD(X + dotOffset, Y + dotOffset, dotSquare, dotSquare);
+          else latBgD += rectPathD(X + 0.19, Y + 0.19, 0.62, 0.62);
         }
       }
     }
   }
+
+  let out = "";
+  if (htBgD) out += `<path fill="${esc(o.bg)}" d="${htBgD}"/>`;
+  if (htFgD) out += `<path fill="${esc(o.fg)}" d="${htFgD}"/>`;
+  if (latBgD) out += `<path fill="${esc(o.bg)}" d="${latBgD}"/>`;
+  if (latFgD) out += `<path fill="${esc(o.fg)}" d="${latFgD}"/>`;
+  if (dotsBg) out += `<g fill="${esc(o.bg)}">${dotsBg}</g>`;
+  if (dotsFg) out += `<g fill="${esc(o.fg)}">${dotsFg}</g>`;
   return out;
 }
 
 /**
- * Renders a QR matrix to an SVG string. Dynamic attribute content (fg/bg
- * colours, which originate from user input) is escaped via esc(); the two
- * innerHTML sinks (preview card, print sheet) additionally sanitize with
- * DOMPurify as defense-in-depth.
+ * Renders a QR matrix to a compact SVG string using merged `<path>` runs and
+ * hollow even-odd finder rings. Dynamic attribute content (fg/bg colours) is
+ * escaped via esc(); innerHTML sinks additionally sanitize with DOMPurify.
  */
 export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
   const centers = alignmentCenters(m.version);
-  const total = m.size + o.margin * 2;
+  const mg = o.margin;
+  const total = m.size + mg * 2;
+  const gain = clampDotGain(o.dotGain);
+  const g = gain / 2;
   const crisp = o.dotStyle === "square" ? ` shape-rendering="crispEdges"` : "";
-  
-  let body = `<rect width="${total}" height="${total}" fill="${esc(o.bg)}"/>`;
+  const logoActive = hasActiveLogo(m, o);
+  const logoOx = logoActive ? Math.floor((m.size - o.logoN) / 2) : -1;
+  const inLogoData = (x: number, y: number) =>
+    logoActive &&
+    x >= logoOx &&
+    x < logoOx + o.logoN &&
+    y >= logoOx &&
+    y < logoOx + o.logoN &&
+    !isFunctional(x, y, m.size, centers);
 
-  for (let y = 0; y < m.size; y++) {
-    for (let x = 0; x < m.size; x++) {
-      if (!m.get(x, y)) continue;
-      if (inFinderRegion(x, y, m.size)) continue;
-      const px_ = x + o.margin;
-      const py_ = y + o.margin;
-      const styled = !isFunctional(x, y, m.size, centers);
-      if (o.dotStyle === "dots" && styled) {
-        body += `<circle cx="${f(px_ + 0.5)}" cy="${f(py_ + 0.5)}" r="0.44" fill="${esc(o.fg)}"/>`;
-      } else if (o.dotStyle === "rounded" && styled) {
-        body += `<rect x="${f(px_ + 0.06)}" y="${f(py_ + 0.06)}" width="0.88" height="0.88" rx="0.3" fill="${esc(o.fg)}"/>`;
-      } else {
-        body += `<rect x="${px_}" y="${py_}" width="1" height="1" fill="${esc(o.fg)}"/>`;
+  let body = o.bg === "transparent" ? "" : `<rect width="${total}" height="${total}" fill="${esc(o.bg)}"/>`;
+
+  let squareD = "";
+  let styledEls = "";
+
+  if (o.dotStyle === "square") {
+    if (gain === 0) {
+      for (const run of buildMergedRuns(
+        m.size,
+        m.size,
+        (x, y) => m.get(x, y) && !inFinderRegion(x, y, m.size) && !inLogoData(x, y),
+      )) {
+        squareD += rectPathD(mg + run.x, mg + run.y, run.w, 1);
+      }
+    } else {
+      const s = 1 - gain;
+      for (let y = 0; y < m.size; y++) {
+        for (let x = 0; x < m.size; x++) {
+          if (!m.get(x, y) || inFinderRegion(x, y, m.size) || inLogoData(x, y)) continue;
+          squareD += rectPathD(mg + x + g, mg + y + g, s, s);
+        }
+      }
+    }
+  } else {
+    /* Functional modules stay solid squares; data modules use dots/rounded. */
+    if (gain === 0) {
+      for (const run of buildMergedRuns(
+        m.size,
+        m.size,
+        (x, y) =>
+          m.get(x, y) && !inFinderRegion(x, y, m.size) && isFunctional(x, y, m.size, centers),
+      )) {
+        squareD += rectPathD(mg + run.x, mg + run.y, run.w, 1);
+      }
+    } else {
+      const s = 1 - gain;
+      for (let y = 0; y < m.size; y++) {
+        for (let x = 0; x < m.size; x++) {
+          if (!m.get(x, y) || inFinderRegion(x, y, m.size) || !isFunctional(x, y, m.size, centers)) continue;
+          squareD += rectPathD(mg + x + g, mg + y + g, s, s);
+        }
+      }
+    }
+    for (let y = 0; y < m.size; y++) {
+      for (let x = 0; x < m.size; x++) {
+        if (!m.get(x, y) || inFinderRegion(x, y, m.size) || isFunctional(x, y, m.size, centers) || inLogoData(x, y)) {
+          continue;
+        }
+        const px_ = x + mg;
+        const py_ = y + mg;
+        if (o.dotStyle === "dots") {
+          const r = Math.max(0.28, 0.44 - g);
+          styledEls += `<circle cx="${f(px_ + 0.5)}" cy="${f(py_ + 0.5)}" r="${f(r)}"/>`;
+        } else {
+          const w = Math.max(0.65, 0.88 - gain);
+          const off = (1 - w) / 2;
+          styledEls += `<rect x="${f(px_ + off)}" y="${f(py_ + off)}" width="${f(w)}" height="${f(w)}" rx="0.3"/>`;
+        }
       }
     }
   }
 
-  const mg = o.margin;
-  body += finderSVG(mg, mg, o);
-  body += finderSVG(mg + m.size - 7, mg, o);
-  body += finderSVG(mg, mg + m.size - 7, o);
+  if (squareD) body += `<path fill="${esc(o.fg)}" d="${squareD}"/>`;
+  if (styledEls) body += `<g fill="${esc(o.fg)}">${styledEls}</g>`;
 
-  body += mergedLogoSVG(m, o, centers, mg);
+  /* All 3 finder patterns in a single even-odd hollow path */
+  const findersD =
+    finderSubPathD(mg, mg, o, gain) +
+    finderSubPathD(mg + m.size - 7, mg, o, gain) +
+    finderSubPathD(mg, mg + m.size - 7, o, gain);
+  body += `<path fill="${esc(o.fg)}" fill-rule="evenodd" d="${findersD}"/>`;
+
+  body += mergedLogoSVG(m, o, centers, mg, gain);
 
   return (
-    `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" ` +
+    `<svg xmlns="http://www.w3.org/2000/svg" ` +
     `viewBox="0 0 ${total} ${total}" width="${px}" height="${px}"${crisp} role="img" aria-label="QR code">` +
     body +
     `</svg>`
@@ -563,7 +807,7 @@ export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
 /* Canvas renderer (high-res PNG export)                               */
 /* ------------------------------------------------------------------ */
 
-function rr(
+function rrSubPath(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -572,13 +816,24 @@ function rr(
   r: number,
 ) {
   const rad = Math.min(r, w / 2, h / 2);
-  ctx.beginPath();
   ctx.moveTo(x + rad, y);
   ctx.arcTo(x + w, y, x + w, y + h, rad);
   ctx.arcTo(x + w, y + h, x, y + h, rad);
   ctx.arcTo(x, y + h, x, y, rad);
   ctx.arcTo(x, y, x + w, y, rad);
   ctx.closePath();
+}
+
+function rr(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number,
+) {
+  ctx.beginPath();
+  rrSubPath(ctx, x, y, w, h, r);
 }
 
 function loadImage(src: string): Promise<HTMLImageElement> {
@@ -595,28 +850,47 @@ export async function renderCanvas(
   o: QRRenderOptions,
   px: number,
 ): Promise<HTMLCanvasElement> {
-  const total = m.size + o.margin * 2;
+  const mg = o.margin;
+  const total = m.size + mg * 2;
   const s = px / total;
+  const gain = clampDotGain(o.dotGain);
+  const g = gain / 2;
+  const transparent = o.bg === "transparent";
   const canvas = document.createElement("canvas");
   canvas.width = px;
   canvas.height = px;
   const ctx = canvas.getContext("2d")!;
   const centers = alignmentCenters(m.version);
+  const logoActive = hasActiveLogo(m, o);
+  const logoOx = logoActive ? Math.floor((m.size - o.logoN) / 2) : -1;
+  const inLogoData = (x: number, y: number) =>
+    logoActive &&
+    x >= logoOx &&
+    x < logoOx + o.logoN &&
+    y >= logoOx &&
+    y < logoOx + o.logoN &&
+    !isFunctional(x, y, m.size, centers);
 
-  ctx.fillStyle = o.bg;
-  ctx.fillRect(0, 0, px, px);
+  if (!transparent) {
+    ctx.fillStyle = o.bg;
+    ctx.fillRect(0, 0, px, px);
+  }
 
   const module = (x: number, y: number, styled: boolean) => {
-    const X = (x + o.margin) * s;
-    const Y = (y + o.margin) * s;
+    const X = (x + mg) * s;
+    const Y = (y + mg) * s;
     ctx.fillStyle = o.fg;
     if (o.dotStyle === "dots" && styled) {
       ctx.beginPath();
-      ctx.arc(X + s / 2, Y + s / 2, s * 0.44, 0, Math.PI * 2);
+      ctx.arc(X + s / 2, Y + s / 2, s * Math.max(0.28, 0.44 - g), 0, Math.PI * 2);
       ctx.fill();
     } else if (o.dotStyle === "rounded" && styled) {
-      rr(ctx, X + s * 0.06, Y + s * 0.06, s * 0.88, s * 0.88, s * 0.3);
+      const w = Math.max(0.65, 0.88 - gain);
+      const off = (1 - w) / 2;
+      rr(ctx, X + s * off, Y + s * off, s * w, s * w, s * 0.3);
       ctx.fill();
+    } else if (gain > 0) {
+      ctx.fillRect(X + g * s, Y + g * s, (1 - gain) * s, (1 - gain) * s);
     } else {
       ctx.fillRect(X, Y, s + 0.5, s + 0.5);
     }
@@ -624,24 +898,21 @@ export async function renderCanvas(
 
   for (let y = 0; y < m.size; y++) {
     for (let x = 0; x < m.size; x++) {
-      if (!m.get(x, y) || inFinderRegion(x, y, m.size)) continue;
+      if (!m.get(x, y) || inFinderRegion(x, y, m.size) || inLogoData(x, y)) continue;
       module(x, y, !isFunctional(x, y, m.size, centers));
     }
   }
 
   const finder = (ox: number, oy: number) => {
-    const X = (ox + o.margin) * s;
-    const Y = (oy + o.margin) * s;
+    const X = (ox + mg) * s;
+    const Y = (oy + mg) * s;
     const rounded = o.cornerStyle === "rounded";
     ctx.fillStyle = o.fg;
-    rr(ctx, X, Y, 7 * s, 7 * s, rounded ? 2.3 * s : 0);
-    ctx.fill();
-    ctx.fillStyle = o.bg;
-    rr(ctx, X + s, Y + s, 5 * s, 5 * s, rounded ? 1.5 * s : 0);
-    ctx.fill();
-    ctx.fillStyle = o.fg;
-    rr(ctx, X + 2 * s, Y + 2 * s, 3 * s, 3 * s, rounded ? 1.05 * s : 0);
-    ctx.fill();
+    ctx.beginPath();
+    rrSubPath(ctx, X + g * s, Y + g * s, (7 - gain) * s, (7 - gain) * s, rounded ? 2.3 * s : 0);
+    rrSubPath(ctx, X + (1 - g) * s, Y + (1 - g) * s, (5 + gain) * s, (5 + gain) * s, rounded ? 1.5 * s : 0);
+    rrSubPath(ctx, X + (2 + g) * s, Y + (2 + g) * s, (3 - gain) * s, (3 - gain) * s, rounded ? 1.05 * s : 0);
+    ctx.fill("evenodd");
   };
 
   finder(0, 0);
@@ -650,64 +921,93 @@ export async function renderCanvas(
 
   /* logo — inlay replaces data modules; stitch lays a halftone down and
      repaints the complete code over it */
-  if (o.logoGrid && o.logoN >= 3 && o.logoN <= m.size) {
+  if (logoActive) {
     if (o.logoMode === "stitch") {
       const n = o.logoN;
       const res = Math.max(1, Math.round(o.logoRes));
       const N = n * res;
-      if (o.logoGrid.length === N * N) {
-        const ox = Math.floor((m.size - n) / 2);
-        const u = s / res;
-        const w = u + 0.5;
-        for (let j = 0; j < N; j++) {
-          for (let i = 0; i < N; i++) {
-            const mx = ox + Math.floor(i / res);
-            const my = ox + Math.floor(j / res);
-            if (isFunctional(mx, my, m.size, centers)) continue;
-            ctx.fillStyle = o.logoGrid[j * N + i] === 1 ? o.fg : o.bg;
-            ctx.fillRect((ox + i / res + o.margin) * s, (ox + j / res + o.margin) * s, w, w);
+      const grid = o.logoGrid!;
+      const ox = Math.floor((m.size - n) / 2);
+      const u = 1 / res;
+      const pad = 0.02;
+      for (let j = 0; j < N; j++) {
+        const my = ox + Math.floor(j / res);
+        for (let i = 0; i < N; i++) {
+          const mx = ox + Math.floor(i / res);
+          if (isFunctional(mx, my, m.size, centers)) continue;
+          const dark = grid[j * N + i] === 1;
+          if (!dark && transparent) continue;
+          const rx = mg + ox + i * u;
+          const ry = mg + ox + j * u;
+          const rw = u + pad;
+          ctx.fillStyle = dark ? o.fg : o.bg;
+          if (dark && transparent && !m.get(mx, my)) {
+            for (const [px_, py_, pw, ph] of subtractRect(
+              rx,
+              ry,
+              rw,
+              rw,
+              mg + mx + 0.19,
+              mg + my + 0.19,
+              0.62,
+              0.62,
+            )) {
+              ctx.fillRect(px_ * s, py_ * s, pw * s, ph * s);
+            }
+          } else {
+            ctx.fillRect(rx * s, ry * s, rw * s, rw * s);
           }
         }
-        for (let y = ox; y < ox + n; y++) {
-          for (let x = ox; x < ox + n; x++) {
-            if (inFinderRegion(x, y, m.size)) continue;
-            const X = (x + o.margin) * s;
-            const Y = (y + o.margin) * s;
-            if (isFunctional(x, y, m.size, centers)) {
-              ctx.fillStyle = m.get(x, y) ? o.fg : o.bg;
-              ctx.fillRect(X, Y, s + 0.5, s + 0.5);
+      }
+      const dotSquare = Math.max(0.4, 0.62 - gain);
+      const dotOffset = (1 - dotSquare) / 2;
+      for (let y = ox; y < ox + n; y++) {
+        for (let x = ox; x < ox + n; x++) {
+          if (inFinderRegion(x, y, m.size)) continue;
+          const X = (x + mg) * s;
+          const Y = (y + mg) * s;
+          const dark = m.get(x, y);
+          if (isFunctional(x, y, m.size, centers)) {
+            if (!dark && transparent) continue;
+            ctx.fillStyle = dark ? o.fg : o.bg;
+            if (dark && gain > 0) ctx.fillRect(X + g * s, Y + g * s, (1 - gain) * s, (1 - gain) * s);
+            else ctx.fillRect(X, Y, s + 0.5, s + 0.5);
+          } else {
+            if (!dark && transparent) continue;
+            ctx.fillStyle = dark ? o.fg : o.bg;
+            if (o.dotStyle === "dots") {
+              ctx.beginPath();
+              ctx.arc(X + s / 2, Y + s / 2, s * Math.max(0.18, 0.27 - (dark ? g : 0)), 0, Math.PI * 2);
+              ctx.fill();
+            } else if (o.dotStyle === "rounded") {
+              const w = Math.max(0.4, 0.58 - (dark ? gain : 0));
+              const off = (1 - w) / 2;
+              rr(ctx, X + s * off, Y + s * off, s * w, s * w, s * 0.17);
+              ctx.fill();
+            } else if (dark) {
+              ctx.fillRect(X + s * dotOffset, Y + s * dotOffset, s * dotSquare, s * dotSquare);
             } else {
-              /* dark ink dots AND light field dots — the two-colour lattice */
-              const dark = m.get(x, y);
-              if (!dark && o.bg === "transparent") continue;
-              ctx.fillStyle = dark ? o.fg : o.bg;
-              if (o.dotStyle === "dots") {
-                ctx.beginPath();
-                ctx.arc(X + s / 2, Y + s / 2, s * 0.27, 0, Math.PI * 2);
-                ctx.fill();
-              } else if (o.dotStyle === "rounded") {
-                rr(ctx, X + s * 0.21, Y + s * 0.21, s * 0.58, s * 0.58, s * 0.17);
-                ctx.fill();
-              } else {
-                ctx.fillRect(X + s * 0.19, Y + s * 0.19, s * 0.62, s * 0.62);
-              }
+              ctx.fillRect(X + s * 0.19, Y + s * 0.19, s * 0.62, s * 0.62);
             }
           }
         }
       }
     } else {
       const region = o.logoN;
-      if (o.logoGrid.length === region * region) {
-        const ox = Math.floor((m.size - region) / 2);
-        for (let j = 0; j < region; j++) {
-          for (let i = 0; i < region; i++) {
-            const x = ox + i;
-            const y = ox + j;
-            /* only true data modules may be swapped — functional patterns stay intact */
-            if (isFunctional(x, y, m.size, centers)) continue;
-            const dark = o.logoGrid[j * region + i] === 1;
-            ctx.fillStyle = dark ? o.fg : o.bg;
-            ctx.fillRect((x + o.margin) * s, (y + o.margin) * s, s + 0.5, s + 0.5);
+      const grid = o.logoGrid!;
+      const ox = Math.floor((m.size - region) / 2);
+      for (let j = 0; j < region; j++) {
+        for (let i = 0; i < region; i++) {
+          const x = ox + i;
+          const y = ox + j;
+          if (isFunctional(x, y, m.size, centers)) continue;
+          const dark = grid[j * region + i] === 1;
+          if (!dark && transparent) continue;
+          ctx.fillStyle = dark ? o.fg : o.bg;
+          if (dark && gain > 0) {
+            ctx.fillRect((x + mg + g) * s, (y + mg + g) * s, (1 - gain) * s, (1 - gain) * s);
+          } else {
+            ctx.fillRect((x + mg) * s, (y + mg) * s, s + 0.5, s + 0.5);
           }
         }
       }
