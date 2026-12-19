@@ -14,6 +14,7 @@ import {
 } from "../lib/qr";
 import { toRenderOptions, type StyleState } from "../lib/style";
 import { INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
+import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
 import { IndustrialCard, PassFail, Pill, SpecCell, Tele, useToast } from "./ui";
 
 const SUBSTRATES = [
@@ -40,6 +41,8 @@ export function PreviewPanel({
   filenameBase,
   logoGrid,
   logoN,
+  inlaySafety,
+  inlayClamped,
   onAutoFix,
   validationErrors,
 }: {
@@ -49,6 +52,10 @@ export function PreviewPanel({
   filenameBase: string;
   logoGrid: Uint8Array | null;
   logoN: number;
+  /** per-Reed-Solomon-block assessment in inlay mode */
+  inlaySafety?: InlaySafety | null;
+  /** true when inlay scale was capped to fit the RS budget */
+  inlayClamped?: boolean;
   /** blocking problems with the current payload (already EC-aware) */
   validationErrors?: string[];
   /** applies safer picture settings when the decode test fails */
@@ -229,6 +236,20 @@ export function PreviewPanel({
               : "Adding your picture…",
           pass: true,
         });
+      } else if (inlaySafety) {
+        const okLogo = style.ec === "H" && inlaySafety.ok;
+        const pct = Math.round(inlaySafety.worstBlockPct);
+        list.push({
+          label: "Your picture",
+          detail: okLogo
+            ? `Uses ${pct}% of weakest correction block (limit ${WORST_BLOCK_BUDGET_PCT}%)${
+                inlayClamped ? " — auto-capped for scan safety" : ""
+              }`
+            : style.ec !== "H"
+              ? "Set Safety level to Max, or switch to 'Behind the code'"
+              : `Inlay ${inlaySafety.reason ?? "exceeds correction budget"}`,
+          pass: okLogo,
+        });
       } else {
         const okLogo = style.ec === "H" && area <= INLAY_AREA_SAFE;
         list.push({
@@ -260,7 +281,7 @@ export function PreviewPanel({
       pass: matrix.version <= 20,
     });
     return list;
-  }, [matrix, style, payload, logoN]);
+  }, [matrix, style, payload, logoN, inlaySafety, inlayClamped]);
 
   const passed = checks.filter((c) => c.pass).length;
   /* fold the real decode test into the headline pass count */

@@ -35,12 +35,12 @@ flowchart LR
 > grep -rl "RUN-APPAREL" . --exclude-dir=node_modules | xargs sed -i "s/RUN-APPAREL/YOUR-HANDLE/g"
 > ```
 
-## Phase 2 · First release
+## Phase 2 · Release
 
-- [ ] `make release` — tags `v1.0.0`, pushes the tag, and the robots take over
-- [ ] Release workflow publishes a **zip** (portable, relative-base) ✔
-- [ ] Docker workflow publishes **ghcr.io/run-apparel/stitchcode:1.0.0** ✔
-- [ ] `CHANGELOG.md` already lists 1.0.0 (it does)
+- [ ] `make release` — tags `v1.4.0`, pushes the tag, and the robots take over
+- [ ] Release workflow publishes draft multi-OS desktop artifacts with SHA-256 checksums + attestations ✔
+- [ ] Docker workflow publishes **ghcr.io/run-apparel/stitchcode:1.4.0** (on unprivileged `nginx/nginx-unprivileged`) ✔
+- [ ] `CHANGELOG.md` lists the release accurately ✔
 
 ## Phase 3 · Smoke-test the live studio
 
@@ -62,12 +62,12 @@ flowchart LR
 ```
   Dependabot ──▶ bumps deps/Actions/Docker weekly (grouped, low-noise)
   Security   ──▶ private advisories, 48h ack (see SECURITY.md)
-  Versions   ──▶ bump CHANGELOG + sw.js VERSION on each release
+  Versions   ──▶ bump package.json + CHANGELOG (sw.js stamps automatically at build time)
   Themes     ──▶ keep small-text contrast ≥ 4.5:1 (see docs/THEMING.md)
 ```
 
 - [ ] Watch Dependabot PRs; merge after CI passes
-- [ ] On every release: bump `VERSION` in `public/sw.js` so visitor caches refresh
+- [ ] On every release: bump `package.json` version + `CHANGELOG.md` (`vite.config.ts` stamps `sw.js` automatically)
 
 ---
 
@@ -76,10 +76,10 @@ flowchart LR
 ```mermaid
 flowchart TD
   subgraph Browser["🌐 The visitor's browser (that's ALL of it)"]
-    UI["Studio UI<br/>React + Tailwind"] --> ENG["QR engine<br/>encode · merge · render"]
-    ENG --> DEC["Decode test<br/>jsQR (lazy)"]
-    UI --> LS["localStorage<br/>themes · history"]
-    SW["Service worker<br/>offline cache"] -.-> UI
+    UI["Studio UI<br/>React 19 + Tailwind 4"] --> ENG["QR engine<br/>Nayuki qrcodegen · merge · path SVG · PDF"]
+    ENG --> DEC["Decode test<br/>BarcodeDetector + local ZXing WASM"]
+    UI --> IDB["Encrypted Vault<br/>IndexedDB (AES-256-GCM) + themes"]
+    SW["Service worker<br/>build-stamped offline cache + WASM precache"] -.-> UI
   end
   subgraph GitHub["🐙 GitHub (build & host only)"]
     ACT["Actions: CI · Pages ·<br/>Release · Docker"] --> GHCR["ghcr.io image"]

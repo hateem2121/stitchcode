@@ -2,6 +2,7 @@ import { useRef, useState } from "react";
 import { ArrowDownUp, Upload, Trash2, AlertTriangle, Palette, Sparkles } from "lucide-react";
 import type { ECLevel, DotStyle, CornerStyle, LogoEdge } from "../lib/qr";
 import { EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
+import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
 import type { StyleState } from "../lib/style";
 import { SAMPLE_LOGO_URL } from "../lib/sample";
 import { ColorField, IndustrialCard, Pill, Seg, SelectField, SliderRow, Tele, Tip, useToast } from "./ui";
@@ -22,6 +23,8 @@ export function StylePanel({
   setStyle,
   mergePct,
   logoWarning,
+  inlaySafety,
+  inlayClamped,
 }: {
   style: StyleState;
   setStyle: (fn: (s: StyleState) => StyleState) => void;
@@ -29,6 +32,10 @@ export function StylePanel({
   mergePct: number | null;
   /** diagnostic when the uploaded mark can't produce a visible merge */
   logoWarning?: string | null;
+  /** per-Reed-Solomon-block assessment in inlay mode */
+  inlaySafety?: InlaySafety | null;
+  /** true when inlay scale was capped by maxSafeInlayN */
+  inlayClamped?: boolean;
 }) {
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -347,6 +354,27 @@ export function StylePanel({
                 {style.logoMode === "stitch" ? (
                   <p className="flex items-center gap-1.5 text-[11px] font-bold text-ok">
                     ✓ Safe at any size — the whole code sits on top of your picture
+                  </p>
+                ) : inlaySafety ? (
+                  <p
+                    className={`flex items-center gap-1.5 text-[11px] font-bold ${
+                      !inlaySafety.ok
+                        ? "text-danger"
+                        : inlaySafety.worstBlockPct >= 55
+                          ? "text-warn"
+                          : "text-ok"
+                    }`}
+                  >
+                    {!inlaySafety.ok ? (
+                      <>
+                        <AlertTriangle size={12} /> {inlaySafety.reason}
+                      </>
+                    ) : (
+                      <>
+                        ✓ Uses {Math.round(inlaySafety.worstBlockPct)}% of weakest correction block
+                        {inlayClamped ? ` (auto-capped at safe ${WORST_BLOCK_BUDGET_PCT}% limit)` : ""}
+                      </>
+                    )}
                   </p>
                 ) : (
                   mergePct !== null && (

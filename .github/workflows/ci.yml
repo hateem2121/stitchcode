@@ -81,14 +81,21 @@ jobs:
     name: Dependency vulnerability scan
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Non-blocking until the dependency cleanup lands (jsqr/qrcode swaps);
-    # findings are visible in the job log and will gate CI after Phase 2.
-    continue-on-error: true
     steps:
       - name: Check out the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Scan lockfile for known vulnerabilities
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Gate on production dependency vulnerabilities
+        run: npm audit --omit=dev --audit-level=moderate
+
+      - name: Scan full lockfile with OSV-Scanner (informational for dev-only packaging deps)
+        continue-on-error: true
         uses: google/osv-scanner-action@b1d267aea5211fa648d9d442fa64b90dbdcbdd36 # v2.7.0
         with:
           scan-args: |-

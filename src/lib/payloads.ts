@@ -55,7 +55,7 @@ export interface FormState {
 }
 
 export const DEFAULT_FORMS: FormState = {
-  url: "https://qrsmith.studio",
+  url: "https://stitchcode.run",
   text: "",
   wifi: { ssid: "", password: "", encryption: "WPA", hidden: false },
   vcard: {

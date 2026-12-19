@@ -80,6 +80,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
+      sandbox: true,
       webSecurity: true,
       allowRunningInsecureContent: false,
       spellcheck: false,
@@ -132,10 +133,14 @@ app.whenReady().then(() => {
     (_webContents, _permission, callback) => callback(false),
   );
 
+  const distRoot = path.resolve(__dirname, '../dist');
   protocol.handle('app', (request) => {
     const url = new URL(request.url);
     const p = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
-    const filePath = path.join(__dirname, '../dist', p);
+    const filePath = path.resolve(distRoot, `.${p.startsWith('/') ? p : `/${p}`}`);
+    if (filePath !== distRoot && !filePath.startsWith(`${distRoot}${path.sep}`)) {
+      return new Response('Forbidden', { status: 403 });
+    }
     return net.fetch(pathToFileURL(filePath).toString());
   });
 

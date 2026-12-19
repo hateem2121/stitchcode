@@ -13,6 +13,7 @@ import {
 import type { QRType, FormState } from "./lib/payloads";
 import { DEFAULT_FORMS, buildPayload, summarize, validate } from "./lib/payloads";
 import { createMatrix, renderSVG, logoToGrid, logoRegionModules, type QRMatrix, luminance } from "./lib/qr";
+import { maxSafeInlayN } from "./lib/qrSafety";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
 import { ToastProvider, Reveal, Pill, Tele, Tip, Decode, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
@@ -44,8 +45,8 @@ interface HistoryItem {
   payload: string;
 }
 const HISTORY_VAULT_KEY = "history";
-/** Kept small on purpose: history stores full style (including the logo data
- *  URL) and encrypted blobs must fit the localStorage quota. */
+/** Kept intentionally compact so recent builds render fast and history stays
+ *  lightweight inside the encrypted IndexedDB vault (including logo data URLs). */
 const HISTORY_MAX = 8;
 
 /** Identity of a build for autosave dedupe — includes a logo fingerprint
@@ -87,7 +88,10 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
         const st = item.style;
         let opts = { ...toRenderOptions(st, null, 0), margin: 2 };
         if (st.logo) {
-          const n = logoRegionModules(m.size, st.logoScale);
+          const n =
+            st.logoMode === "inlay"
+              ? logoRegionModules(m.size, st.logoScale, maxSafeInlayN(m, st.ec))
+              : logoRegionModules(m.size, st.logoScale);
           const res = st.logoMode === "stitch" ? 3 : 1;
           const grid = await logoToGrid(st.logo, n, st.logoThreshold, st.bg, st.logoEdge, {
             res,
@@ -655,7 +659,13 @@ function Workbench() {
   }, [payload, style.ec]);
 
   /* rasterise the uploaded mark into a module grid for the merge */
-  const { grid: logoGrid, n: logoN, warning: logoWarning } = useLogoGrid(
+  const {
+    grid: logoGrid,
+    n: logoN,
+    warning: logoWarning,
+    inlaySafety,
+    clamped: inlayClamped,
+  } = useLogoGrid(
     style.logo,
     matrix,
     {
@@ -815,6 +825,8 @@ function Workbench() {
             setStyle={setStyle}
             mergePct={mergePct}
             logoWarning={logoWarning}
+            inlaySafety={inlaySafety}
+            inlayClamped={inlayClamped}
           />
         </Reveal>
         <Reveal>
@@ -825,6 +837,8 @@ function Workbench() {
             filenameBase={filenameBase}
             logoGrid={logoGrid}
             logoN={logoN}
+            inlaySafety={inlaySafety}
+            inlayClamped={inlayClamped}
             validationErrors={validationErrors}
             onAutoFix={autoFix}
           />

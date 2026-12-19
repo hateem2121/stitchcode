@@ -208,7 +208,7 @@ export function ContentForms({
                   placeholder="your-site.com"
                   tip="Don't worry about the https:// part — we add it for you."
                 />
-                {forms.url && !/^https:\/\//i.test(forms.url.trim()) && (
+                {forms.url && /^http:\/\//i.test(forms.url.trim()) && (
                   <Note tone="warn">Plain HTTP — most phones will flag this as insecure.</Note>
                 )}
               </>

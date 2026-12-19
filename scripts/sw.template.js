@@ -1,51 +1,67 @@
 /* ------------------------------------------------------------------
  * RUN STITCHCODE — offline service worker
  *
- * VERSION is injected at build time from package.json (see vite.config.js)
- * — manual bumps can no longer drift behind a release.
+ * VERSION and PRECACHE_ASSETS are injected at build time from package.json
+ * and the Vite bundle (see vite.config.ts) — manual bumps can no longer drift
+ * behind a release, and the local zxing_reader.wasm decoder is precached so
+ * first-visit offline decoding works without waiting for a runtime fetch.
  *
  * Strategy:
  *   · page navigations  → network-first (with navigation preload), fall
  *                         back to the cached page; only ok responses cached
  *   · hashed assets     → cache-first (filenames change with each build)
  *   · same-origin only  · updates are user-approved, not forced
- *
- * Update flow (2026 best practice — no skipWaiting on install):
- * the app detects "updatefound → installed", shows a prompt, and only then
- * posts SKIP_WAITING here; already-open tabs keep their old cache until
- * they reload. Activate keeps the previous generation alive for them.
  * ------------------------------------------------------------------ */
 const VERSION = "__SW_VERSION__";
 const CACHE = `stitchcode-${VERSION}`;
+const PRECACHE_ASSETS = __PRECACHE_ASSETS__;
 
 self.addEventListener("message", (event) => {
   if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
 });
 
 self.addEventListener("install", (event) => {
-  /* precache the app shell so first-run offline works; individual failures
-     don't block installation */
+  /* precache the app shell and core bundle (JS/CSS/WASM) so first-run offline
+     works; individual failures don't block installation */
+  const urls = Array.isArray(PRECACHE_ASSETS) && PRECACHE_ASSETS.length > 0
+    ? PRECACHE_ASSETS
+    : ["./", "./index.html"];
   event.waitUntil(
     caches
       .open(CACHE)
       .then((cache) =>
-        Promise.allSettled([cache.add(new Request("./", { cache: "reload" })), cache.add(new Request("./index.html", { cache: "reload" }))]),
+        Promise.allSettled(
+          urls.map((u) => cache.add(new Request(u, { cache: "reload" }))),
+        ),
       ),
   );
 });
+
+/** Compare semver tags with or without a leading "v". */
+function compareVersions(a, b) {
+  const pa = a.replace(/^v/, "").split(".").map(Number);
+  const pb = b.replace(/^v/, "").split(".").map(Number);
+  for (let i = 0; i < 3; i++) {
+    if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
+  }
+  return 0;
+}
 
 /** Keep only the current generation and the single most recent previous one —
  *  open tabs running the old worker can still fetch their old hashed assets. */
 async function pruneCaches() {
   const keys = await caches.keys();
-  const versions = keys
+  const previous = keys
     .filter((k) => k.startsWith("stitchcode-"))
     .map((k) => k.slice("stitchcode-".length))
-    .filter((v) => /^\d+\.\d+\.\d+$/.test(v))
-    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
-  const keep = new Set([VERSION, versions[versions.length - 1]]);
+    .filter((v) => /^v?\d+\.\d+\.\d+$/.test(v) && v !== VERSION)
+    .sort(compareVersions);
+  const keep = new Set([VERSION]);
+  if (previous.length > 0) keep.add(previous[previous.length - 1]);
   await Promise.all(
-    keys.filter((k) => k.startsWith("stitchcode-") && !keep.has(k.slice("stitchcode-".length))).map((k) => caches.delete(k)),
+    keys
+      .filter((k) => k.startsWith("stitchcode-") && !keep.has(k.slice("stitchcode-".length)))
+      .map((k) => caches.delete(k)),
   );
 }
 
@@ -94,8 +110,8 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  /* Everything else (scripts, styles, fonts): serve from cache, refill in
-     the background */
+  /* Everything else (scripts, styles, fonts, wasm): serve from cache, refill
+     from same-origin on cache miss */
   event.respondWith(
     (async () => {
       const hit = await caches.match(request);

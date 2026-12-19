@@ -46,4 +46,30 @@ describe("ContentForms component", () => {
     );
     expect(screen.getByPlaceholderText("hello@studio.co")).toBeInTheDocument();
   });
+
+  it("does not falsely warn Plain HTTP on bare domains, only explicit http://", () => {
+    const { rerender } = render(
+      <ToastProvider>
+        <ContentForms
+          type="url"
+          setType={setType}
+          forms={{ ...forms, url: "wikipedia.org/wiki/QR_code" }}
+          patch={patch}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.queryByText(/Plain HTTP/i)).not.toBeInTheDocument();
+
+    rerender(
+      <ToastProvider>
+        <ContentForms
+          type="url"
+          setType={setType}
+          forms={{ ...forms, url: "http://example.com" }}
+          patch={patch}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByText(/Plain HTTP/i)).toBeInTheDocument();
+  });
 });

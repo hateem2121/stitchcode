@@ -7,7 +7,7 @@ import {
   type LogoEdge,
   type QRMatrix,
 } from "./qr";
-import { maxSafeInlayN } from "./qrSafety";
+import { assessInlaySafety, maxSafeInlayN, type InlaySafety } from "./qrSafety";
 
 export interface LogoGridState {
   grid: Uint8Array | null;
@@ -17,6 +17,10 @@ export interface LogoGridState {
   res: number;
   /** diagnostic message when the mark can't produce a usable merge */
   warning: string | null;
+  /** per-Reed-Solomon-block assessment in inlay mode, or null for stitch/idle */
+  inlaySafety: InlaySafety | null;
+  /** true when inlay scale was capped by maxSafeInlayN to stay scannable */
+  clamped: boolean;
 }
 
 export interface LogoGridParams {
@@ -33,23 +37,28 @@ export interface LogoGridParams {
   fade: number;
 }
 
-const IDLE: LogoGridState = { grid: null, n: 0, res: 1, warning: null };
+const IDLE: LogoGridState = {
+  grid: null,
+  n: 0,
+  res: 1,
+  warning: null,
+  inlaySafety: null,
+  clamped: false,
+};
 const INVALID_FORMAT: LogoGridState = {
   grid: null,
   n: 0,
   res: 1,
   warning: "Invalid logo format — please use a valid image URL or data URI.",
+  inlaySafety: null,
+  clamped: false,
 };
 
 /**
  * Rasterises the uploaded logo into a binary grid sized to the current code.
  * "Stitch" mode rasterises at 3× the module grid (sub-module halftone);
- * "inlay" works at module resolution. Re-runs whenever any input changes —
- * including a new logo image or a different matrix, with identical params.
- *
- * Idle/invalid states are derived during render (stable module constants,
- * guarded setState) so no effect is needed to clear them. A monotonically
- * increasing request id discards out-of-order rasterisation results.
+ * "inlay" works at module resolution and clamps to the per-Reed-Solomon-block
+ * safe ceiling (`maxSafeInlayN`).
  */
 export function useLogoGrid(
   logo: string | null,
@@ -75,10 +84,11 @@ export function useLogoGrid(
     /* Inlay erases data modules, so the region is clamped to what the worst
        Reed-Solomon block can still correct at this EC level. Stitch erases
        nothing and keeps the full range. */
-    const n =
-      mode === "inlay"
-        ? logoRegionModules(m.size, scale, maxSafeInlayN(m, ec))
-        : logoRegionModules(m.size, scale);
+    const unclampedN = logoRegionModules(m.size, scale);
+    const safeMax = mode === "inlay" ? maxSafeInlayN(m, ec) : undefined;
+    const n = mode === "inlay" ? logoRegionModules(m.size, scale, safeMax) : unclampedN;
+    const clamped = mode === "inlay" && n < unclampedN;
+    const inlaySafety = mode === "inlay" ? assessInlaySafety(m, ec, n) : null;
     const res = mode === "stitch" ? 3 : 1;
 
     logoToGrid(logoUrl, n, threshold, bg, edge, {
@@ -90,16 +100,18 @@ export function useLogoGrid(
       .then((grid) => {
         if (reqId.current !== id) return;
         const dark = gridDarkFraction(grid);
-        const areaPct = Math.round((n * n) / (m.size * m.size) * 100);
+        const areaPct = Math.round(((n * n) / (m.size * m.size)) * 100);
         setState({
           grid,
           n,
           res,
+          inlaySafety,
+          clamped,
           warning:
             dark < 0.02
               ? "We can barely see your picture — it's almost white! Try a darker picture, or slide 'How dark' up."
-              : mode === "inlay" && areaPct > 30
-                ? "Big carve-out — inlay erases modules, so keep it small or switch to Stitch mode."
+              : mode === "inlay" && inlaySafety && !inlaySafety.ok
+                ? `Inlay ${inlaySafety.reason} — switch to Stitch mode or turn Safety up to H.`
                 : areaPct > 60
                   ? "Large picture — prints best at 5cm or larger for reliable scanning."
                   : null,

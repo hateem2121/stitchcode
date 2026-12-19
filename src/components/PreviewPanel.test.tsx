@@ -33,4 +33,23 @@ describe("PreviewPanel component", () => {
     expect(screen.getByText("Save image")).toBeInTheDocument();
     expect(screen.getByText("Save SVG")).toBeInTheDocument();
   });
+
+  it("displays per-Reed-Solomon-block inlay budget instead of flat area folklore", () => {
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://RUN-APPAREL.github.io/stitchcode"
+          matrix={matrix}
+          style={{ ...DEFAULT_STYLE, logo: "data:image/png;base64,AAAA", logoMode: "inlay", ec: "H" }}
+          filenameBase="stitchcode-test"
+          logoGrid={new Uint8Array(49)}
+          logoN={7}
+          inlaySafety={{ worstBlockPct: 48.2, finderOverlap: false, ok: true, reason: null }}
+          inlayClamped={true}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByText(/48% of weakest correction block/i)).toBeInTheDocument();
+  });
 });
