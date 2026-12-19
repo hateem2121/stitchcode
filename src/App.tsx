@@ -401,7 +401,7 @@ function Opener() {
         <div className="qr-live animate-drift" dangerouslySetInnerHTML={{ __html: watermark }} />
       </div>
       <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-16 pt-14 sm:px-8 lg:grid-cols-[1.15fr_0.85fr] lg:pt-20">
-        <Reveal>
+        <div>
           <div className="mb-5 flex flex-wrap items-center gap-2">
             <Tele tone="accent">QR code studio</Tele>
             <Tele tone="ok">no signup</Tele>
@@ -444,7 +444,7 @@ function Opener() {
             <Stat n={5} label="paper tests" delay={0.65} />
             <Stat n={0} label="data sent out" delay={0.8} />
           </div>
-        </Reveal>
+        </div>
 
         {/* floating specimen - hidden on lg to avoid layout issues */}
         <Reveal className="relative hidden xl:flex">
