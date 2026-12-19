@@ -78,13 +78,13 @@ export const SITEMAP_ENTRIES: readonly SitemapEntry[] = [
 ];
 
 /**
- * Ensures the canonical site URL is an absolute HTTP(S) URL with a single trailing slash.
+ * Normalize a configured canonical site origin so it always ends with a single
+ * trailing slash. Empty, whitespace-only, or slash-only values fall back to
+ * {@link DEFAULT_SITE_URL}.
  */
-export function normalizeSiteUrl(rawUrl?: string): string {
-  const candidate = rawUrl?.trim() || DEFAULT_SITE_URL;
-  const parsed = new URL(candidate);
-  const normalizedPath = parsed.pathname.endsWith("/") ? parsed.pathname : `${parsed.pathname}/`;
-  return `${parsed.origin}${normalizedPath}`;
+export function normalizeSiteUrl(raw?: string | null): string {
+  const trimmed = typeof raw === "string" ? raw.trim().replace(/\/+$/, "") : "";
+  return trimmed ? `${trimmed}/` : DEFAULT_SITE_URL;
 }
 
 /**
