@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ColorField, Pill, Seg, Tip } from "./ui";
+import { ColorField, Pill, Seg, Tip, ToastProvider, useToast } from "./ui";
 
 describe("ColorField focus-visible accessibility", () => {
   it("exposes focus-visible outlines on swatch label, pill container, and hex input", () => {
@@ -158,5 +158,48 @@ describe("Accessible UI primitives", () => {
       </div>,
     );
     expect(screen.getByRole("radiogroup", { name: "Dot shape" })).toBeInTheDocument();
+  });
+});
+
+describe("ToastProvider", () => {
+  it("renders toasts pushed via useToast inside the status region", async () => {
+    const user = userEvent.setup();
+
+    function ToastTrigger() {
+      const toast = useToast();
+      return (
+        <button type="button" onClick={() => toast("success", "QR code copied")}>
+          Show toast
+        </button>
+      );
+    }
+
+    render(
+      <ToastProvider>
+        <ToastTrigger />
+      </ToastProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: "Show toast" }));
+
+    const statusRegion = screen.getByRole("status");
+    expect(within(statusRegion).getByText("QR code copied")).toBeInTheDocument();
+  });
+
+  it("provides a safe no-op default when useToast is called outside ToastProvider", () => {
+    function StandaloneTrigger() {
+      const toast = useToast();
+      return (
+        <button type="button" onClick={() => toast("info", "No-op toast")}>
+          Trigger outside provider
+        </button>
+      );
+    }
+
+    render(<StandaloneTrigger />);
+    expect(() =>
+      fireEvent.click(screen.getByRole("button", { name: "Trigger outside provider" })),
+    ).not.toThrow();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 });
