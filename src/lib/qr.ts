@@ -598,13 +598,70 @@ export function frameCaptionInk(fg: string, bg: string): string {
   return luminance(fg) < 0.4 ? "#ffffff" : "#1c1c1a";
 }
 
+export interface FrameRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface FrameLayout {
+  style: Exclude<FrameStyle, "none">;
+  caption: string;
+  cornerRadius: number;
+  fill: string;
+  ink: string;
+  outer: FrameRect;
+  cutout: FrameRect;
+  bar: FrameRect;
+  fontModules: number;
+  charWidthRatio: number;
+  captionX: number;
+  captionY: number;
+}
+
+const FRAME_CAPTION_CHAR_WIDTH = 0.62;
+
+/**
+ * Shared CTA frame geometry and caption sizing (in module units) used by SVG,
+ * Canvas, and PDF renderers. Returns `null` when `frameStyle` is `"none"`.
+ */
+export function computeFrameLayout(
+  o: QRRenderOptions,
+  layout: LayoutMetrics,
+  captionTransform?: (raw: string) => string,
+): FrameLayout | null {
+  const style = o.frameStyle ?? "none";
+  if (style === "none") return null;
+  const rawCaption = (o.frameText ?? "SCAN ME").trim().slice(0, 32) || "SCAN ME";
+  const caption = (captionTransform ? captionTransform(rawCaption).trim() : rawCaption) || "SCAN ME";
+  const cornerRadius = Math.min(1.4, layout.barH * 0.25);
+  const ink = frameCaptionInk(o.fg, o.bg);
+  const maxFontModules = layout.barH * 0.54;
+  const fitFontModules = (layout.totalW * 0.86) / Math.max(1, caption.length * FRAME_CAPTION_CHAR_WIDTH);
+  return {
+    style,
+    caption,
+    cornerRadius,
+    fill: o.fg,
+    ink,
+    outer: { x: 0, y: 0, w: layout.totalW, h: layout.totalH },
+    cutout: { x: layout.pad, y: layout.pad, w: layout.qrTotal, h: layout.qrTotal },
+    bar: { x: 0, y: layout.barY, w: layout.totalW, h: layout.barH },
+    fontModules: Math.min(maxFontModules, fitFontModules),
+    charWidthRatio: FRAME_CAPTION_CHAR_WIDTH,
+    captionX: layout.totalW / 2,
+    captionY: layout.barY + layout.barH * 0.52,
+  };
+}
+
 /* ------------------------------------------------------------------ */
-/* Shared QR draw plan (1-to-1 SVG + Canvas parity)                    */
+/* Shared QR draw plan (1-to-1 SVG + Canvas + PDF parity)              */
 /* ------------------------------------------------------------------ */
 
-type SeamRole = "none" | "background" | "module" | "halftone";
+export type SeamRole = "none" | "background" | "module" | "halftone";
 
-type DrawCommand =
+export type DrawCommand =
   | {
       kind: "rect";
       x: number;
@@ -643,7 +700,7 @@ type DrawCommand =
       fill: string;
     };
 
-interface QRDrawPlan {
+export interface QRDrawPlan {
   layout: LayoutMetrics;
   commands: DrawCommand[];
 }
@@ -663,7 +720,7 @@ const STITCH_ROUNDED_RADIUS = 0.17;
 const STITCH_SQUARE_OFFSET = 0.19;
 const STITCH_SQUARE_SIZE = 0.62;
 
-const SVG_HALFTONE_OVERLAP = 0.02;
+export const SVG_HALFTONE_OVERLAP = 0.02;
 const CANVAS_SEAM_OVERLAP_PX = 0.5;
 
 function pushFinderCommand(
@@ -957,7 +1014,7 @@ function pushLogoCommands(
  * coordinates: optional background fill, data/functional modules, three hollow
  * even-odd finder rings, and inlay or two-pass stitch logo compositing.
  */
-function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
+export function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
   const size = m.size;
   const funcMask = getFunctionalMask(m.version, size);
   const layout = layoutMetrics(size, o.margin, o.frameStyle ?? "none");
@@ -1140,34 +1197,28 @@ function commandToPathData(cmd: Exclude<DrawCommand, { kind: "evenOddFinder" }>)
 }
 
 function frameSVG(o: QRRenderOptions, layout: LayoutMetrics): string {
-  const style = o.frameStyle ?? "none";
-  if (style === "none") return "";
-  const caption = (o.frameText ?? "SCAN ME").trim().slice(0, 32) || "SCAN ME";
-  const fg = esc(o.fg);
-  const ink = esc(frameCaptionInk(o.fg, o.bg));
-  const r = Math.min(1.4, layout.barH * 0.25);
+  const frame = computeFrameLayout(o, layout);
+  if (!frame) return "";
+  const fg = esc(frame.fill);
+  const ink = esc(frame.ink);
   let out = "";
 
-  if (style === "box") {
+  if (frame.style === "box") {
     const borderD =
-      roundedRectPathD(0, 0, layout.totalW, layout.totalH, r) +
-      rectPathD(layout.pad, layout.pad, layout.qrTotal, layout.qrTotal);
+      roundedRectPathD(frame.outer.x, frame.outer.y, frame.outer.w, frame.outer.h, frame.cornerRadius) +
+      rectPathD(frame.cutout.x, frame.cutout.y, frame.cutout.w, frame.cutout.h);
     out += `<path fill="${fg}" fill-rule="evenodd" d="${borderD}"/>`;
   } else {
-    out += `<path fill="${fg}" d="${roundedRectPathD(0, layout.barY, layout.totalW, layout.barH, r)}"/>`;
+    out += `<path fill="${fg}" d="${roundedRectPathD(frame.bar.x, frame.bar.y, frame.bar.w, frame.bar.h, frame.cornerRadius)}"/>`;
   }
 
-  const maxFontSize = layout.barH * 0.54;
-  const estCharW = 0.62;
-  const fitSize = (layout.totalW * 0.86) / Math.max(1, caption.length * estCharW);
-  const fontSize = Math.max(1.2, Math.min(maxFontSize, fitSize));
-  const textY = layout.barY + layout.barH * 0.52;
+  const fontSize = Math.max(1.2, frame.fontModules);
   out +=
-    `<text x="${f(layout.totalW / 2)}" y="${f(textY)}" ` +
+    `<text x="${f(frame.captionX)}" y="${f(frame.captionY)}" ` +
     `fill="${ink}" text-anchor="middle" dominant-baseline="central" ` +
     `font-family="Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif" ` +
     `font-weight="800" font-size="${f(fontSize)}" letter-spacing="${f(fontSize * 0.12)}">` +
-    `${esc(caption)}</text>`;
+    `${esc(frame.caption)}</text>`;
   return out;
 }
 
@@ -1333,28 +1384,25 @@ export async function renderCanvas(
   }
 
   /* Optional Print Pro CTA frame strictly outside the quiet zone */
-  const frameStyle = o.frameStyle ?? "none";
-  if (frameStyle !== "none") {
-    const caption = (o.frameText ?? "SCAN ME").trim().slice(0, 32) || "SCAN ME";
-    const r = Math.min(1.4, layout.barH * 0.25) * s;
-    ctx.fillStyle = o.fg;
-    if (frameStyle === "box") {
+  const frame = computeFrameLayout(o, layout);
+  if (frame) {
+    const r = frame.cornerRadius * s;
+    ctx.fillStyle = frame.fill;
+    if (frame.style === "box") {
       ctx.beginPath();
-      rrSubPath(ctx, 0, 0, layout.totalW * s, layout.totalH * s, r);
-      rrSubPath(ctx, layout.pad * s, layout.pad * s, layout.qrTotal * s, layout.qrTotal * s, 0);
+      rrSubPath(ctx, frame.outer.x * s, frame.outer.y * s, frame.outer.w * s, frame.outer.h * s, r);
+      rrSubPath(ctx, frame.cutout.x * s, frame.cutout.y * s, frame.cutout.w * s, frame.cutout.h * s, 0);
       ctx.fill("evenodd");
     } else {
-      rr(ctx, 0, layout.barY * s, layout.totalW * s, layout.barH * s, r);
+      rr(ctx, frame.bar.x * s, frame.bar.y * s, frame.bar.w * s, frame.bar.h * s, r);
       ctx.fill();
     }
-    const maxFontPx = layout.barH * 0.54 * s;
-    const fitPx = (layout.totalW * 0.86 * s) / Math.max(1, caption.length * 0.62);
-    const fontPx = Math.max(10, Math.min(maxFontPx, fitPx));
-    ctx.fillStyle = frameCaptionInk(o.fg, o.bg);
+    const fontPx = Math.max(10, frame.fontModules * s);
+    ctx.fillStyle = frame.ink;
     ctx.font = `800 ${fontPx.toFixed(1)}px Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(caption, (layout.totalW / 2) * s, (layout.barY + layout.barH * 0.52) * s);
+    ctx.fillText(frame.caption, frame.captionX * s, frame.captionY * s);
   }
 
   return canvas;
