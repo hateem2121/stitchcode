@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog as RadixDialog } from "radix-ui";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
-import { decodeQR } from "../lib/decode";
 import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2, Search, FileText } from "lucide-react";
 import type { QRMatrix } from "../lib/qr";
 import {
@@ -13,7 +12,13 @@ import {
   renderSVG,
 } from "../lib/qr";
 import { renderPDF } from "../lib/pdf";
-import { toRenderOptions, type StyleState } from "../lib/style";
+import {
+  exportMargin,
+  toExportRenderOptions,
+  toRenderOptions,
+  verifyQRCanvasDecode,
+  type StyleState,
+} from "../lib/style";
 import { INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
 import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
 import { IndustrialCard, PassFail, Pill, SpecCell, Tele, useToast } from "./ui";
@@ -139,10 +144,7 @@ export function PreviewPanel({
   /* spec floor: every EXPORT (PNG/SVG/PDF/print sheet) carries at least the
      4-module quiet zone from ISO 18004. The live preview shows exactly what
      was built; downloads never violate the spec. */
-  const exportOpts = () => {
-    const o = toRenderOptions(style, logoGrid, logoN);
-    return { ...o, margin: Math.max(4, o.margin) };
-  };
+  const exportOpts = () => toExportRenderOptions(style, logoGrid, logoN);
 
   /* Real decode test: render the exact export to a canvas and scan it back,
      confirming the payload round-trips. When transparentBg is enabled,
@@ -152,28 +154,12 @@ export function PreviewPanel({
     const id = ++decodeReq.current;
     const epoch = decodeEpoch;
     const t = window.setTimeout(async () => {
-      try {
-        const eo = exportOpts();
-        const scanOpts = eo.bg === "transparent" ? { ...eo, bg: sub.color } : eo;
-        const canvas = await renderCanvas(effectiveMatrix, scanOpts, 768);
-        const ctx = canvas.getContext("2d");
-        if (!ctx) {
-          if (decodeReq.current === id) setDecodeRes({ epoch, status: "error" });
-          return;
-        }
-        const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
-        const t0 = performance.now();
-        const decoded = await decodeQR(imageData);
-        if (decodeReq.current !== id) return;
-        setDecodeRes(
-          decoded === payload
-            ? { epoch, status: "pass", ms: Math.max(1, Math.round(performance.now() - t0)) }
-            : { epoch, status: "fail" },
-        );
-      } catch {
-        // DecodeUnavailableError (or canvas error) surfaces honestly as "error", never false "fail"
-        if (decodeReq.current === id) setDecodeRes({ epoch, status: "error" });
-      }
+      const result = await verifyQRCanvasDecode(effectiveMatrix, exportOpts(), payload, {
+        px: 768,
+        fallbackBg: sub.color,
+      });
+      if (decodeReq.current !== id) return;
+      setDecodeRes({ epoch, ...result });
     }, 450);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -270,14 +256,14 @@ export function PreviewPanel({
            and modules should print ≥ 0.4 mm before ink spread closes gaps */
         label: "Print size",
         detail: (() => {
-          const modules = effectiveMatrix.size + 2 * Math.max(4, style.margin);
+          const modules = effectiveMatrix.size + 2 * exportMargin(style.margin);
           const mmAt5cm = 50 / modules;
           const minCm = (modules * 0.4) / 10;
           return mmAt5cm >= 0.4
             ? `At 5 cm across, each square prints ${mmAt5cm.toFixed(2)} mm — comfortably scannable from ~50 cm`
             : `Needs ≥ ${minCm.toFixed(1)} cm across (at 5 cm the squares print only ${mmAt5cm.toFixed(2)} mm — below the 0.4 mm floor)`;
         })(),
-        pass: 50 / (effectiveMatrix.size + 2 * Math.max(4, style.margin)) >= 0.4,
+        pass: 50 / (effectiveMatrix.size + 2 * exportMargin(style.margin)) >= 0.4,
       },
     ];
     if (style.logo) {
@@ -818,11 +804,7 @@ function PrintSheet({
   /* print exports always carry the 4-module quiet zone; sanitized like
      every other innerHTML sink (the esc() pass in the renderer is layer 1) */
   const svg = sanitizeSvg(
-    renderSVG(
-      matrix,
-      { ...toRenderOptions(style, logoGrid, logoN), margin: Math.max(4, style.margin) },
-      640,
-    ),
+    renderSVG(matrix, toExportRenderOptions(style, logoGrid, logoN), 640),
   );
   const date = new Date().toLocaleDateString(undefined, {
     day: "2-digit",
@@ -927,7 +909,7 @@ function PrintSheet({
                   }
                 />
                 <Meta label="Safety" value={`Level ${style.ec}`} />
-                <Meta label="Blank border" value={`${Math.max(4, style.margin)} squares`} />
+                <Meta label="Blank border" value={`${exportMargin(style.margin)} squares`} />
                 <Meta label="Content" value={excerpt} />
               </div>
 

@@ -2,14 +2,17 @@ import {
   createMatrix,
   logoRegionModules,
   logoToGrid,
+  renderCanvas,
   renderSVG,
   type ECLevel,
   type DotStyle,
   type CornerStyle,
   type FrameStyle,
+  type QRMatrix,
   type QRRenderOptions,
   type LogoEdge,
 } from "./qr";
+import { decodeQR } from "./decode";
 import { maxSafeInlayN } from "./qrSafety";
 
 export type { FrameStyle };
@@ -89,9 +92,78 @@ export const DEFAULT_STYLE: StyleState = {
   exportPx: 1024,
 };
 
+/** Minimum ISO 18004 quiet zone (in modules) enforced on all exports. */
+export const MIN_EXPORT_MARGIN = 4;
+
 /** Sub-pixels per module for a logo mode ("stitch": 3× halftone, "inlay": 1×). */
 export function logoResolution(mode: StyleState["logoMode"]): number {
   return mode === "stitch" ? 3 : 1;
+}
+
+export interface LogoRegion {
+  /** Final logo region width in modules (clamped to maxSafeInlayN in inlay mode). */
+  n: number;
+  /** Unclamped logo region width in modules before inlay safety clamping. */
+  unclampedN: number;
+  /** True when inlay mode clamped `n` below `unclampedN` to stay within the RS budget. */
+  clamped: boolean;
+  /** Sub-pixels per module (`3` for stitch, `1` for inlay). */
+  res: number;
+}
+
+/**
+ * Compute the logo region size, inlay-safety clamping state, and raster
+ * resolution for a matrix and logo mode.
+ */
+export function resolveLogoRegion(
+  matrix: QRMatrix,
+  mode: StyleState["logoMode"],
+  scale: number,
+  ec: ECLevel,
+): LogoRegion {
+  const unclampedN = logoRegionModules(matrix.size, scale);
+  const safeMax = mode === "inlay" ? maxSafeInlayN(matrix, ec) : undefined;
+  const n = mode === "inlay" ? logoRegionModules(matrix.size, scale, safeMax) : unclampedN;
+  return {
+    n,
+    unclampedN,
+    clamped: mode === "inlay" && n < unclampedN,
+    res: logoResolution(mode),
+  };
+}
+
+export interface LogoRasterizeParams {
+  mode: StyleState["logoMode"];
+  threshold: number;
+  bg: string;
+  transparentBg?: boolean;
+  edge: LogoEdge;
+  brightness: number;
+  contrast: number;
+  fade: number;
+}
+
+/**
+ * Rasterise a logo image into a binary grid using consistent background,
+ * mode resolution, brightness, contrast, and fade options.
+ */
+export function rasterizeLogoGrid(
+  logo: string,
+  n: number,
+  params: LogoRasterizeParams,
+): Promise<Uint8Array> {
+  const logoBg = params.transparentBg ? "transparent" : params.bg;
+  return logoToGrid(logo, n, params.threshold, logoBg, params.edge, {
+    res: logoResolution(params.mode),
+    brightness: params.brightness,
+    contrast: params.contrast,
+    fade: params.fade,
+  });
+}
+
+/** Enforce the ISO 18004 4-module quiet-zone floor on an export margin. */
+export function exportMargin(margin: number): number {
+  return Math.max(MIN_EXPORT_MARGIN, margin);
 }
 
 /** Map the user-facing style state onto the renderer's options. */
@@ -118,6 +190,61 @@ export function toRenderOptions(
 }
 
 /**
+ * Map style state onto renderer options for exports (PNG/SVG/PDF/print sheet),
+ * guaranteeing at least the 4-module ISO 18004 quiet zone.
+ */
+export function toExportRenderOptions(
+  s: StyleState,
+  logoGrid: Uint8Array | null,
+  logoN: number,
+  bgOverride?: string,
+): QRRenderOptions {
+  const opts = toRenderOptions(s, logoGrid, logoN, bgOverride);
+  return { ...opts, margin: exportMargin(opts.margin) };
+}
+
+export type DecodeVerificationResult =
+  | { status: "pass"; ms: number }
+  | { status: "fail" }
+  | { status: "error" };
+
+export interface VerifyQRCanvasDecodeOptions {
+  px: number;
+  /** Background colour used when `renderOpts.bg === "transparent"`. */
+  fallbackBg: string;
+}
+
+/**
+ * Render a QR matrix to an offscreen canvas and verify it decodes back to the
+ * expected payload. Composites transparent backgrounds over `fallbackBg` so
+ * contrast is tested realistically. Returns `"error"` (never false `"fail"`)
+ * when the 2D context is unavailable or rendering/decoding throws.
+ */
+export async function verifyQRCanvasDecode(
+  matrix: QRMatrix,
+  renderOpts: QRRenderOptions,
+  expectedPayload: string,
+  { px, fallbackBg }: VerifyQRCanvasDecodeOptions,
+): Promise<DecodeVerificationResult> {
+  try {
+    const scanOpts =
+      renderOpts.bg === "transparent" ? { ...renderOpts, bg: fallbackBg } : renderOpts;
+    const canvas = await renderCanvas(matrix, scanOpts, px);
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return { status: "error" };
+    const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const t0 = performance.now();
+    const decoded = await decodeQR(imageData);
+    return decoded === expectedPayload
+      ? { status: "pass", ms: Math.max(1, Math.round(performance.now() - t0)) }
+      : { status: "fail" };
+  } catch {
+    // DecodeUnavailableError (or canvas error) surfaces honestly as "error", never false "fail"
+    return { status: "error" };
+  }
+}
+
+/**
  * Create a QR matrix, rasterise any configured logo, and render the styled SVG.
  * Composites the logo over `"transparent"` when `style.transparentBg` is true,
  * otherwise over `style.bg` (e.g. `"#ffffff"`) even when `bgOverride` is `"transparent"`.
@@ -132,24 +259,17 @@ export async function renderStyledSVG(
   let logoGrid: Uint8Array | null = null;
   let logoN = 0;
   if (style.logo) {
-    logoN =
-      style.logoMode === "inlay"
-        ? logoRegionModules(m.size, style.logoScale, maxSafeInlayN(m, style.ec))
-        : logoRegionModules(m.size, style.logoScale);
-    const logoBg = style.transparentBg ? "transparent" : style.bg;
-    logoGrid = await logoToGrid(
-      style.logo,
-      logoN,
-      style.logoThreshold,
-      logoBg,
-      style.logoEdge,
-      {
-        res: logoResolution(style.logoMode),
-        brightness: style.logoBrightness,
-        contrast: style.logoContrast,
-        fade: style.logoFade,
-      },
-    );
+    logoN = resolveLogoRegion(m, style.logoMode, style.logoScale, style.ec).n;
+    logoGrid = await rasterizeLogoGrid(style.logo, logoN, {
+      mode: style.logoMode,
+      threshold: style.logoThreshold,
+      bg: style.bg,
+      transparentBg: style.transparentBg,
+      edge: style.logoEdge,
+      brightness: style.logoBrightness,
+      contrast: style.logoContrast,
+      fade: style.logoFade,
+    });
   }
   return renderSVG(m, toRenderOptions(style, logoGrid, logoN, bgOverride), px);
 }
