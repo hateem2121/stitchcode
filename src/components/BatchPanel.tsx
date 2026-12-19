@@ -17,6 +17,7 @@ import {
   type BatchMapping,
   type BatchRowResult,
 } from "../lib/batch";
+import { validateGs1Domain } from "../lib/payloads";
 import { downloadBlob } from "../lib/qr";
 import type { StyleState } from "../lib/style";
 import { IndustrialCard, Pill, Seg, SelectField, Tele, useToast } from "./ui";
@@ -29,16 +30,18 @@ const DEMO_CSV = [
 ].join("\n");
 
 const DEMO_GS1_CSV = [
-  "gtin,lot,serial,caption",
-  "9506000134352,AW26-01,SN0001,SCAN HANGTAG",
-  "9506000134352,AW26-01,SN0002,SCAN HANGTAG",
-  "9506000134352,AW26-01,SN0003,SCAN HANGTAG",
+  "gtin,variant,lot,serial,expiry,caption",
+  "9506000134352,AW26,LOT42,SN0001,2027-12-31,SCAN HANGTAG",
+  "9506000134352,AW26,LOT42,SN0002,2028-02-29,SCAN HANGTAG",
+  "9506000134352,AW26,LOT42,SN0003,2028-06-30,SCAN HANGTAG",
 ].join("\n");
 
 export function BatchPanel({ style }: { style: StyleState }) {
   const toast = useToast();
   const payloadModeId = useId();
   const exportFormatId = useId();
+  const gs1DomainId = useId();
+  const gs1DomainErrorId = `${gs1DomainId}-error`;
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -50,8 +53,10 @@ export function BatchPanel({ style }: { style: StyleState }) {
   const [captionCol, setCaptionCol] = useState<string>("none");
   const [gs1Domain, setGs1Domain] = useState("id.example.com");
   const [gs1GtinCol, setGs1GtinCol] = useState(0);
+  const [gs1CpvCol, setGs1CpvCol] = useState<string>("none");
   const [gs1LotCol, setGs1LotCol] = useState<string>("1");
   const [gs1SerialCol, setGs1SerialCol] = useState<string>("2");
+  const [gs1ExpiryCol, setGs1ExpiryCol] = useState<string>("none");
   const [format, setFormat] = useState<BatchFormat>("svg");
   const [verifyDecode, setVerifyDecode] = useState(true);
 
@@ -76,6 +81,8 @@ export function BatchPanel({ style }: { style: StyleState }) {
     return Number.isInteger(n) && n >= 0 && n < parsed.headers.length ? n : null;
   };
 
+  const gs1DomainError = mode === "gs1" ? validateGs1Domain(gs1Domain) : null;
+
   const loadDemo = (kind: "raw" | "gs1") => {
     setHasHeader(true);
     setResults(null);
@@ -83,10 +90,12 @@ export function BatchPanel({ style }: { style: StyleState }) {
       setMode("gs1");
       setRawText(DEMO_GS1_CSV);
       setGs1GtinCol(0);
-      setGs1LotCol("1");
-      setGs1SerialCol("2");
-      setFilenameCol("2");
-      setCaptionCol("3");
+      setGs1CpvCol("1");
+      setGs1LotCol("2");
+      setGs1SerialCol("3");
+      setGs1ExpiryCol("4");
+      setFilenameCol("3");
+      setCaptionCol("5");
     } else {
       setMode("raw");
       setRawText(DEMO_CSV);
@@ -122,7 +131,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
   };
 
   const runBatch = async () => {
-    if (parsed.rows.length === 0) return;
+    if (parsed.rows.length === 0 || gs1DomainError) return;
     const ac = new AbortController();
     abortRef.current = ac;
     setRunning(true);
@@ -136,8 +145,10 @@ export function BatchPanel({ style }: { style: StyleState }) {
       captionCol: parseOptCol(captionCol),
       gs1Domain,
       gs1GtinCol: clampedCol(gs1GtinCol),
+      gs1CpvCol: parseOptCol(gs1CpvCol),
       gs1LotCol: parseOptCol(gs1LotCol),
       gs1SerialCol: parseOptCol(gs1SerialCol),
+      gs1ExpiryCol: parseOptCol(gs1ExpiryCol),
     };
 
     try {
@@ -318,33 +329,62 @@ export function BatchPanel({ style }: { style: StyleState }) {
             ) : (
               <div className="space-y-3">
                 <div>
-                  <label className="mb-1.5 block text-[12px] font-bold text-ink-dim">
-                    Resolver domain
+                  <label htmlFor={gs1DomainId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+                    Brand website domain
+                    <span aria-hidden="true" className="text-danger">
+                      {" "}
+                      *
+                    </span>
                   </label>
                   <input
+                    id={gs1DomainId}
                     value={gs1Domain}
                     onChange={(e) => setGs1Domain(e.target.value)}
                     placeholder="id.example.com"
-                    className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-1.5 text-[12.5px] font-semibold text-ink shadow-brutal-sm"
+                    aria-required="true"
+                    aria-invalid={gs1DomainError ? "true" : undefined}
+                    aria-describedby={gs1DomainError ? gs1DomainErrorId : undefined}
+                    className={`w-full rounded-full border-[1.5px] bg-surface px-4 py-1.5 text-[12.5px] font-semibold text-ink shadow-brutal-sm ${
+                      gs1DomainError
+                        ? "border-danger focus:ring-2 focus:ring-danger/25"
+                        : "border-ink"
+                    }`}
                   />
+                  {gs1DomainError && (
+                    <p id={gs1DomainErrorId} role="alert" className="mt-1.5 px-1 text-[11.5px] font-bold text-danger">
+                      {gs1DomainError}
+                    </p>
+                  )}
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <SelectField
-                    label="GTIN column"
+                    label="Product barcode (GTIN)"
                     value={String(clampedCol(gs1GtinCol))}
                     onChange={(v) => setGs1GtinCol(Number(v))}
                     options={colOptions}
                   />
                   <SelectField
-                    label="Lot (AI 10)"
+                    label="Product variant"
+                    value={gs1CpvCol}
+                    onChange={setGs1CpvCol}
+                    options={optionalColOptions}
+                  />
+                  <SelectField
+                    label="Batch or lot"
                     value={gs1LotCol}
                     onChange={setGs1LotCol}
                     options={optionalColOptions}
                   />
                   <SelectField
-                    label="Serial (AI 21)"
+                    label="Serial number"
                     value={gs1SerialCol}
                     onChange={setGs1SerialCol}
+                    options={optionalColOptions}
+                  />
+                  <SelectField
+                    label="Expiry date"
+                    value={gs1ExpiryCol}
+                    onChange={setGs1ExpiryCol}
                     options={optionalColOptions}
                   />
                   <SelectField
@@ -385,7 +425,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
                     <CircleX size={13} /> Cancel
                   </Pill>
                 )}
-                <Pill onClick={runBatch} disabled={running || parsed.rows.length === 0}>
+                <Pill onClick={runBatch} disabled={running || parsed.rows.length === 0 || Boolean(gs1DomainError)}>
                   <Archive size={14} />{" "}
                   {running
                     ? `Building ${progress.done} / ${progress.total}…`

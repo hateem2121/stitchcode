@@ -152,12 +152,12 @@ type GtinResult =
 /** Validates a GTIN-8, GTIN-12, GTIN-13, or GTIN-14 and pads to 14 digits per GS1 AI (01). */
 export function normalizeGtin14(raw: string): GtinResult {
   const digits = raw.replace(/[\s-]/g, "");
-  if (!digits) return { ok: false, reason: "Enter a GTIN (8, 12, 13, or 14 digits)" };
-  if (!/^\d+$/.test(digits)) return { ok: false, reason: "GTIN must contain digits only" };
+  if (!digits) return { ok: false, reason: "Enter a product barcode number (8, 12, 13, or 14 digits)" };
+  if (!/^\d+$/.test(digits)) return { ok: false, reason: "Product barcode number must contain digits only" };
   if (![8, 12, 13, 14].includes(digits.length)) {
     return {
       ok: false,
-      reason: `GTIN must be 8, 12, 13, or 14 digits (got ${digits.length})`,
+      reason: `Product barcode number must be 8, 12, 13, or 14 digits (got ${digits.length})`,
     };
   }
   const body = digits.slice(0, -1);
@@ -166,20 +166,57 @@ export function normalizeGtin14(raw: string): GtinResult {
   if (actual !== expected) {
     return {
       ok: false,
-      reason: `GTIN check digit mismatch — last digit should be ${expected}, not ${actual}`,
+      reason: `Last barcode digit doesn't match — it should be ${expected}, not ${actual}`,
       expectedCheckDigit: expected,
     };
   }
   return { ok: true, gtin14: digits.padStart(14, "0") };
 }
 
-function formatGs1Expiry(raw: string): string {
+function isValidCalendarDate(year: number, month: number, day: number): boolean {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const d = new Date(Date.UTC(year, month - 1, day));
+  d.setUTCFullYear(year);
+  return (
+    d.getUTCFullYear() === year &&
+    d.getUTCMonth() === month - 1 &&
+    d.getUTCDate() === day
+  );
+}
+
+/** Validates and formats a GS1 expiry date (`YYYY-MM-DD` or `YYMMDD`) into `YYMMDD`, checking real calendar bounds including leap years. */
+export function formatGs1Expiry(raw: string): string {
   const v = raw.trim();
   if (!v) return "";
   const iso = v.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (iso) return `${iso[1].slice(2)}${iso[2]}${iso[3]}`;
-  if (/^\d{6}$/.test(v)) return v;
+  if (iso) {
+    const year = Number(iso[1]);
+    const month = Number(iso[2]);
+    const day = Number(iso[3]);
+    if (!isValidCalendarDate(year, month, day)) return "";
+    return `${iso[1].slice(2)}${iso[2]}${iso[3]}`;
+  }
+  const compact = v.match(/^(\d{2})(\d{2})(\d{2})$/);
+  if (compact) {
+    const year = 2000 + Number(compact[1]);
+    const month = Number(compact[2]);
+    const day = Number(compact[3]);
+    if (!isValidCalendarDate(year, month, day)) return "";
+    return v;
+  }
   return "";
+}
+
+/** Validates a GS1 brand website domain and returns a plain-language error or null when valid. */
+export function validateGs1Domain(raw: string): string | null {
+  if (!raw.trim()) {
+    return "Enter your brand website domain (e.g. id.example.com)";
+  }
+  const u = normalizeUrl(raw);
+  if (!u || /\s/.test(u) || !isValidHref(u)) {
+    return "Enter a valid website domain (e.g. id.example.com)";
+  }
+  return null;
 }
 
 /**
@@ -445,28 +482,22 @@ export function validateFields(
     }
     case "gs1": {
       const g = f.gs1;
-      if (!g.domain.trim()) {
-        fields["gs1.domain"] = "Enter your brand resolver domain (e.g. id.example.com)";
-      } else {
-        const u = normalizeUrl(g.domain);
-        if (!u || /\s/.test(u) || !isValidHref(u)) {
-          fields["gs1.domain"] = "Resolver domain doesn't parse as a valid URL";
-        }
-      }
+      const domainError = validateGs1Domain(g.domain);
+      if (domainError) fields["gs1.domain"] = domainError;
       const gtin = normalizeGtin14(g.gtin);
       if (!gtin.ok) fields["gs1.gtin"] = gtin.reason;
-      if (g.cpv.trim().length > 20) fields["gs1.cpv"] = "Variant (AI 22) must be ≤ 20 characters";
-      if (g.lot.trim().length > 20) fields["gs1.lot"] = "Batch/Lot (AI 10) must be ≤ 20 characters";
-      if (g.serial.trim().length > 20) fields["gs1.serial"] = "Serial (AI 21) must be ≤ 20 characters";
+      if (g.cpv.trim().length > 20) fields["gs1.cpv"] = "Product variant must be 20 characters or fewer";
+      if (g.lot.trim().length > 20) fields["gs1.lot"] = "Batch or lot number must be 20 characters or fewer";
+      if (g.serial.trim().length > 20) fields["gs1.serial"] = "Serial number must be 20 characters or fewer";
       if (g.expiry.trim() && !formatGs1Expiry(g.expiry)) {
-        fields["gs1.expiry"] = "Expiry date must be YYYY-MM-DD or YYMMDD";
+        fields["gs1.expiry"] = "Enter a valid calendar date as YYYY-MM-DD or YYMMDD (for example, 2027-12-31)";
       }
       if (Object.keys(fields).length > 0) return finalizeValidation(fields, form);
       const uri = buildGs1DigitalLink(g);
       const bytes = new TextEncoder().encode(uri).length;
       if (bytes > MAX_PAYLOAD_BYTES[ec]) {
         form.push(
-          `GS1 Digital Link exceeds the ${ec} level's maximum capacity (${MAX_PAYLOAD_BYTES[ec]} bytes).`,
+          `Product link exceeds the ${ec} level's maximum capacity (${MAX_PAYLOAD_BYTES[ec]} bytes).`,
         );
       }
       return finalizeValidation(fields, form);

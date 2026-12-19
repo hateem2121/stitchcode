@@ -127,6 +127,42 @@ describe("batch.ts", () => {
     expect(results[1].error).toContain("2");
   });
 
+  it("maps GS1 Variant and Expiry columns, formats valid leap-year dates, and reports per-row expiry errors", async () => {
+    const rows = [
+      ["9506000134352", "AW26", "LOT42", "SN001", "2028-02-29"],
+      ["9506000134352", "AW26", "LOT42", "SN002", "280229"],
+      ["9506000134352", "AW26", "LOT42", "SN003", "2027-02-30"],
+      ["9506000134352", "AW26", "LOT42", "SN004", "2027-99-99"],
+      ["9506000134352", "AW26", "LOT42", "SN005", "271399"],
+    ];
+    const mapping: BatchMapping = {
+      mode: "gs1",
+      payloadCol: 0,
+      filenameCol: 3,
+      captionCol: null,
+      gs1Domain: "id.example.com",
+      gs1GtinCol: 0,
+      gs1CpvCol: 1,
+      gs1LotCol: 2,
+      gs1SerialCol: 3,
+      gs1ExpiryCol: 4,
+    };
+    const { results } = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+      format: "svg",
+      verifyDecode: false,
+    });
+    expect(results[0].status).toBe("ok");
+    expect(results[0].payload).toBe("https://id.example.com/01/09506000134352/22/AW26/10/LOT42/21/SN001?17=280229");
+    expect(results[1].status).toBe("ok");
+    expect(results[1].payload).toBe("https://id.example.com/01/09506000134352/22/AW26/10/LOT42/21/SN002?17=280229");
+    expect(results[2].status).toBe("error");
+    expect(results[2].error).toMatch(/valid calendar date/i);
+    expect(results[3].status).toBe("error");
+    expect(results[3].error).toMatch(/valid calendar date/i);
+    expect(results[4].status).toBe("error");
+    expect(results[4].error).toMatch(/valid calendar date/i);
+  });
+
   it("classifies DecodeUnavailableError as decoded='error' rather than false 'fail'", async () => {
     const spy = vi
       .spyOn(decodeMod, "decodeQR")

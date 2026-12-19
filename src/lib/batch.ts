@@ -12,7 +12,13 @@ import {
   type QRMatrix,
 } from "./qr";
 import { renderPDF } from "./pdf";
-import { buildGs1DigitalLink, normalizeGtin14, sanitizeText } from "./payloads";
+import {
+  buildGs1DigitalLink,
+  formatGs1Expiry,
+  normalizeGtin14,
+  sanitizeText,
+  validateGs1Domain,
+} from "./payloads";
 import {
   rasterizeLogoGrid,
   resolveLogoRegion,
@@ -140,8 +146,10 @@ export interface BatchMapping {
   captionCol: number | null;
   gs1Domain?: string;
   gs1GtinCol?: number;
+  gs1CpvCol?: number | null;
   gs1LotCol?: number | null;
   gs1SerialCol?: number | null;
+  gs1ExpiryCol?: number | null;
 }
 
 export interface BatchRowResult {
@@ -163,21 +171,30 @@ interface BatchRunOptions {
 function resolveRowPayload(row: string[], mapping: BatchMapping): { ok: true; payload: string } | { ok: false; error: string } {
   if (mapping.mode === "gs1") {
     const domain = (mapping.gs1Domain ?? "").trim();
-    if (!domain) return { ok: false, error: "GS1 resolver domain is required" };
+    const domainError = validateGs1Domain(domain);
+    if (domainError) return { ok: false, error: domainError };
     const rawGtin = row[mapping.gs1GtinCol ?? mapping.payloadCol] ?? "";
     const gtin = normalizeGtin14(rawGtin);
     if (!gtin.ok) return { ok: false, error: gtin.reason };
+    const cpv = mapping.gs1CpvCol !== null && mapping.gs1CpvCol !== undefined ? (row[mapping.gs1CpvCol] ?? "") : "";
     const lot = mapping.gs1LotCol !== null && mapping.gs1LotCol !== undefined ? (row[mapping.gs1LotCol] ?? "") : "";
     const serial = mapping.gs1SerialCol !== null && mapping.gs1SerialCol !== undefined ? (row[mapping.gs1SerialCol] ?? "") : "";
+    const expiry = mapping.gs1ExpiryCol !== null && mapping.gs1ExpiryCol !== undefined ? (row[mapping.gs1ExpiryCol] ?? "") : "";
+    if (cpv.trim().length > 20) return { ok: false, error: "Product variant must be 20 characters or fewer" };
+    if (lot.trim().length > 20) return { ok: false, error: "Batch or lot number must be 20 characters or fewer" };
+    if (serial.trim().length > 20) return { ok: false, error: "Serial number must be 20 characters or fewer" };
+    if (expiry.trim() && !formatGs1Expiry(expiry)) {
+      return { ok: false, error: "Enter a valid calendar date as YYYY-MM-DD or YYMMDD (for example, 2027-12-31)" };
+    }
     const uri = buildGs1DigitalLink({
       domain,
       gtin: gtin.gtin14,
-      cpv: "",
+      cpv,
       lot,
       serial,
-      expiry: "",
+      expiry,
     });
-    if (!uri) return { ok: false, error: "Invalid GS1 resolver domain" };
+    if (!uri) return { ok: false, error: "Enter a valid website domain (e.g. id.example.com)" };
     return { ok: true, payload: uri };
   }
 
