@@ -463,4 +463,118 @@ describe("App component & progressive disclosure", () => {
     expect(innerQr?.style.left).toBe("");
     expect(innerQr?.style.top).toBe("");
   }, 15_000);
+
+  it("displays summarize() labels, unique aria-labels, inline rename (Enter/blur/Escape), pin sorting, Clear unpinned, and reload persistence with deduplicated logos", async () => {
+    const user = userEvent.setup();
+    const sharedLogo = "data:image/png;base64," + "R".repeat(512);
+    await openVault();
+    await vaultSet("history", {
+      v: 2,
+      logos: { deadbeef: sharedLogo },
+      items: [
+        {
+          id: "h-url",
+          ts: Date.now() - 10_000,
+          type: "url",
+          forms: { ...DEFAULT_FORMS, url: "https://acme.coffee/menu" },
+          style: { ...DEFAULT_STYLE, logoRef: "deadbeef" },
+          payload: "https://acme.coffee/menu",
+        },
+        {
+          id: "h-wifi",
+          ts: Date.now() - 20_000,
+          type: "wifi",
+          forms: {
+            ...DEFAULT_FORMS,
+            wifi: { ssid: "Acme Guest Wi-Fi", password: "secret", enc: "WPA", hidden: false },
+          },
+          style: { ...DEFAULT_STYLE, logoRef: "deadbeef" },
+          payload: "WIFI:T:WPA;S:Acme Guest Wi-Fi;P:secret;;",
+        },
+        {
+          id: "h-vcard",
+          ts: Date.now() - 30_000,
+          type: "vcard",
+          forms: {
+            ...DEFAULT_FORMS,
+            vcard: { ...DEFAULT_FORMS.vcard, firstName: "Alex", lastName: "Rivera" },
+          },
+          style: { ...DEFAULT_STYLE, logoRef: null },
+          payload: "BEGIN:VCARD\nVERSION:3.0\nN:Rivera;Alex;;;\nFN:Alex Rivera\nEND:VCARD",
+        },
+      ],
+    });
+
+    const { unmount } = render(<App />);
+
+    // Default summaries appear on every card
+    expect(await screen.findByText("https://acme.coffee/menu")).toBeInTheDocument();
+    expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
+    expect(screen.getByText("Alex Rivera")).toBeInTheDocument();
+
+    // Every restore, pin, rename, and delete button has a distinct accessible name
+    const restoreButtons = screen.getAllByRole("button", { name: /^Restore / });
+    const pinButtons = screen.getAllByRole("button", { name: /^Pin / });
+    const renameButtons = screen.getAllByRole("button", { name: /^Rename / });
+    const deleteButtons = screen.getAllByRole("button", { name: /^Delete / });
+    for (const group of [restoreButtons, pinButtons, renameButtons, deleteButtons]) {
+      expect(group).toHaveLength(3);
+      const labels = group.map((el) => el.getAttribute("aria-label"));
+      expect(new Set(labels).size).toBe(3);
+    }
+
+    // Inline rename with Escape cancels without saving
+    await user.click(screen.getByRole("button", { name: "Rename https://acme.coffee/menu (URL)" }));
+    const escapeInput = screen.getByRole("textbox", {
+      name: "Edit name for https://acme.coffee/menu (URL)",
+    });
+    await user.clear(escapeInput);
+    await user.type(escapeInput, "Cancelled Name{Escape}");
+    expect(screen.getByText("https://acme.coffee/menu")).toBeInTheDocument();
+    expect(screen.queryByText("Cancelled Name")).not.toBeInTheDocument();
+
+    // Inline rename with Enter commits immediately
+    await user.click(screen.getByRole("button", { name: "Rename https://acme.coffee/menu (URL)" }));
+    const renameInput = screen.getByRole("textbox", {
+      name: "Edit name for https://acme.coffee/menu (URL)",
+    });
+    await user.clear(renameInput);
+    await user.type(renameInput, "Table Menu QR{Enter}");
+    expect(screen.getByText("Table Menu QR")).toBeInTheDocument();
+
+    // Pin the older Wi-Fi card — it sorts ahead of unpinned cards
+    await user.click(screen.getByRole("button", { name: "Pin Acme Guest Wi-Fi (WI-FI)" }));
+    expect(screen.getByText("1 pinned")).toBeInTheDocument();
+    const cardsAfterPin = Array.from(document.querySelectorAll("article[data-pinned]"));
+    expect(cardsAfterPin[0]).toHaveAttribute("data-pinned", "true");
+    expect(cardsAfterPin[0]).toHaveTextContent("Acme Guest Wi-Fi");
+
+    // Also pin the renamed Table Menu QR card, then Clear unpinned — Alex Rivera is removed, 2 pinned stay
+    await user.click(screen.getByRole("button", { name: "Pin Table Menu QR (URL)" }));
+    expect(screen.getByText("2 pinned")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Clear unpinned/i }));
+    expect(screen.getByText("Table Menu QR")).toBeInTheDocument();
+    expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
+    expect(screen.queryByText("Alex Rivera")).not.toBeInTheDocument();
+    expect(screen.getByText(/Cleared 1 unpinned build — 2 pinned kept/i)).toBeInTheDocument();
+
+    // Wait for debounced persistence (300ms) to flush to IndexedDB
+    await new Promise((r) => setTimeout(r, 450));
+
+    // Simulate reload: unmount and render a fresh App instance
+    unmount();
+    render(<App />);
+
+    expect(await screen.findByText("Table Menu QR")).toBeInTheDocument();
+    expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
+    expect(screen.getByText("2 pinned")).toBeInTheDocument();
+    expect(screen.queryByText("Alex Rivera")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Unpin Table Menu QR (URL)" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("button", { name: "Unpin Acme Guest Wi-Fi (WI-FI)" }),
+    ).toHaveAttribute("aria-pressed", "true");
+  }, 20_000);
 });

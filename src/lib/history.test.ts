@@ -5,8 +5,16 @@ import { DEFAULT_STYLE } from "./style";
 import {
   HISTORY_VAULT_KEY,
   HISTORY_MAX,
+  PINNED_MAX,
+  clearUnpinnedHistory,
+  getHistoryLabel,
   packHistory,
+  renameHistoryItem,
+  sortHistory,
+  togglePinHistory,
+  trimHistoryForQuota,
   unpackHistory,
+  upsertAutosaveHistory,
   loadHistory,
   saveHistory,
   type HistoryEnvelopeV2,
@@ -143,5 +151,126 @@ describe("history persistence v2 (logo deduplication)", () => {
     expect(unpackHistory(null)).toEqual([]);
     expect(unpackHistory(undefined)).toEqual([]);
     expect(unpackHistory({ v: 99, items: [] })).toEqual([]);
+  });
+
+  it("persists custom label and pinned metadata alongside SHA-256 deduplicated logos", async () => {
+    const sharedLogo = "data:image/png;base64," + "Z".repeat(1024);
+    const items: HistoryItem[] = [
+      { ...makeItem("pinned-1", sharedLogo, 1), label: "Table Menu QR", pinned: true },
+      makeItem("draft-1", sharedLogo, 2),
+    ];
+
+    await saveHistory(items);
+    const raw = await vaultGet<HistoryEnvelopeV2>(HISTORY_VAULT_KEY);
+    expect(Object.keys(raw!.logos)).toHaveLength(1);
+
+    const reloaded = await loadHistory();
+    expect(reloaded).toEqual(items);
+    expect(getHistoryLabel(reloaded[0])).toBe("Table Menu QR");
+    expect(getHistoryLabel(reloaded[1])).toBe("https://stitchcode.run/draft-1");
+  });
+});
+
+describe("history labeling, pinning, and eviction protection", () => {
+  it("caps total history at 30 and never evicts pinned builds across 35+ autosave edits", () => {
+    expect(HISTORY_MAX).toBe(30);
+    expect(PINNED_MAX).toBe(20);
+
+    let history: HistoryItem[] = [
+      { ...makeItem("keep-me", null, 0), label: "Final Print QR", pinned: true },
+    ];
+
+    for (let i = 1; i <= 35; i++) {
+      history = upsertAutosaveHistory(history, makeItem(`edit-${i}`, null, i));
+    }
+
+    expect(history).toHaveLength(HISTORY_MAX);
+    expect(history[0].id).toBe("keep-me");
+    expect(history[0].pinned).toBe(true);
+    expect(history[0].label).toBe("Final Print QR");
+    // Newest unpinned edit sits right after pinned items
+    expect(history[1].id).toBe("edit-35");
+  });
+
+  it("deduplicates against all unpinned entries (not just top item) and preserves custom labels", () => {
+    let history: HistoryItem[] = [];
+    history = upsertAutosaveHistory(history, makeItem("a", null, 1));
+    history = renameHistoryItem(history, "a", "Custom A");
+    history = upsertAutosaveHistory(history, makeItem("b", null, 2));
+    history = upsertAutosaveHistory(history, makeItem("c", null, 3));
+
+    // Re-saving signature of "a" promotes it without creating a duplicate
+    const againA = { ...makeItem("a-new-id", null, 4), forms: history[2].forms, payload: history[2].payload };
+    history = upsertAutosaveHistory(history, againA);
+
+    expect(history).toHaveLength(3);
+    expect(history[0].id).toBe("a");
+    expect(history[0].label).toBe("Custom A");
+    expect(history[0].ts).toBe(againA.ts);
+  });
+
+  it("sorts pinned builds ahead of unpinned builds and enforces PINNED_MAX = 20", () => {
+    let history = Array.from({ length: 22 }, (_, i) => makeItem(`item-${i}`, null, i));
+    history = sortHistory(history);
+
+    for (let i = 0; i < PINNED_MAX; i++) {
+      const res = togglePinHistory(history, `item-${i}`);
+      expect(res.pinned).toBe(true);
+      expect(res.limitReached).toBeUndefined();
+      history = res.items;
+    }
+
+    // 21st pin is rejected with limitReached
+    const overLimit = togglePinHistory(history, "item-20");
+    expect(overLimit.limitReached).toBe(true);
+    expect(overLimit.items.filter((x) => x.pinned)).toHaveLength(PINNED_MAX);
+
+    // Unpinning returns item to unpinned group
+    const unpinned = togglePinHistory(history, "item-0");
+    expect(unpinned.pinned).toBe(false);
+    expect(unpinned.items.filter((x) => x.pinned)).toHaveLength(PINNED_MAX - 1);
+  });
+
+  it("reverts to summarize() default when custom label is cleared", () => {
+    const base = [makeItem("r1", null, 1)];
+    const renamed = renameHistoryItem(base, "r1", "  Event Poster  ");
+    expect(renamed[0].label).toBe("Event Poster");
+    expect(getHistoryLabel(renamed[0])).toBe("Event Poster");
+
+    const cleared = renameHistoryItem(renamed, "r1", "   ");
+    expect("label" in cleared[0]).toBe(false);
+    expect(getHistoryLabel(cleared[0])).toBe("https://stitchcode.run/r1");
+  });
+
+  it("clears unpinned entries while keeping pinned entries intact", () => {
+    const items: HistoryItem[] = [
+      { ...makeItem("p1", null, 1), pinned: true },
+      makeItem("u1", null, 2),
+      makeItem("u2", null, 3),
+    ];
+
+    const res = clearUnpinnedHistory(items);
+    expect(res.removedCount).toBe(2);
+    expect(res.keptCount).toBe(1);
+    expect(res.items.map((x) => x.id)).toEqual(["p1"]);
+  });
+
+  it("trims unpinned entries before pinned entries during quota rescue", () => {
+    const items: HistoryItem[] = [
+      { ...makeItem("p1", null, 1), pinned: true },
+      { ...makeItem("p2", null, 2), pinned: true },
+      makeItem("u1", null, 3),
+      makeItem("u2", null, 4),
+      makeItem("u3", null, 5),
+      makeItem("u4", null, 6),
+    ];
+
+    const trimmed = trimHistoryForQuota(items);
+    expect(trimmed.filter((x) => x.pinned).map((x) => x.id)).toEqual(["p1", "p2"]);
+    expect(trimmed.filter((x) => !x.pinned)).toHaveLength(2);
+
+    // With only 1 unpinned item left, quota rescue sheds that unpinned item and keeps all pinned
+    const trimmedAgain = trimHistoryForQuota([items[0], items[1], items[2]]);
+    expect(trimmedAgain.map((x) => x.id)).toEqual(["p1", "p2"]);
   });
 });
