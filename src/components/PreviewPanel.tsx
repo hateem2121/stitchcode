@@ -678,7 +678,7 @@ export function PreviewPanel({
               disabled={!effectiveMatrix}
               title="Copy to clipboard"
               aria-label="Copy QR code to clipboard"
-              className="!px-4"
+              className="px-4!"
             >
               <Copy size={15} aria-hidden="true" />
             </Pill>
@@ -689,7 +689,7 @@ export function PreviewPanel({
                 disabled={!effectiveMatrix}
                 title="Send to a friend"
                 aria-label="Share QR code"
-                className="!px-4"
+                className="px-4!"
               >
                 <Share2 size={15} aria-hidden="true" />
               </Pill>
@@ -714,7 +714,7 @@ export function PreviewPanel({
                   variant="dark"
                   onClick={onDownloadPdf}
                   disabled={!effectiveMatrix}
-                  className="!px-3.5 !py-1.5 !text-[10.5px]"
+                  className="px-3.5! py-1.5! text-[10.5px]!"
                 >
                   <FileText size={13} aria-hidden="true" /> Save PDF
                 </Pill>
