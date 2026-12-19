@@ -13,10 +13,10 @@ on:
 
 permissions: {}
 
-# Only one deployment at a time; a newer push wins.
+# Only one deployment at a time; let active runs finish and queue newer pushes.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   verify:
