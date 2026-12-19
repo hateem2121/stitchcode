@@ -470,8 +470,10 @@ export function buildMergedRuns(
         continue;
       }
       const start = x;
+      x++;
       while (x < cols && isDark(x, y)) x++;
       runs.push({ x: start, y, w: x - start });
+      x++;
     }
   }
   return runs;

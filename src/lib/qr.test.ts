@@ -849,17 +849,22 @@ describe("qr.ts", () => {
       expect(svg).toMatch(/h0?\.92v0?\.92/);
     });
 
-    it("buildMergedRuns merges contiguous horizontal dark runs per row", () => {
+    it("buildMergedRuns merges contiguous horizontal dark runs per row without re-testing cells", () => {
       const grid = [
         [1, 1, 0, 1],
         [0, 1, 1, 1],
       ];
-      const runs = buildMergedRuns(4, 2, (x, y) => grid[y][x] === 1);
+      let calls = 0;
+      const runs = buildMergedRuns(4, 2, (x, y) => {
+        calls++;
+        return grid[y][x] === 1;
+      });
       expect(runs).toEqual([
         { x: 0, y: 0, w: 2 },
         { x: 3, y: 0, w: 1 },
         { x: 1, y: 1, w: 3 },
       ]);
+      expect(calls).toBe(8);
     });
 
     it("layoutMetrics keeps full quiet zone untouched around QR for bottom, top, and box frames", () => {
