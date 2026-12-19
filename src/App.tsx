@@ -14,6 +14,7 @@ import { DEFAULT_FORMS, buildPayload, summarize, validateFields } from "./lib/pa
 import { createMatrix, type QRMatrix, luminance } from "./lib/qr";
 import { SAMPLE_LOGO_URL } from "./lib/sample";
 import { SITE_URL, siteUrl } from "./lib/site";
+import { PRINT_PRO_CAPABILITIES } from "./data/siteMetadata";
 import { ToastProvider, Reveal, Pill, Seg, Tele, Tip, Decode, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
@@ -447,7 +448,7 @@ function Opener() {
             </Pill>
           </div>
           <div className="mt-10 grid max-w-[440px] grid-cols-3 gap-3">
-            <Stat n={7} label="ways to share" delay={0.5} />
+            <Stat n={8} label="ways to share" delay={0.5} />
             <Stat n={5} label="paper tests" delay={0.65} />
             <Stat n={0} label="data sent out" delay={0.8} />
           </div>
@@ -910,6 +911,53 @@ function Workbench() {
           </>
         )}
       </div>
+
+      {/* Concise crawlable Print Pro summary in default Studio view */}
+      {!proMode && (
+        <Reveal className="mt-8">
+          <aside
+            aria-label="Print Pro capabilities"
+            className="rounded-[12px] border-[1.5px] border-ink bg-surface p-5 shadow-brutal-sm"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <Tele tone="accent" className="mb-2">
+                  Print Pro · included offline
+                </Tele>
+                <h3 className="font-display text-[18px] font-black leading-tight tracking-tight text-ink">
+                  Press-ready apparel, hangtag &amp; batch tools
+                </h3>
+                <p className="mt-1 max-w-2xl text-[12.5px] font-medium leading-relaxed text-ink-muted">
+                  Switch to Print Pro whenever you need B2B prepress controls — everything stays 100%
+                  offline in your browser.
+                </p>
+              </div>
+              <Pill
+                variant="dark"
+                className="shrink-0"
+                onClick={() => switchStudioMode("pro")}
+              >
+                Switch to Print Pro
+              </Pill>
+            </div>
+            <ul className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+              {PRINT_PRO_CAPABILITIES.map((cap) => (
+                <li
+                  key={cap.id}
+                  className="rounded-[9px] border border-line bg-surface2/60 px-3 py-2.5"
+                >
+                  <span className="block font-mono text-[10.5px] font-bold uppercase tracking-[0.06em] text-ink">
+                    {cap.studioSummaryTitle ?? cap.title}
+                  </span>
+                  <span className="mt-1 block text-[11.5px] font-medium leading-snug text-ink-muted">
+                    {cap.studioSummaryDetail ?? cap.summary}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        </Reveal>
+      )}
 
       {/* vault locked — unlock prompt replaces history */}
       {vaultLocked && (
