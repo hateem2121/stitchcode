@@ -94,7 +94,8 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
               ? logoRegionModules(m.size, st.logoScale, maxSafeInlayN(m, st.ec))
               : logoRegionModules(m.size, st.logoScale);
           const res = st.logoMode === "stitch" ? 3 : 1;
-          const grid = await logoToGrid(st.logo, n, st.logoThreshold, st.bg, st.logoEdge, {
+          const logoBg = st.transparentBg ? "transparent" : st.bg;
+          const grid = await logoToGrid(st.logo, n, st.logoThreshold, logoBg, st.logoEdge, {
             res,
             brightness: st.logoBrightness,
             contrast: st.logoContrast,
@@ -702,7 +703,7 @@ function Workbench() {
       scale: style.logoScale,
       threshold: style.logoThreshold,
       edge: style.logoEdge,
-      bg: style.bg,
+      bg: style.transparentBg ? "transparent" : style.bg,
       mode: style.logoMode,
       ec: style.ec,
       brightness: style.logoBrightness,

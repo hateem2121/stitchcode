@@ -83,7 +83,7 @@ describe("sw.template.js cache pruning", () => {
     const cachesMock = {
       keys: async () => [],
       delete: async () => true,
-      open: async () => ({ add: async () => {}, put: async () => {} }),
+      open: async () => ({ add: async () => {}, put: async () => {}, match: async () => undefined }),
       match: async (_req: unknown, opts?: unknown) => {
         matchCalls.push({ opts });
         return opts && (opts as { ignoreVary?: boolean }).ignoreVary ? fakeResponse : undefined;
@@ -109,5 +109,56 @@ describe("sw.template.js cache pruning", () => {
     const res = await responded;
     expect(res).toBe(fakeResponse);
     expect(matchCalls[0]?.opts).toEqual({ ignoreVary: true });
+  });
+
+  it("ignores cross-origin prefix spoofing and checks current cache before older caches", async () => {
+    const src = readFileSync(resolve(process.cwd(), "scripts/sw.template.js"), "utf8")
+      .replace("__SW_VERSION__", "v1.4.0")
+      .replace("__PRECACHE_ASSETS__", JSON.stringify(["./", "./index.html"]));
+
+    const listeners = new Map<string, (e: unknown) => void>();
+    const selfMock = {
+      location: { origin: "http://localhost:4173" },
+      registration: { navigationPreload: null },
+      clients: { claim: async () => {} },
+      skipWaiting: () => {},
+      addEventListener: (type: string, fn: (e: unknown) => void) => listeners.set(type, fn),
+    };
+    const currentHit = { ok: true, from: "current" };
+    const staleHit = { ok: true, from: "stale" };
+    const cachesMock = {
+      keys: async () => [],
+      delete: async () => true,
+      open: async () => ({
+        add: async () => {},
+        put: async () => {},
+        match: async () => currentHit,
+      }),
+      match: async () => staleHit,
+    };
+
+    const run = new Function("self", "caches", src);
+    run(selfMock, cachesMock);
+    const onFetch = listeners.get("fetch")!;
+
+    // Prefix-spoofed cross-origin URL must be ignored (respondWith NOT called)
+    let spoofHandled = false;
+    onFetch({
+      request: { method: "GET", mode: "cors", url: "http://localhost:4173.evil.com/x.js" },
+      respondWith: () => {
+        spoofHandled = true;
+      },
+    });
+    expect(spoofHandled).toBe(false);
+
+    // Same-origin URL prefers current CACHE over older caches
+    let responded: Promise<unknown> | undefined;
+    onFetch({
+      request: { method: "GET", mode: "cors", url: "http://localhost:4173/manifest.webmanifest" },
+      respondWith: (p: Promise<unknown>) => {
+        responded = p;
+      },
+    });
+    expect(await responded).toBe(currentHit);
   });
 });

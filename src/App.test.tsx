@@ -92,4 +92,40 @@ describe("App component & progressive disclosure", () => {
     });
     expect(window.localStorage.getItem("stitchcode:mode")).toBe("pro");
   });
+
+  it("restores a stripped legacy v1.3.0 history build missing v1.4 fields without crashing or switching to Print Pro", async () => {
+    await openVault();
+    const { gs1: _omitGs1, ...legacyForms } = DEFAULT_FORMS;
+    void _omitGs1;
+    const {
+      transparentBg: _a,
+      frameStyle: _b,
+      frameText: _c,
+      dotGain: _d,
+      pdfWidthMm: _e,
+      pdfCropMarks: _f,
+      ...legacyStyle
+    } = DEFAULT_STYLE;
+    void [_a, _b, _c, _d, _e, _f];
+
+    await vaultSet("history", [
+      {
+        id: "hist-legacy-130",
+        ts: Date.now() - 8000,
+        type: "url",
+        forms: { ...legacyForms, url: "https://legacy.example.com" },
+        style: legacyStyle,
+        payload: "https://legacy.example.com",
+      },
+    ]);
+
+    render(<App />);
+    const restoreBtn = await screen.findByTitle("Restore this build");
+    fireEvent.click(restoreBtn);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText(/Your link/i)).toHaveValue("https://legacy.example.com");
+    });
+    expect(screen.queryByRole("tab", { name: /GS1/i })).not.toBeInTheDocument();
+  });
 });

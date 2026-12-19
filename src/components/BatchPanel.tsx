@@ -167,6 +167,12 @@ export function BatchPanel({ style }: { style: StyleState }) {
   };
 
   const okTotal = results ? results.filter((r) => r.status === "ok").length : 0;
+  const decodeFailTotal = results
+    ? results.filter((r) => r.status === "ok" && r.decoded === "fail").length
+    : 0;
+  const decodeErrTotal = results
+    ? results.filter((r) => r.status === "ok" && r.decoded === "error").length
+    : 0;
 
   return (
     <IndustrialCard id="batch" stripe="var(--t-accent2)">
@@ -244,6 +250,12 @@ export function BatchPanel({ style }: { style: StyleState }) {
             </span>
           )}
         </div>
+        {parsed.truncated && (
+          <p className="mt-2 flex items-center gap-1.5 rounded-[10px] border-[1.5px] border-warn/40 bg-warn/10 px-3 py-1.5 text-[11px] font-bold text-warn">
+            <AlertTriangle size={13} className="shrink-0" />
+            Input has {parsed.totalRowCount} data rows — capped at {BATCH_MAX_ROWS} rows per ZIP (split your CSV to export the rest).
+          </p>
+        )}
 
         {parsed.headers.length > 0 && (
           <div className="mt-5 space-y-4 rounded-[12px] border-[1.5px] border-line bg-surface2/50 p-4">
@@ -308,7 +320,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
                     className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-1.5 text-[12.5px] font-semibold text-ink shadow-brutal-sm focus:outline-none"
                   />
                 </div>
-                <div className="grid gap-3 sm:grid-cols-4">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
                   <SelectField
                     label="GTIN column"
                     value={String(clampedCol(gs1GtinCol))}
@@ -331,6 +343,12 @@ export function BatchPanel({ style }: { style: StyleState }) {
                     label="Filename"
                     value={filenameCol}
                     onChange={setFilenameCol}
+                    options={optionalColOptions}
+                  />
+                  <SelectField
+                    label="Caption override"
+                    value={captionCol}
+                    onChange={setCaptionCol}
                     options={optionalColOptions}
                   />
                 </div>
@@ -372,26 +390,50 @@ export function BatchPanel({ style }: { style: StyleState }) {
 
         {results && (
           <div className="mt-4 overflow-hidden rounded-[12px] border-[1.5px] border-line">
-            <div className="flex items-center justify-between border-b-[1.5px] border-line bg-surface2/60 px-4 py-2 text-[11px] font-extrabold uppercase tracking-[0.1em] text-ink-dim">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b-[1.5px] border-line bg-surface2/60 px-4 py-2 text-[11px] font-extrabold uppercase tracking-[0.1em] text-ink-dim">
               <span>Batch report</span>
-              <span className="font-mono text-ok">
-                {okTotal} of {results.length} generated
+              <span className="flex items-center gap-2 font-mono">
+                <span className="text-ok">
+                  {okTotal} of {results.length} generated
+                </span>
+                {decodeFailTotal > 0 && (
+                  <span className="text-danger">· {decodeFailTotal} scan failed</span>
+                )}
+                {decodeErrTotal > 0 && (
+                  <span className="text-warn">· {decodeErrTotal} scan n/a</span>
+                )}
               </span>
             </div>
             <ul className="max-h-56 divide-y divide-line-soft overflow-y-auto bg-surface text-[11.5px]">
-              {results.map((r) => (
-                <li key={r.index} className="flex items-center gap-2.5 px-4 py-1.5">
-                  {r.status === "ok" ? (
-                    <CheckCircle2 size={13} className="shrink-0 text-ok" />
-                  ) : (
-                    <AlertTriangle size={13} className="shrink-0 text-danger" />
-                  )}
-                  <span className="font-mono font-bold text-ink">{r.filename}</span>
-                  <span className="min-w-0 flex-1 truncate text-ink-muted">
-                    {r.status === "ok" ? r.payload : r.error}
-                  </span>
-                </li>
-              ))}
+              {results.map((r) => {
+                const scanFail = r.status === "ok" && r.decoded === "fail";
+                const scanErr = r.status === "ok" && r.decoded === "error";
+                return (
+                  <li key={r.index} className="flex items-center gap-2.5 px-4 py-1.5">
+                    {r.status !== "ok" || scanFail ? (
+                      <AlertTriangle size={13} className="shrink-0 text-danger" />
+                    ) : scanErr ? (
+                      <AlertTriangle size={13} className="shrink-0 text-warn" />
+                    ) : (
+                      <CheckCircle2 size={13} className="shrink-0 text-ok" />
+                    )}
+                    <span className="font-mono font-bold text-ink">{r.filename}</span>
+                    {scanFail && (
+                      <span className="shrink-0 rounded-full border border-danger/40 bg-danger/10 px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase text-danger">
+                        scan failed
+                      </span>
+                    )}
+                    {scanErr && (
+                      <span className="shrink-0 rounded-full border border-warn/40 bg-warn/10 px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase text-warn">
+                        scan n/a
+                      </span>
+                    )}
+                    <span className="min-w-0 flex-1 truncate text-ink-muted">
+                      {r.status === "ok" ? r.payload : r.error}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}

@@ -25,13 +25,15 @@ export interface ParsedTable {
   headers: string[];
   rows: string[][];
   delimiter: "," | "\t";
+  totalRowCount: number;
+  truncated: boolean;
 }
 
 /** RFC 4180 CSV/TSV parser with automatic delimiter detection, quoted commas,
  *  escaped double quotes, and CRLF/LF handling. */
 export function parseBatchTable(input: string, hasHeader = true): ParsedTable {
   const cleaned = input.replace(/^\uFEFF/, "").trim();
-  if (!cleaned) return { headers: [], rows: [], delimiter: "," };
+  if (!cleaned) return { headers: [], rows: [], delimiter: ",", totalRowCount: 0, truncated: false };
 
   const firstLineEnd = cleaned.search(/\r?\n/);
   const firstLine = firstLineEnd === -1 ? cleaned : cleaned.slice(0, firstLineEnd);
@@ -75,31 +77,49 @@ export function parseBatchTable(input: string, hasHeader = true): ParsedTable {
   row.push(field.trim());
   if (row.some((c) => c.length > 0)) allRows.push(row);
 
-  if (allRows.length === 0) return { headers: [], rows: [], delimiter };
+  if (allRows.length === 0) {
+    return { headers: [], rows: [], delimiter, totalRowCount: 0, truncated: false };
+  }
 
   const colCount = allRows.reduce((m, r) => Math.max(m, r.length), 0);
   const normalizeRow = (r: string[]) =>
     Array.from({ length: colCount }, (_, i) => r[i] ?? "");
 
-  if (hasHeader && allRows.length > 1) {
+  if (hasHeader) {
     const headers = normalizeRow(allRows[0]).map((h, i) => h || `Column ${i + 1}`);
-    const rows = allRows.slice(1, BATCH_MAX_ROWS + 1).map(normalizeRow);
-    return { headers, rows, delimiter };
+    const dataRows = allRows.slice(1);
+    const rows = dataRows.slice(0, BATCH_MAX_ROWS).map(normalizeRow);
+    return {
+      headers,
+      rows,
+      delimiter,
+      totalRowCount: dataRows.length,
+      truncated: dataRows.length > BATCH_MAX_ROWS,
+    };
   }
 
   const headers = Array.from({ length: colCount }, (_, i) => `Column ${i + 1}`);
   const rows = allRows.slice(0, BATCH_MAX_ROWS).map(normalizeRow);
-  return { headers, rows, delimiter };
+  return {
+    headers,
+    rows,
+    delimiter,
+    totalRowCount: allRows.length,
+    truncated: allRows.length > BATCH_MAX_ROWS,
+  };
 }
 
-/** Strips path traversal, control characters, and unsafe filesystem symbols. */
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+
+/** Strips path traversal, control characters, Windows reserved names, and unsafe symbols. */
 export function sanitizeFilename(raw: string, fallbackIndex: number): string {
   const clean = sanitizeText(raw)
     .replace(/\.{2,}/g, "")
     .replace(/[^a-zA-Z0-9._-]+/g, "-")
     .replace(/^[._-]+|[._-]+$/g, "")
     .slice(0, 64);
-  return clean || `qr-${String(fallbackIndex).padStart(3, "0")}`;
+  if (!clean) return `qr-${String(fallbackIndex).padStart(3, "0")}`;
+  return WINDOWS_RESERVED.test(clean) ? `qr-${clean}` : clean;
 }
 
 /** Escapes a CSV cell and neutralises spreadsheet formula prefixes (`= + - @`). */
@@ -127,7 +147,7 @@ export interface BatchRowResult {
   filename: string;
   payload: string;
   status: "ok" | "error";
-  decoded?: "pass" | "fail" | "skipped";
+  decoded?: "pass" | "fail" | "error" | "skipped";
   error?: string;
 }
 
@@ -178,7 +198,7 @@ export async function generateBatchZip(
   const total = capped.length;
   const results: BatchRowResult[] = [];
   const files: Zippable = {};
-  const usedNames = new Map<string, number>();
+  const usedLower = new Set<string>();
 
   /* Cache rasterised logo grids by matrix size so multi-hundred-row batches
      at the same QR version only rasterise the logo once. */
@@ -195,7 +215,8 @@ export async function generateBatchZip(
     const hit = logoCache.get(key);
     if (hit) return hit;
     const res = style.logoMode === "stitch" ? 3 : 1;
-    const grid = await logoToGrid(style.logo, n, style.logoThreshold, style.bg, style.logoEdge, {
+    const logoBg = style.transparentBg ? "transparent" : style.bg;
+    const grid = await logoToGrid(style.logo, n, style.logoThreshold, logoBg, style.logoEdge, {
       res,
       brightness: style.logoBrightness,
       contrast: style.logoContrast,
@@ -216,16 +237,22 @@ export async function generateBatchZip(
         ? (row[mapping.filenameCol] ?? "")
         : "";
     const baseName = sanitizeFilename(rawName, rowIndex);
-    const seen = usedNames.get(baseName) ?? 0;
-    usedNames.set(baseName, seen + 1);
-    const filename = seen === 0 ? baseName : `${baseName}-${seen + 1}`;
+    let filename = baseName;
+    let suffix = 2;
+    while (usedLower.has(filename.toLowerCase())) {
+      filename = `${baseName}-${suffix}`;
+      suffix++;
+    }
+    usedLower.add(filename.toLowerCase());
 
     const resolved = resolveRowPayload(row, mapping);
     if (!resolved.ok) {
+      const errorCol =
+        mapping.mode === "gs1" ? (mapping.gs1GtinCol ?? mapping.payloadCol) : mapping.payloadCol;
       results.push({
         index: rowIndex,
         filename,
-        payload: row[mapping.payloadCol] ?? "",
+        payload: row[errorCol] ?? "",
         status: "error",
         decoded: "skipped",
         error: resolved.error,
@@ -268,7 +295,7 @@ export async function generateBatchZip(
         margin: Math.max(4, rowStyle.margin),
       };
 
-      let decodedStatus: "pass" | "fail" | "skipped" = "skipped";
+      let decodedStatus: "pass" | "fail" | "error" | "skipped" = "skipped";
       if (opts.verifyDecode) {
         try {
           const checkOpts =
@@ -279,9 +306,12 @@ export async function generateBatchZip(
             const img = ctx.getImageData(0, 0, checkCanvas.width, checkCanvas.height);
             const read = await decodeQR(img);
             decodedStatus = read === payload ? "pass" : "fail";
+          } else {
+            decodedStatus = "error";
           }
         } catch {
-          decodedStatus = "fail";
+          // DecodeUnavailableError or canvas/decoder error surfaces honestly as "error"
+          decodedStatus = "error";
         }
       }
 

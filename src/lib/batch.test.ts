@@ -1,7 +1,9 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { unzipSync, strFromU8 } from "fflate";
 import { DEFAULT_STYLE } from "./style";
+import * as decodeMod from "./decode";
 import {
+  BATCH_MAX_ROWS,
   parseBatchTable,
   sanitizeFilename,
   generateBatchZip,
@@ -18,6 +20,22 @@ describe("batch.ts", () => {
       ["TEE, 01", "https://stitchcode.run/a", 'Say "Hi"'],
       ["TEE-02", "https://stitchcode.run/b", "Scan"],
     ]);
+    expect(parsed.totalRowCount).toBe(2);
+    expect(parsed.truncated).toBe(false);
+
+    // 1-row header-only CSV yields 0 data rows
+    const headerOnly = parseBatchTable("sku,url", true);
+    expect(headerOnly.headers).toEqual(["sku", "url"]);
+    expect(headerOnly.rows).toEqual([]);
+    expect(headerOnly.totalRowCount).toBe(0);
+    expect(headerOnly.truncated).toBe(false);
+
+    // > BATCH_MAX_ROWS flags truncation honestly
+    const many = ["sku,url", ...Array.from({ length: BATCH_MAX_ROWS + 5 }, (_, i) => `S${i},https://stitchcode.run/${i}`)].join("\n");
+    const parsedMany = parseBatchTable(many, true);
+    expect(parsedMany.rows).toHaveLength(BATCH_MAX_ROWS);
+    expect(parsedMany.totalRowCount).toBe(BATCH_MAX_ROWS + 5);
+    expect(parsedMany.truncated).toBe(true);
 
     const tsv = "sku\turl\nA1\thttps://stitchcode.run/1\nA2\thttps://stitchcode.run/2";
     const parsedTsv = parseBatchTable(tsv, true);
@@ -25,15 +43,17 @@ describe("batch.ts", () => {
     expect(parsedTsv.rows).toHaveLength(2);
   });
 
-  it("sanitizes path-traversal, control chars, and deduplicates filename collisions", async () => {
+  it("sanitizes path-traversal, Windows reserved names, and deduplicates case-insensitive + pre-suffixed collisions without overwriting", async () => {
     expect(sanitizeFilename("../../etc/passwd", 1)).toBe("etc-passwd");
     expect(sanitizeFilename("   ...   ", 3)).toBe("qr-003");
     expect(sanitizeFilename("SKU\u0000 01/A", 2)).toBe("SKU-01-A");
+    expect(sanitizeFilename("CON", 4)).not.toMatch(/^con$/i);
 
     const rows = [
       ["tag", "https://stitchcode.run/1"],
       ["tag", "https://stitchcode.run/2"],
-      ["tag", "https://stitchcode.run/3"],
+      ["tag-2", "https://stitchcode.run/3"],
+      ["Tag", "https://stitchcode.run/4"],
       ["../../evil", "=CMD|' /C calc'!A0"],
     ];
     const mapping: BatchMapping = {
@@ -46,15 +66,12 @@ describe("batch.ts", () => {
       format: "svg",
       verifyDecode: false,
     });
-    expect(results.map((r) => r.filename)).toEqual(["tag", "tag-2", "tag-3", "evil"]);
+    const names = results.map((r) => r.filename);
+    // Every emitted filename must be unique case-insensitively — no silent overwrite!
+    expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(5);
     const entries = unzipSync(zip);
-    expect(Object.keys(entries).sort()).toEqual([
-      "evil.svg",
-      "manifest.csv",
-      "tag-2.svg",
-      "tag-3.svg",
-      "tag.svg",
-    ]);
+    // 5 SVGs + manifest.csv = 6 entries
+    expect(Object.keys(entries)).toHaveLength(6);
     // Manifest escapes formula-leading CSV payload cells so Excel cannot execute them
     const manifest = strFromU8(entries["manifest.csv"]);
     expect(manifest).toContain(`"'=CMD|' /C calc'!A0"`);
@@ -84,14 +101,14 @@ describe("batch.ts", () => {
     expect(strFromU8(entries["ok-1.pdf"].subarray(0, 8))).toBe("%PDF-1.4");
   });
 
-  it("supports GS1 template mode (GTIN-13 -> padded GTIN-14 + lot + serial) and rejects bad check digit", async () => {
+  it("supports GS1 template mode (GTIN-13 -> padded GTIN-14 + lot + serial) and logs GTIN column on error", async () => {
     const rows = [
       ["9506000134352", "LOT42", "SN001"],
       ["9506000134359", "LOT42", "SN002"], // bad check digit (should be 2)
     ];
     const mapping: BatchMapping = {
       mode: "gs1",
-      payloadCol: 0,
+      payloadCol: 1, // deliberately different from gs1GtinCol
       filenameCol: 2,
       captionCol: null,
       gs1Domain: "id.runapparel.com",
@@ -106,7 +123,26 @@ describe("batch.ts", () => {
     expect(results[0].status).toBe("ok");
     expect(results[0].payload).toBe("https://id.runapparel.com/01/09506000134352/10/LOT42/21/SN001");
     expect(results[1].status).toBe("error");
+    expect(results[1].payload).toBe("9506000134359");
     expect(results[1].error).toContain("2");
+  });
+
+  it("classifies DecodeUnavailableError as decoded='error' rather than false 'fail'", async () => {
+    const spy = vi
+      .spyOn(decodeMod, "decodeQR")
+      .mockRejectedValue(new decodeMod.DecodeUnavailableError("offline wasm missing"));
+    try {
+      const { results } = await generateBatchZip(
+        [["ok-1", "https://stitchcode.run/1"]],
+        { mode: "raw", payloadCol: 1, filenameCol: 0, captionCol: null },
+        DEFAULT_STYLE,
+        { format: "svg", verifyDecode: true },
+      );
+      expect(results[0].status).toBe("ok");
+      expect(results[0].decoded).toBe("error");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it("aborts cleanly when AbortSignal fires mid-batch", async () => {

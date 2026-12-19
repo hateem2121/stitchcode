@@ -150,15 +150,31 @@ export function PreviewPanel({
 
   /* Bump the epoch during render whenever the scanned inputs change, so the
      previous result is derived stale immediately (no effect round-trip). */
-  const [prevScanInputs, setPrevScanInputs] = useState({ matrix, style, logoGrid, logoN, payload });
+  const effectiveSubColor = style.transparentBg ? sub.color : "";
+  const [prevScanInputs, setPrevScanInputs] = useState({
+    matrix,
+    style,
+    logoGrid,
+    logoN,
+    payload,
+    subColor: effectiveSubColor,
+  });
   const scanInputsChanged =
     prevScanInputs.matrix !== matrix ||
     prevScanInputs.style !== style ||
     prevScanInputs.logoGrid !== logoGrid ||
     prevScanInputs.logoN !== logoN ||
-    prevScanInputs.payload !== payload;
+    prevScanInputs.payload !== payload ||
+    prevScanInputs.subColor !== effectiveSubColor;
   if (scanInputsChanged) {
-    setPrevScanInputs({ matrix, style, logoGrid, logoN, payload });
+    setPrevScanInputs({
+      matrix,
+      style,
+      logoGrid,
+      logoN,
+      payload,
+      subColor: effectiveSubColor,
+    });
     setDecodeEpoch((e) => e + 1);
   }
   const liveEpoch = scanInputsChanged ? decodeEpoch + 1 : decodeEpoch;

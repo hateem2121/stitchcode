@@ -136,9 +136,14 @@ app.whenReady().then(() => {
   const distRoot = path.resolve(__dirname, '../dist');
   protocol.handle('app', (request) => {
     const url = new URL(request.url);
-    const p = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+    let p;
+    try {
+      p = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname);
+    } catch {
+      return new Response('Bad Request', { status: 400 });
+    }
     const filePath = path.resolve(distRoot, `.${p.startsWith('/') ? p : `/${p}`}`);
-    if (filePath !== distRoot && !filePath.startsWith(`${distRoot}${path.sep}`)) {
+    if (!filePath.startsWith(`${distRoot}${path.sep}`)) {
       return new Response('Forbidden', { status: 403 });
     }
     return net.fetch(pathToFileURL(filePath).toString());

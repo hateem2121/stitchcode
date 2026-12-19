@@ -80,7 +80,13 @@ self.addEventListener("activate", (event) => {
 self.addEventListener("fetch", (event) => {
   const { request } = event;
   if (request.method !== "GET") return;
-  if (!request.url.startsWith(self.location.origin)) return;
+  let reqOrigin;
+  try {
+    reqOrigin = new URL(request.url).origin;
+  } catch {
+    return;
+  }
+  if (reqOrigin !== self.location.origin) return;
 
   /* Whole-page loads: fresh when possible, cached copy when offline */
   if (request.mode === "navigate") {
@@ -118,12 +124,15 @@ self.addEventListener("fetch", (event) => {
      module scripts and @font-face lookups when offline. */
   event.respondWith(
     (async () => {
-      const hit = await caches.match(request, { ignoreVary: true });
+      const current = await caches.open(CACHE);
+      const hit =
+        (await current.match(request, { ignoreVary: true })) ||
+        (await caches.match(request, { ignoreVary: true }));
       if (hit) return hit;
       const response = await fetch(request);
       if (response.ok && response.type === "basic") {
         const copy = response.clone();
-        caches.open(CACHE).then((cache) => cache.put(request, copy));
+        current.put(request, copy);
       }
       return response;
     })(),

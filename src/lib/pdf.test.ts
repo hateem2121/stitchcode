@@ -87,6 +87,38 @@ describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
     expect(text).toContain("(SCAN  \\(100%\\)) Tj");
     const startxref = Number(text.match(/startxref\n(\d+)\n%%EOF/)?.[1]);
     expect(decodeLatin1(bytes.subarray(startxref, startxref + 4))).toBe("xref");
+
+    // Whitespace-only after stripping unsupported chars falls back cleanly to SCAN ME
+    const blankEmoji = decodeLatin1(
+      renderPDF(m, { ...baseOpts, frameStyle: "bottom", frameText: "🧵   🧵" }, { widthMm: 40, cropMarks: false }),
+    );
+    expect(blankEmoji).toContain("(SCAN ME) Tj");
+
+    // Font sizing and X centering use sanitized visible charCount, not raw emoji length
+    const withEmojis = decodeLatin1(
+      renderPDF(
+        m,
+        { ...baseOpts, frameStyle: "bottom", frameText: "🧵🧵🧵🧵🧵🧵🧵🧵 HI" },
+        { widthMm: 40, cropMarks: false },
+      ),
+    );
+    const plain = decodeLatin1(
+      renderPDF(m, { ...baseOpts, frameStyle: "bottom", frameText: "HI" }, { widthMm: 40, cropMarks: false }),
+    );
+    expect(withEmojis.match(/\/F1 ([0-9.]+) Tf\n([0-9.]+) /)).toEqual(
+      plain.match(/\/F1 ([0-9.]+) Tf\n([0-9.]+) /),
+    );
+
+    // Narrow 20 mm width with 32-char caption shrinks below 5 pt so it never overflows trim width
+    const narrow = decodeLatin1(
+      renderPDF(
+        m,
+        { ...baseOpts, frameStyle: "bottom", frameText: "ABCDEFGHIJKLMNOPQRSTUVWXYZ123456" },
+        { widthMm: 20, cropMarks: false },
+      ),
+    );
+    const narrowFont = Number(narrow.match(/\/F1 ([0-9.]+) Tf/)?.[1]);
+    expect(narrowFont).toBeLessThan(5);
   });
 
   it("supports transparent background, even-odd finder rings (f*), stitch mode, and dotGain", () => {

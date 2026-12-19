@@ -46,8 +46,13 @@ function rgbOps(hex: string): string {
  * PDF string delimiters `(`, `)`, and `\`. Characters outside Latin-1
  * printable range (`0x20–0x7E`, `0xA0–0xFF`) are dropped cleanly and flagged.
  */
-export function sanitizePdfText(raw: string): { text: string; hadUnsupportedChars: boolean } {
+export function sanitizePdfText(raw: string): {
+  text: string;
+  charCount: number;
+  hadUnsupportedChars: boolean;
+} {
   let out = "";
+  let charCount = 0;
   let hadUnsupportedChars = false;
   for (const ch of raw) {
     const cp = ch.codePointAt(0) ?? 0;
@@ -56,10 +61,11 @@ export function sanitizePdfText(raw: string): { text: string; hadUnsupportedChar
       hadUnsupportedChars = true;
       continue;
     }
+    charCount++;
     if (ch === "\\" || ch === "(" || ch === ")") out += `\\${ch}`;
     else out += ch;
   }
-  return { text: out, hadUnsupportedChars };
+  return { text: out, charCount, hadUnsupportedChars };
 }
 
 function pdfRect(x: number, yTop: number, w: number, h: number, originX: number, trimTop: number, s: number): string {
@@ -371,8 +377,16 @@ export function renderPDF(
   const frameStyle = o.frameStyle ?? "none";
   if (frameStyle !== "none") {
     const rawCaption = (o.frameText ?? "SCAN ME").trim().slice(0, 32) || "SCAN ME";
-    const { text: safeCaption } = sanitizePdfText(rawCaption);
-    const caption = safeCaption || "SCAN ME";
+    // Strip unsupported chars first, then trim so whitespace-only results fall back cleanly
+    const strippedVisible = Array.from(rawCaption)
+      .filter((ch) => {
+        const cp = ch.codePointAt(0) ?? 0;
+        return (cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff);
+      })
+      .join("")
+      .trim();
+    const finalVisible = strippedVisible || "SCAN ME";
+    const { text: caption, charCount } = sanitizePdfText(finalVisible);
     const r = Math.min(1.4, layout.barH * 0.25);
 
     stream += `${rgbOps(o.fg)} rg\n`;
@@ -386,10 +400,10 @@ export function renderPDF(
     }
 
     const ink = frameCaptionInk(o.fg, o.bg);
-    const visibleLen = rawCaption.length || 1;
+    const visibleLen = Math.max(1, charCount);
     const maxFontPt = layout.barH * 0.52 * s;
-    const fitFontPt = (trimW * 0.84) / Math.max(1, visibleLen * 0.62);
-    const fontPt = Math.max(5, Math.min(maxFontPt, fitFontPt));
+    const fitFontPt = (trimW * 0.84) / (visibleLen * 0.62);
+    const fontPt = Math.max(1, Math.min(maxFontPt, fitFontPt));
     // Approximate centered X using Helvetica-Bold average character width (~0.62 em)
     const estWidth = visibleLen * fontPt * 0.62;
     const textX = originX + Math.max(2, (trimW - estWidth) / 2);

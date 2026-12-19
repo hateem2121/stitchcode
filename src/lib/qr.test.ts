@@ -246,5 +246,29 @@ describe("qr.ts", () => {
       expect(merged.dotGain).toBe(0);
       expect(merged.pdfWidthMm).toBe(50);
     });
+
+    it("applies dotGain only to dark dots in Stitch dots mode (light lattice dots remain full radius)", () => {
+      const m = createMatrix("https://stitchcode.run", "H");
+      const logoN = logoRegionModules(m.size, 0.5);
+      const grid = new Uint8Array(logoN * 3 * logoN * 3);
+      const svg = renderSVG(
+        m,
+        {
+          ...renderOpts,
+          dotStyle: "dots",
+          logoGrid: grid,
+          logoN,
+          logoRes: 3,
+          logoMode: "stitch",
+          logoScale: 0.5,
+          dotGain: 0.1,
+        },
+        512,
+      );
+      // Light dots (<g fill="#ffffff">) must stay at r="0.27"; dark dots shrink to r="0.22"
+      const lightGroup = svg.match(/<g fill="#ffffff">([\s\S]*?)<\/g>/)?.[1] ?? "";
+      expect(lightGroup).toContain('r="0.27"');
+      expect(lightGroup).not.toContain('r="0.22"');
+    });
   });
 });

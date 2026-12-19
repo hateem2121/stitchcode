@@ -766,7 +766,7 @@ function stitchLogoSVG(
       } else {
         if (!dark && transparent) continue;
         if (o.dotStyle === "dots") {
-          const r = Math.max(0.18, 0.27 - g);
+          const r = Math.max(0.18, 0.27 - (dark ? g : 0));
           const el = `<circle cx="${f(X + 0.5)}" cy="${f(Y + 0.5)}" r="${f(r)}"/>`;
           if (dark) dotsFg += el;
           else dotsBg += el;
