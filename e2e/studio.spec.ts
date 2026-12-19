@@ -309,9 +309,9 @@ test.describe("StitchCode Studio E2E", () => {
     expect(pseudoStyles.dotOpacity).toBe("0");
 
     // Hovering Pill and header theme swatch buttons should not apply a transform under reduced motion
-    const openStudioBtn = page.getByRole("button", { name: /Open the studio/i });
-    await openStudioBtn.hover();
-    expect(await openStudioBtn.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
+    const tipsBtn = page.getByRole("button", { name: /See the tips/i });
+    await tipsBtn.hover();
+    expect(await tipsBtn.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
 
     const randomThemeBtn = page.getByRole("button", { name: "Random theme" });
     await randomThemeBtn.hover();

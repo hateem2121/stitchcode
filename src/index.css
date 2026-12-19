@@ -193,6 +193,7 @@
 /* ------------------------------------------------------------------ */
 html {
   scroll-behavior: smooth;
+  overflow-x: clip;
 }
 body {
   background-color: var(--t-bg);
@@ -201,7 +202,7 @@ body {
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
   transition: background-color 0.45s ease, color 0.45s ease;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 ::selection {
   background: var(--t-accent);
@@ -548,7 +549,8 @@ body {
   opacity: 0;
 }
 .reveal.is-in {
-  animation: rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) both;
+  opacity: 1;
+  animation: rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 /* Staggered children inside a revealed block */
@@ -556,7 +558,8 @@ body {
   opacity: 0;
 }
 .stagger.is-in > * {
-  animation: rise 0.65s cubic-bezier(0.22, 1, 0.36, 1) both;
+  opacity: 1;
+  animation: rise 0.65s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .stagger.is-in > *:nth-child(1) { animation-delay: 0.04s; }
 .stagger.is-in > *:nth-child(2) { animation-delay: 0.12s; }

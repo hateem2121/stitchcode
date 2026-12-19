@@ -301,7 +301,8 @@ describe("App component & progressive disclosure", () => {
     const h2Texts = Array.from(container.querySelectorAll("h2")).map((el) =>
       el.textContent?.trim(),
     );
-    expect(h2Texts).toContain("Pick, style, print.");
+    expect(h2Texts).toContain("01 · What it says");
+    expect(h2Texts).toContain("03 · Your QR code");
     expect(h2Texts).toContain("What's inside a code?");
     expect(h2Texts).toContain("Before you ask the internet.");
     for (const text of h2Texts) {
@@ -381,7 +382,7 @@ describe("App component & progressive disclosure", () => {
     render(<App />);
     const restoreBtn = await screen.findByTitle("Restore this build");
 
-    fireEvent.click(screen.getByRole("button", { name: /Open the studio/i }));
+    fireEvent.click(screen.getByRole("button", { name: /See the tips/i }));
     expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "smooth" });
 
     act(() => {
@@ -389,11 +390,11 @@ describe("App component & progressive disclosure", () => {
       listeners.forEach((cb) => cb({ matches: true } as MediaQueryListEvent));
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Open the studio/i }));
-    expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto" });
-
     fireEvent.click(screen.getByRole("button", { name: /See the tips/i }));
     expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto" });
+
+    fireEvent.click(screen.getByRole("button", { name: /jump to qr preview and export/i }));
+    expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto", block: "start" });
 
     fireEvent.click(restoreBtn);
     expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto" });
@@ -414,12 +415,12 @@ describe("App component & progressive disclosure", () => {
     render(<App />);
     await act(async () => {});
 
-    const openStudioBtn = screen.getByRole("button", { name: /Open the studio/i });
+    const tipsBtn = screen.getByRole("button", { name: /See the tips/i });
     const randomThemeBtn = screen.getByRole("button", { name: "Random theme" });
     const themeBtn = document.querySelector('header button[aria-label^="Switch to "]') as HTMLElement;
     expect(themeBtn).not.toBeNull();
 
-    for (const btn of [openStudioBtn, randomThemeBtn, themeBtn]) {
+    for (const btn of [tipsBtn, randomThemeBtn, themeBtn]) {
       fireEvent.mouseEnter(btn);
       fireEvent.pointerEnter(btn);
       fireEvent.pointerDown(btn);
@@ -427,6 +428,34 @@ describe("App component & progressive disclosure", () => {
       fireEvent.pointerUp(btn);
       fireEvent.mouseLeave(btn);
     }
+  }, 15_000);
+
+  it("renders compact mobile preview bar with live status updates and jump-to-preview action", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    const bar = screen.getByTestId("mobile-preview-bar");
+    expect(bar).toBeInTheDocument();
+    expect(bar).toHaveTextContent(/ready to scan/i);
+    expect(bar.querySelector("svg")).not.toBeNull();
+
+    // Clicking jump button scrolls smoothly to #preview
+    const previewEl = document.getElementById("preview");
+    expect(previewEl).not.toBeNull();
+    const scrollIntoView = vi.fn();
+    previewEl!.scrollIntoView = scrollIntoView;
+    await user.click(screen.getByRole("button", { name: /jump to qr preview and export/i }));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+    // Switching to invalid Wi-Fi updates mobile bar status to "fix errors"
+    await user.click(screen.getByRole("tab", { name: /wi-fi/i }));
+    expect(bar).toHaveTextContent(/fix errors/i);
+
+    // Switching to Batch CSV hides the single-code mobile preview bar
+    await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
+    await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
+    expect(screen.queryByTestId("mobile-preview-bar")).not.toBeInTheDocument();
   }, 15_000);
 
   it("switches between Single code and Batch CSV without .reveal wrappers and positions loupe with translate3d", async () => {
