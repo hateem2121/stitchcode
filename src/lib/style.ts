@@ -8,6 +8,9 @@ import {
   type DotStyle,
   type CornerStyle,
   type FrameStyle,
+  type LogoMode,
+  type BadgeBackdrop,
+  type BadgeShape,
   type QRMatrix,
   type QRRenderOptions,
   type LogoEdge,
@@ -15,7 +18,7 @@ import {
 import { decodeQR } from "./decode";
 import { maxSafeInlayN } from "./qrSafety";
 
-export type { FrameStyle };
+export type { FrameStyle, LogoMode, BadgeBackdrop, BadgeShape };
 
 /**
  * Style state shared between the StylePanel, PreviewPanel and history —
@@ -37,8 +40,14 @@ export interface StyleState {
    * "stitch" — the mark is dithered at 3× the module grid and the complete
    * code is repainted over it (nothing is erased, any EC level works).
    * "inlay" — the mark replaces the data modules (needs level H).
+   * "badge" — clears the centered data cutout and renders the original
+   * full-color mark directly (needs level H).
    */
-  logoMode: "stitch" | "inlay";
+  logoMode: LogoMode;
+  /** backdrop behind the full-color badge ("solid" or "none") */
+  badgeBackdrop: BadgeBackdrop;
+  /** cutout & clip shape for the full-color badge ("rounded" or "circle") */
+  badgeShape: BadgeShape;
   /** logo region as a fraction of the code width (0.1 – 1.0) */
   logoScale: number;
   /** luminance cutoff — below it, a pixel becomes dark */
@@ -78,6 +87,8 @@ export const DEFAULT_STYLE: StyleState = {
   cornerStyle: "square",
   logo: null,
   logoMode: "stitch",
+  badgeBackdrop: "solid",
+  badgeShape: "rounded",
   logoScale: 0.34,
   logoThreshold: 0.5,
   logoBrightness: 1.5,
@@ -122,12 +133,13 @@ export function resolveLogoRegion(
   ec: ECLevel,
 ): LogoRegion {
   const unclampedN = logoRegionModules(matrix.size, scale);
-  const safeMax = mode === "inlay" ? maxSafeInlayN(matrix, ec) : undefined;
-  const n = mode === "inlay" ? logoRegionModules(matrix.size, scale, safeMax) : unclampedN;
+  const erasesData = mode === "inlay" || mode === "badge";
+  const safeMax = erasesData ? maxSafeInlayN(matrix, ec) : undefined;
+  const n = erasesData ? logoRegionModules(matrix.size, scale, safeMax) : unclampedN;
   return {
     n,
     unclampedN,
-    clamped: mode === "inlay" && n < unclampedN,
+    clamped: erasesData && n < unclampedN,
     res: logoResolution(mode),
   };
 }
@@ -183,6 +195,10 @@ export function toRenderOptions(
     logoN,
     logoRes: logoResolution(s.logoMode),
     logoMode: s.logoMode,
+    logoSrc: s.logo,
+    badgeBackdrop: s.badgeBackdrop ?? "solid",
+    badgeShape: s.badgeShape ?? "rounded",
+    badgeBg: s.transparentBg ? "#ffffff" : s.bg,
     dotGain: s.dotGain,
     frameStyle: s.frameStyle,
     frameText: s.frameText,
@@ -260,16 +276,18 @@ export async function renderStyledSVG(
   let logoN = 0;
   if (style.logo) {
     logoN = resolveLogoRegion(m, style.logoMode, style.logoScale, style.ec).n;
-    logoGrid = await rasterizeLogoGrid(style.logo, logoN, {
-      mode: style.logoMode,
-      threshold: style.logoThreshold,
-      bg: style.bg,
-      transparentBg: style.transparentBg,
-      edge: style.logoEdge,
-      brightness: style.logoBrightness,
-      contrast: style.logoContrast,
-      fade: style.logoFade,
-    });
+    if (style.logoMode !== "badge") {
+      logoGrid = await rasterizeLogoGrid(style.logo, logoN, {
+        mode: style.logoMode,
+        threshold: style.logoThreshold,
+        bg: style.bg,
+        transparentBg: style.transparentBg,
+        edge: style.logoEdge,
+        brightness: style.logoBrightness,
+        contrast: style.logoContrast,
+        fade: style.logoFade,
+      });
+    }
   }
   return renderSVG(m, toRenderOptions(style, logoGrid, logoN, bgOverride), px);
 }

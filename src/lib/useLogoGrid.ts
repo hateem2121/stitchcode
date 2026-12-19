@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import {
   gridDarkFraction,
+  loadImage,
   type ECLevel,
   type LogoEdge,
+  type LogoMode,
   type QRMatrix,
 } from "./qr";
 import { assessInlaySafety, type InlaySafety } from "./qrSafety";
@@ -27,7 +29,7 @@ export interface LogoGridParams {
   threshold: number;
   edge: LogoEdge;
   bg: string;
-  mode: "stitch" | "inlay";
+  mode: LogoMode;
   /** error-correction level of the code being merged into */
   ec: ECLevel;
   brightness: number;
@@ -86,11 +88,37 @@ export function useLogoGrid(
     const id = ++reqId.current;
     const run = () => {
       if (cancelled || reqId.current !== id) return;
-      /* Inlay erases data modules, so the region is clamped to what the worst
-         Reed-Solomon block can still correct at this EC level. Stitch erases
-         nothing and keeps the full range. */
+      /* Inlay and Color badge erase data modules, so the region is clamped to
+         what the worst Reed-Solomon block can still correct at this EC level.
+         Stitch erases nothing and keeps the full range. */
       const { n, clamped, res } = resolveLogoRegion(m, mode, scale, ec);
-      const inlaySafety = mode === "inlay" ? assessInlaySafety(m, ec, n) : null;
+      const inlaySafety = mode === "inlay" || mode === "badge" ? assessInlaySafety(m, ec, n) : null;
+
+      if (mode === "badge") {
+        loadImage(logoUrl)
+          .then(() => {
+            if (cancelled || reqId.current !== id) return;
+            setState({
+              grid: null,
+              n,
+              res,
+              inlaySafety,
+              clamped,
+              warning:
+                inlaySafety && !inlaySafety.ok
+                  ? `Color badge ${inlaySafety.reason} — switch to Behind the code or turn Safety up to H.`
+                  : null,
+            });
+          })
+          .catch(() => {
+            if (!cancelled && reqId.current === id)
+              setState({
+                ...IDLE,
+                warning: "Couldn't read that image file — try a different PNG or SVG.",
+              });
+          });
+        return;
+      }
 
       rasterizeLogoGrid(logoUrl, n, {
         mode,

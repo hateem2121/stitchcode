@@ -781,11 +781,16 @@ function Workbench() {
         logoFade: Math.max(s.logoFade, 0.4),
         logoBrightness: Math.max(s.logoBrightness, 1.5),
         logoContrast: Math.max(s.logoContrast, 1.3),
-        logoScale: s.logoMode === "inlay" && s.logoScale > 0.4 ? 0.4 : s.logoScale,
+        logoScale:
+          s.logoMode === "badge" && s.logoScale > 0.24
+            ? 0.24
+            : s.logoMode === "inlay" && s.logoScale > 0.4
+              ? 0.4
+              : s.logoScale,
       };
       
-      // If using inlay mode without H error correction, switch to H
-      if (s.logoMode === "inlay" && s.ec !== "H") {
+      // If using inlay or badge mode without H error correction, switch to H
+      if ((s.logoMode === "inlay" || s.logoMode === "badge") && s.ec !== "H") {
         fixes.ec = "H";
       }
       

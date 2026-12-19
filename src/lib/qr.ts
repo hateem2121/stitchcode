@@ -8,6 +8,17 @@ export type ECLevel = "L" | "M" | "Q" | "H";
 export type DotStyle = "square" | "rounded" | "dots";
 export type CornerStyle = "square" | "rounded";
 export type FrameStyle = "none" | "bottom" | "top" | "box";
+export type LogoMode = "stitch" | "inlay" | "badge";
+export type BadgeBackdrop = "solid" | "none";
+export type BadgeShape = "rounded" | "circle";
+
+const SAFE_IMAGE_DATA_URI =
+  /^data:image\/(?:png|jpe?g|gif|webp|svg\+xml)(?:;charset=[^;,]+)?(?:;base64)?,/i;
+
+/** Returns true only for safe inline image data URIs (blocks external URLs & scripts). */
+export function isSafeImageDataUri(src: string | null | undefined): src is string {
+  return typeof src === "string" && SAFE_IMAGE_DATA_URI.test(src);
+}
 
 export interface QRRenderOptions {
   /** quiet zone, in modules — spec minimum is 4 */
@@ -23,13 +34,22 @@ export interface QRRenderOptions {
    * - "stitch": grid is (logoN·logoRes)² — a sub-module halftone. The image
    *   is laid down first, then the *complete* code is drawn over it, so no
    *   data is ever lost at any error-correction level.
+   * - "badge": full-color centered cutout (logoGrid is null; uses `logoSrc`).
    */
   logoGrid: Uint8Array | null;
   /** logo region width in modules */
   logoN: number;
-  /** sub-pixels per module in logoGrid (stitch: 3, inlay: 1) */
+  /** sub-pixels per module in logoGrid (stitch: 3, inlay/badge: 1) */
   logoRes: number;
-  logoMode: "stitch" | "inlay";
+  logoMode: LogoMode;
+  /** Safe data:image/ URI rendered directly in "badge" mode */
+  logoSrc?: string | null;
+  /** Badge backdrop style ("solid" or "none") */
+  badgeBackdrop?: BadgeBackdrop;
+  /** Badge cutout & clipping shape ("rounded" or "circle") */
+  badgeShape?: BadgeShape;
+  /** Solid backdrop colour fallback when `bg` is overridden to "transparent" in preview */
+  badgeBg?: string;
   /** ISO/IEC 15415:2024 Print Growth compensation: module inset fraction (0–0.12) */
   dotGain?: number;
   /** Optional Print Pro call-to-action frame rendered outside the quiet zone */
@@ -655,6 +675,125 @@ export function computeFrameLayout(
   };
 }
 
+export interface BadgeLayout {
+  /** Outer cutout square in module coordinates */
+  x: number;
+  y: number;
+  size: number;
+  /** Shape of backdrop & image clip */
+  shape: BadgeShape;
+  /** Corner radius for "rounded" shape in module units */
+  rx: number;
+  /** Backdrop fill colour, or null when badgeBackdrop === "none" */
+  backdropFill: string | null;
+  /** Padded contain-fit image box in module coordinates */
+  imgX: number;
+  imgY: number;
+  imgW: number;
+  imgH: number;
+  /** Safe data:image/ URI */
+  src: string;
+  /** Matrix-space [ox, ox + size) origin */
+  ox: number;
+}
+
+/**
+ * Shared full-color badge geometry (in module units) used by SVG, Canvas, and
+ * PDF renderers. Returns `null` unless `logoMode === "badge"` with a safe
+ * `data:image/` URI and valid cutout width.
+ */
+export function computeBadgeLayout(
+  m: QRMatrix,
+  o: QRRenderOptions,
+  layout: LayoutMetrics,
+): BadgeLayout | null {
+  if (o.logoMode !== "badge" || !isSafeImageDataUri(o.logoSrc)) return null;
+  const n = o.logoN;
+  if (n < 3 || n > m.size) return null;
+  const ox = Math.floor((m.size - n) / 2);
+  const x = layout.qrOffsetX + ox;
+  const y = layout.qrOffsetY + ox;
+  const shape: BadgeShape = o.badgeShape ?? "rounded";
+  const backdrop: BadgeBackdrop = o.badgeBackdrop ?? "solid";
+  const backdropFill =
+    backdrop === "solid"
+      ? o.bg !== "transparent"
+        ? o.bg
+        : o.badgeBg && o.badgeBg !== "transparent"
+          ? o.badgeBg
+          : "#ffffff"
+      : null;
+  const rx = shape === "circle" ? n / 2 : n * 0.22;
+  const pad = backdrop === "solid" ? (shape === "circle" ? n * 0.15 : n * 0.12) : n * 0.06;
+  const imgSize = Math.max(1, n - pad * 2);
+  return {
+    x,
+    y,
+    size: n,
+    shape,
+    rx,
+    backdropFill,
+    imgX: x + pad,
+    imgY: y + pad,
+    imgW: imgSize,
+    imgH: imgSize,
+    src: o.logoSrc,
+    ox,
+  };
+}
+
+/**
+ * Returns draw commands for any non-finder functional modules (e.g. alignment
+ * patterns on V7+ symbols) that intersect the badge box so functional patterns
+ * are never covered by the badge cutout.
+ */
+export function badgeFunctionalOverlayCommands(
+  m: QRMatrix,
+  o: QRRenderOptions,
+  layout: LayoutMetrics,
+  badge: BadgeLayout,
+): DrawCommand[] {
+  const size = m.size;
+  const funcMask = getFunctionalMask(m.version, size);
+  const gain = clampDotGain(o.dotGain);
+  const g = gain / 2;
+  const cmds: DrawCommand[] = [];
+  const ox = badge.ox;
+  const end = ox + badge.size;
+
+  for (let y = ox; y < end; y++) {
+    const maskRow = y * size;
+    const py = layout.qrOffsetY + y;
+    for (let x = ox; x < end; x++) {
+      const flag = funcMask[maskRow + x];
+      if (flag === 0 || (flag & FINDER_BIT) !== 0) continue;
+      const dark = m.get(x, y);
+      if (dark) {
+        cmds.push({
+          kind: "rect",
+          x: layout.qrOffsetX + x + g,
+          y: py + g,
+          w: 1 - gain,
+          h: 1 - gain,
+          fill: o.fg,
+          seam: gain === 0 ? "module" : "none",
+        });
+      } else if (o.bg !== "transparent") {
+        cmds.push({
+          kind: "rect",
+          x: layout.qrOffsetX + x,
+          y: py,
+          w: 1,
+          h: 1,
+          fill: o.bg,
+          seam: "module",
+        });
+      }
+    }
+  }
+  return cmds;
+}
+
 /* ------------------------------------------------------------------ */
 /* Shared QR draw plan (1-to-1 SVG + Canvas + PDF parity)              */
 /* ------------------------------------------------------------------ */
@@ -1038,13 +1177,20 @@ export function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
 
   const logoN = o.logoN;
   const logoRes = Math.max(1, Math.round(o.logoRes));
-  const hasLogo =
+  const hasBadge =
+    o.logoMode === "badge" &&
+    isSafeImageDataUri(o.logoSrc) &&
+    logoN >= 3 &&
+    logoN <= size;
+  const hasGridLogo =
+    o.logoMode !== "badge" &&
     o.logoGrid !== null &&
     logoN >= 3 &&
     logoN <= size &&
     (o.logoMode === "stitch"
       ? o.logoGrid.length === logoN * logoRes * (logoN * logoRes)
       : o.logoGrid.length === logoN * logoN);
+  const hasLogo = hasBadge || hasGridLogo;
   const logoOx = hasLogo ? Math.floor((size - logoN) / 2) : -1;
   const logoEnd = hasLogo ? logoOx + logoN : -1;
 
@@ -1137,7 +1283,7 @@ export function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
   pushFinderCommand(commands, ox0 + size - 7, oy0, o, gain);
   pushFinderCommand(commands, ox0, oy0 + size - 7, o, gain);
 
-  if (hasLogo) pushLogoCommands(commands, m, o, funcMask, ox0, oy0, gain);
+  if (hasGridLogo) pushLogoCommands(commands, m, o, funcMask, ox0, oy0, gain);
 
   return { layout, commands };
 }
@@ -1264,6 +1410,41 @@ export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
   }
   flushBatch();
 
+  const badge = computeBadgeLayout(m, o, layout);
+  if (badge) {
+    if (badge.backdropFill) {
+      if (badge.shape === "circle") {
+        parts.push(
+          `<circle cx="${f(badge.x + badge.size / 2)}" cy="${f(badge.y + badge.size / 2)}" r="${f(badge.size / 2)}" fill="${esc(badge.backdropFill)}"/>`,
+        );
+      } else {
+        parts.push(
+          `<rect x="${f(badge.x)}" y="${f(badge.y)}" width="${f(badge.size)}" height="${f(badge.size)}" rx="${f(badge.rx)}" fill="${esc(badge.backdropFill)}"/>`,
+        );
+      }
+    }
+    const clipId = `sc-badge-${badge.shape}-${f(badge.imgX)}-${f(badge.imgY)}-${f(badge.imgW)}`.replace(
+      /[^a-zA-Z0-9_-]/g,
+      "_",
+    );
+    const clipShape =
+      badge.shape === "circle"
+        ? `<circle cx="${f(badge.imgX + badge.imgW / 2)}" cy="${f(badge.imgY + badge.imgH / 2)}" r="${f(badge.imgW / 2)}"/>`
+        : `<rect x="${f(badge.imgX)}" y="${f(badge.imgY)}" width="${f(badge.imgW)}" height="${f(badge.imgH)}" rx="${f(badge.imgW * 0.2)}"/>`;
+    parts.push(`<defs><clipPath id="${clipId}">${clipShape}</clipPath></defs>`);
+    parts.push(
+      `<image href="${esc(badge.src)}" x="${f(badge.imgX)}" y="${f(badge.imgY)}" ` +
+        `width="${f(badge.imgW)}" height="${f(badge.imgH)}" ` +
+        `preserveAspectRatio="xMidYMid meet" clip-path="url(#${clipId})"/>`,
+    );
+    const overlay = badgeFunctionalOverlayCommands(m, o, layout, badge);
+    for (const cmd of overlay) {
+      if (cmd.kind !== "evenOddFinder") {
+        parts.push(`<path d="${commandToPathData(cmd)}" fill="${esc(cmd.fill)}"/>`);
+      }
+    }
+  }
+
   const frame = frameSVG(o, layout);
   if (frame) parts.push(frame);
 
@@ -1280,7 +1461,7 @@ export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
 /* Canvas renderer (high-res PNG export)                               */
 /* ------------------------------------------------------------------ */
 
-function loadImage(src: string): Promise<HTMLImageElement> {
+export function loadImage(src: string): Promise<HTMLImageElement> {
   const cached = lruGet(imageCache, src);
   if (cached) return cached;
 
@@ -1353,6 +1534,58 @@ export async function renderCanvas(
 
   for (const cmd of plan.commands) {
     drawCommandCanvas(ctx, cmd, s, px, outH);
+  }
+
+  /* Full-color badge cutout: optional backdrop + contain-fit color image */
+  const badge = computeBadgeLayout(m, o, layout);
+  if (badge) {
+    if (badge.backdropFill) {
+      ctx.fillStyle = badge.backdropFill;
+      ctx.beginPath();
+      if (badge.shape === "circle") {
+        ctx.arc(
+          (badge.x + badge.size / 2) * s,
+          (badge.y + badge.size / 2) * s,
+          (badge.size / 2) * s,
+          0,
+          Math.PI * 2,
+        );
+      } else {
+        ctx.roundRect(badge.x * s, badge.y * s, badge.size * s, badge.size * s, badge.rx * s);
+      }
+      ctx.fill();
+    }
+    const img = await loadImage(badge.src);
+    const bx = badge.imgX * s;
+    const by = badge.imgY * s;
+    const bw = badge.imgW * s;
+    const bh = badge.imgH * s;
+    ctx.save();
+    ctx.beginPath();
+    if (badge.shape === "circle") {
+      ctx.arc(bx + bw / 2, by + bh / 2, bw / 2, 0, Math.PI * 2);
+    } else {
+      ctx.roundRect(bx, by, bw, bh, bw * 0.2);
+    }
+    ctx.clip();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    const iw = img.naturalWidth || img.width || 0;
+    const ih = img.naturalHeight || img.height || 0;
+    const fit = iw > 0 && ih > 0 ? Math.min(bw / iw, bh / ih) : NaN;
+    if (Number.isFinite(fit) && fit > 0) {
+      const dw = Math.max(1, iw * fit);
+      const dh = Math.max(1, ih * fit);
+      ctx.drawImage(img, bx + (bw - dw) / 2, by + (bh - dh) / 2, dw, dh);
+    } else {
+      ctx.drawImage(img, bx, by, bw, bh);
+    }
+    ctx.restore();
+
+    const overlay = badgeFunctionalOverlayCommands(m, o, layout, badge);
+    for (const cmd of overlay) {
+      drawCommandCanvas(ctx, cmd, s, px, outH);
+    }
   }
 
   /* Optional Print Pro CTA frame strictly outside the quiet zone */

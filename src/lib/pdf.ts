@@ -8,21 +8,77 @@
  *   rings (`f*`), Stitch/Inlay layers, ISO/IEC 15415:2024 dot-gain inset, and
  *   optional CTA frame with WinAnsi-sanitized Helvetica-Bold captions.
  */
+import { zlibSync } from "fflate";
 import {
+  badgeFunctionalOverlayCommands,
   buildDrawPlan,
+  computeBadgeLayout,
   computeFrameLayout,
   hexToRgb,
+  loadImage,
   SVG_HALFTONE_OVERLAP,
   type DrawCommand,
   type QRMatrix,
   type QRRenderOptions,
 } from "./qr";
 
+export interface BadgeRasterImage {
+  width: number;
+  height: number;
+  /** Row-major top-to-bottom 8-bit RGB buffer (`width * height * 3` bytes) */
+  rgb: Uint8Array;
+}
+
 interface PDFExportOptions {
   /** Target physical trim width in millimetres (clamped to 20–300 mm). */
   widthMm: number;
   /** Draw registration crop marks & bleed around the trim box. */
   cropMarks: boolean;
+  /** Optional pre-rasterized print-resolution RGB badge image for Color badge mode. */
+  badgeImage?: BadgeRasterImage;
+}
+
+/**
+ * Rasterizes a full-color badge image onto a print-resolution RGB buffer
+ * composited over `bg` (badge backdrop or paper color) for PDF `/XObject`
+ * embedding with FlateDecode compression.
+ */
+export async function rasterizeBadgeForPdf(
+  src: string,
+  opts: { px?: number; bg: string },
+): Promise<BadgeRasterImage> {
+  const size = Math.max(64, Math.min(1024, Math.round(opts.px ?? 384)));
+  const img = await loadImage(src);
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
+  if (!ctx) throw new Error("2D canvas context unavailable");
+
+  ctx.fillStyle = opts.bg === "transparent" ? "#ffffff" : opts.bg;
+  ctx.fillRect(0, 0, size, size);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+
+  const iw = img.naturalWidth || img.width || 0;
+  const ih = img.naturalHeight || img.height || 0;
+  const fit = iw > 0 && ih > 0 ? Math.min(size / iw, size / ih) : NaN;
+  if (Number.isFinite(fit) && fit > 0) {
+    const dw = Math.max(1, iw * fit);
+    const dh = Math.max(1, ih * fit);
+    ctx.drawImage(img, (size - dw) / 2, (size - dh) / 2, dw, dh);
+  } else {
+    ctx.drawImage(img, 0, 0, size, size);
+  }
+
+  const { data } = ctx.getImageData(0, 0, size, size);
+  const rgb = new Uint8Array(size * size * 3);
+  for (let i = 0, j = 0; i < data.length; i += 4, j += 3) {
+    rgb[j] = data[i];
+    rgb[j + 1] = data[i + 1];
+    rgb[j + 2] = data[i + 2];
+  }
+  return { width: size, height: size, rgb };
 }
 
 const MM_TO_PT = 72 / 25.4;
@@ -171,6 +227,18 @@ function toLatin1Bytes(str: string): Uint8Array {
   return bytes;
 }
 
+function concatBytes(chunks: Uint8Array[]): Uint8Array {
+  let total = 0;
+  for (const c of chunks) total += c.byteLength;
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    out.set(c, offset);
+    offset += c.byteLength;
+  }
+  return out;
+}
+
 export function renderPDF(
   m: QRMatrix,
   o: QRRenderOptions,
@@ -228,6 +296,85 @@ export function renderPDF(
     );
   }
   flushBatch();
+
+  /* 1b. Full-color badge cutout: optional vector backdrop + RGB /XObject image */
+  let badgeXObjectBytes: Uint8Array | null = null;
+  const badge = computeBadgeLayout(m, o, layout);
+  if (badge) {
+    if (badge.backdropFill) {
+      stream += `${rgbOps(badge.backdropFill)} rg\n`;
+      stream +=
+        badge.shape === "circle"
+          ? pdfCirclePath(
+              badge.x + badge.size / 2,
+              badge.y + badge.size / 2,
+              badge.size / 2,
+              originX,
+              trimTop,
+              s,
+            ) + `f\n`
+          : pdfRoundedRectPath(
+              badge.x,
+              badge.y,
+              badge.size,
+              badge.size,
+              badge.rx,
+              originX,
+              trimTop,
+              s,
+            ) + `f\n`;
+    }
+
+    const img = pdfOpts.badgeImage;
+    if (
+      img &&
+      img.width > 0 &&
+      img.height > 0 &&
+      img.rgb.byteLength === img.width * img.height * 3
+    ) {
+      const compressed = zlibSync(img.rgb, { level: 6 });
+      const xPt = originX + badge.imgX * s;
+      const yBottomPt = trimTop - (badge.imgY + badge.imgH) * s;
+      const wPt = badge.imgW * s;
+      const hPt = badge.imgH * s;
+      const clipPath =
+        badge.shape === "circle"
+          ? pdfCirclePath(
+              badge.imgX + badge.imgW / 2,
+              badge.imgY + badge.imgH / 2,
+              badge.imgW / 2,
+              originX,
+              trimTop,
+              s,
+            )
+          : pdfRoundedRectPath(
+              badge.imgX,
+              badge.imgY,
+              badge.imgW,
+              badge.imgH,
+              badge.imgW * 0.2,
+              originX,
+              trimTop,
+              s,
+            );
+      stream += `q\n${clipPath}W n\n${p(wPt)} 0 0 ${p(hPt)} ${p(xPt)} ${p(yBottomPt)} cm\n/Im1 Do\nQ\n`;
+      badgeXObjectBytes = concatBytes([
+        toLatin1Bytes(
+          `6 0 obj\n<< /Type /XObject /Subtype /Image /Width ${img.width} /Height ${img.height} ` +
+            `/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${compressed.byteLength} >>\nstream\n`,
+        ),
+        compressed,
+        toLatin1Bytes(`\nendstream\nendobj\n`),
+      ]);
+    }
+
+    const overlay = badgeFunctionalOverlayCommands(m, o, layout, badge);
+    for (const cmd of overlay) {
+      if (cmd.kind !== "evenOddFinder") {
+        stream += `${rgbOps(cmd.fill)} rg\n${pdfCommandPath(cmd, originX, trimTop, s)}f\n`;
+      }
+    }
+  }
 
   /* 2. Optional CTA frame & WinAnsi Helvetica-Bold caption */
   const frame = computeFrameLayout(o, layout, stripUnsupportedPdfChars);
@@ -296,30 +443,40 @@ export function renderPDF(
     stream += `${p(xR)} ${p(yB - gap - len)} m ${p(xR)} ${p(yB - gap)} l S\n`;
   }
 
-  /* Assemble valid PDF 1.4 with exact byte offsets */
-  const objects: string[] = [
-    `1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`,
-    `2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n`,
-    `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${p(pageW)} ${p(pageH)}] ` +
-      `/TrimBox [${p(originX)} ${p(trimBottom)} ${p(originX + trimW)} ${p(trimTop)}] ` +
-      `/Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n`,
-    `4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n`,
-    `5 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}endstream\nendobj\n`,
+  /* Assemble valid PDF 1.4 with exact byte offsets (binary-safe for FlateDecode XObjects) */
+  const xObjectRes = badgeXObjectBytes ? ` /XObject << /Im1 6 0 R >>` : "";
+  const objects: Uint8Array[] = [
+    toLatin1Bytes(`1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n`),
+    toLatin1Bytes(`2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n`),
+    toLatin1Bytes(
+      `3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${p(pageW)} ${p(pageH)}] ` +
+        `/TrimBox [${p(originX)} ${p(trimBottom)} ${p(originX + trimW)} ${p(trimTop)}] ` +
+        `/Resources << /Font << /F1 4 0 R >>${xObjectRes} >> /Contents 5 0 R >>\nendobj\n`,
+    ),
+    toLatin1Bytes(
+      `4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>\nendobj\n`,
+    ),
+    toLatin1Bytes(`5 0 obj\n<< /Length ${stream.length} >>\nstream\n${stream}endstream\nendobj\n`),
   ];
+  if (badgeXObjectBytes) objects.push(badgeXObjectBytes);
 
-  let pdf = "%PDF-1.4\n%\xE2\xE3\xCF\xD3\n";
+  const header = toLatin1Bytes("%PDF-1.4\n%\xE2\xE3\xCF\xD3\n");
+  const chunks: Uint8Array[] = [header];
+  let bytePos = header.byteLength;
   const offsets: number[] = [0];
   for (const obj of objects) {
-    offsets.push(pdf.length);
-    pdf += obj;
+    offsets.push(bytePos);
+    chunks.push(obj);
+    bytePos += obj.byteLength;
   }
-  const xrefPos = pdf.length;
-  pdf += `xref\n0 ${objects.length + 1}\n`;
-  pdf += `0000000000 65535 f \n`;
+  const xrefPos = bytePos;
+  let tail = `xref\n0 ${objects.length + 1}\n`;
+  tail += `0000000000 65535 f \n`;
   for (let i = 1; i < offsets.length; i++) {
-    pdf += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
+    tail += `${String(offsets[i]).padStart(10, "0")} 00000 n \n`;
   }
-  pdf += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+  tail += `trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+  chunks.push(toLatin1Bytes(tail));
 
-  return toLatin1Bytes(pdf);
+  return concatBytes(chunks);
 }

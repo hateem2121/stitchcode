@@ -11,7 +11,7 @@ import {
   renderSVG,
   type QRMatrix,
 } from "./qr";
-import { renderPDF } from "./pdf";
+import { rasterizeBadgeForPdf, renderPDF, type BadgeRasterImage } from "./pdf";
 import { buildGs1DigitalLink, normalizeGtin14, sanitizeText } from "./payloads";
 import {
   rasterizeLogoGrid,
@@ -204,11 +204,13 @@ export async function generateBatchZip(
 
   /* Cache rasterised logo grids by matrix size so multi-hundred-row batches
      at the same QR version only rasterise the logo once. */
-  const logoCache = new Map<string, { grid: Uint8Array; n: number }>();
+  const logoCache = new Map<string, { grid: Uint8Array | null; n: number }>();
+  let cachedPdfBadge: BadgeRasterImage | undefined;
 
   async function getCachedLogo(matrix: QRMatrix): Promise<{ grid: Uint8Array | null; n: number }> {
     if (!style.logo) return { grid: null, n: 0 };
     const { n } = resolveLogoRegion(matrix, style.logoMode, style.logoScale, style.ec);
+    if (style.logoMode === "badge") return { grid: null, n };
     const key = `${matrix.size}:${n}:${style.logoMode}`;
     const hit = logoCache.get(key);
     if (hit) return hit;
@@ -313,9 +315,14 @@ export async function generateBatchZip(
         files[`${filename}.png`] = [buf, { level: 0 }];
       }
       if (opts.format === "pdf") {
+        if (rowStyle.logoMode === "badge" && rowStyle.logo && !cachedPdfBadge) {
+          const badgeBg = rowStyle.transparentBg ? "#ffffff" : rowStyle.bg;
+          cachedPdfBadge = await rasterizeBadgeForPdf(rowStyle.logo, { px: 384, bg: badgeBg });
+        }
         const pdfBytes = renderPDF(matrix, exportOpts, {
           widthMm: rowStyle.pdfWidthMm,
           cropMarks: rowStyle.pdfCropMarks,
+          badgeImage: cachedPdfBadge,
         });
         files[`${filename}.pdf`] = [pdfBytes, { level: 6 }];
       }

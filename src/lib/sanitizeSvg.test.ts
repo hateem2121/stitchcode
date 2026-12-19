@@ -63,4 +63,44 @@ describe("sanitizeSvg", () => {
     expect(sanitized).not.toContain("javascript:");
     expect(sanitized).toContain("<rect");
   });
+
+  it("preserves embedded data:image/ logos and clipPath in Color badge SVGs", () => {
+    const matrix = createMatrix("https://stitchcode.run", "H");
+    const dataUri =
+      "data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2264%22%20height%3D%2264%22%3E%3Crect%20width%3D%2264%22%20height%3D%2264%22%20fill%3D%22%23e1306c%22%2F%3E%3C%2Fsvg%3E";
+    const svg = renderSVG(
+      matrix,
+      toRenderOptions(
+        { ...DEFAULT_STYLE, ec: "H", logo: dataUri, logoMode: "badge", badgeShape: "circle" },
+        null,
+        7,
+      ),
+      256,
+    );
+
+    const sanitized = sanitizeSvg(svg);
+
+    expect(sanitized).toContain("<clipPath");
+    expect(sanitized).toContain("<image");
+    expect(sanitized).toContain("data:image/svg+xml,");
+  });
+
+  it("rejects external http/https, protocol-relative, and javascript image references", () => {
+    const malicious =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20">' +
+      '<image href="https://evil.example/track.png" width="10" height="10" />' +
+      '<image href="http://evil.example/track.png" width="10" height="10" />' +
+      '<image href="//evil.example/track.png" width="10" height="10" />' +
+      '<image href="javascript:alert(1)" width="10" height="10" />' +
+      '<image href="data:text/html,<script>alert(1)</script>" width="10" height="10" />' +
+      '<rect width="20" height="20" />' +
+      "</svg>";
+
+    const sanitized = sanitizeSvg(malicious);
+
+    expect(sanitized).not.toContain("evil.example");
+    expect(sanitized).not.toContain("javascript:");
+    expect(sanitized).not.toContain("data:text/html");
+    expect(sanitized).toContain("<rect");
+  });
 });

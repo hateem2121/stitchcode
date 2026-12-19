@@ -1,11 +1,11 @@
 import { useId, useRef, useState } from "react";
-import { ArrowDownUp, Upload, Trash2, TriangleAlert, Palette, Sparkles } from "lucide-react";
-import type { ECLevel, DotStyle, CornerStyle, LogoEdge, FrameStyle } from "../lib/qr";
+import { ArrowDownUp, Upload, Trash2, TriangleAlert, Palette, ChevronDown, ChevronUp } from "lucide-react";
+import type { ECLevel, DotStyle, CornerStyle, LogoEdge, FrameStyle, LogoMode, BadgeBackdrop, BadgeShape } from "../lib/qr";
 import { EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
 import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
 import { sanitizePdfText } from "../lib/pdf";
 import type { StyleState } from "../lib/style";
-import { SAMPLE_LOGO_URL } from "../lib/sample";
+import { ICON_GALLERY, QUICK_ICON_COUNT, type GalleryIcon } from "../lib/iconGallery";
 import { ColorField, IndustrialCard, Pill, Seg, SelectField, SliderRow, Tele, Tip, useToast } from "./ui";
 
 const PRESETS: Array<{ name: string; fg: string; bg: string }> = [
@@ -44,22 +44,36 @@ export function StylePanel({
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
   const dotShapeId = useId();
   const cornerStyleId = useId();
   const mixStyleId = useId();
   const logoEdgeId = useId();
+  const badgeBackdropId = useId();
+  const badgeShapeId = useId();
   const frameStyleId = useId();
   const patch = (p: Partial<StyleState>) => setStyle((s) => ({ ...s, ...p }));
 
   const applyLogo = (logo: string, doneMsg: string) => {
-    /* Stitch needs no extra redundancy; Inlay erases data, so raise to H */
-    if (style.logoMode === "inlay" && style.ec !== "H") {
+    /* Stitch needs no extra redundancy; Inlay and Color badge erase data, so raise to H */
+    if ((style.logoMode === "inlay" || style.logoMode === "badge") && style.ec !== "H") {
       patch({ logo, ec: "H" });
       toast("success", `${doneMsg} — we turned Safety up to H so it still scans`);
     } else {
       patch({ logo });
       toast("success", doneMsg);
     }
+  };
+
+  const applyIcon = (icon: GalleryIcon) => {
+    setStyle((s) => ({
+      ...s,
+      logo: icon.dataUrl,
+      logoMode: "badge",
+      ec: "H",
+      logoScale: s.logo && s.logoMode === "badge" ? s.logoScale : 0.24,
+    }));
+    toast("success", `Added ${icon.label} badge — Safety set to Max so it still scans`);
   };
 
   const onLogoFile = (file: File | undefined) => {
@@ -238,28 +252,28 @@ export function StylePanel({
               : "border-line bg-surface2/50"
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
               Your picture in the code
               <Tip
                 label="Your picture in the code"
-                text="Your picture actually becomes part of the code — it's not just stuck on top! Make it bigger or fade it, and the live proof tells you right away if it still scans."
+                text="Weave your logo into the modules, or place a crisp full-color badge in the center. The live scan check tells you right away if it still scans."
               />
             </span>
-            {style.logo ? (
-              <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => patch({ logo: null })}>
-                <Trash2 size={12} /> Remove
+            <span className="flex items-center gap-1.5">
+              <Pill
+                variant={style.logo ? "ghost" : "dark"}
+                className="px-3.5! py-1.5! text-[10.5px]!"
+                onClick={() => fileRef.current?.click()}
+              >
+                <Upload size={12} /> Upload
               </Pill>
-            ) : (
-              <span className="flex items-center gap-1.5">
-                <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => applyLogo(SAMPLE_LOGO_URL, "Added a sample picture")}>
-                  <Sparkles size={12} /> Try a sample
+              {style.logo && (
+                <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => patch({ logo: null })}>
+                  <Trash2 size={12} /> Remove
                 </Pill>
-                <Pill variant="dark" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => fileRef.current?.click()}>
-                  <Upload size={12} /> Upload
-                </Pill>
-              </span>
-            )}
+              )}
+            </span>
             <input
               ref={fileRef}
               type="file"
@@ -272,185 +286,308 @@ export function StylePanel({
               }}
             />
           </div>
-          {style.logo && (
-            <div className="mt-3 flex items-center gap-3">
-              <img
-                src={style.logo}
-                alt="Logo merged into the code"
-                className="h-11 w-11 rounded-[8px] border-[1.5px] border-ink object-contain"
-              />
-              <div className="flex-1 space-y-3">
-                <div>
-                  <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-                    <span id={mixStyleId}>Mix style</span>
-                    <Tip
-                      label="Mix style"
-                      text="'Behind the code' keeps every part of the code on top of your picture, so it always scans — safe at any size, even 100%. 'Into the code' lets your picture replace some of the dots — bolder look, but keep it smaller. Either way, the code's special squares (the corners, rings and timing lines) are never touched."
-                    />
-                  </div>
-                  <Seg<"stitch" | "inlay">
-                    aria-labelledby={mixStyleId}
-                    value={style.logoMode}
-                    onChange={(v) => {
-                      /* Inlay erases data modules — always raise safety to H */
-                      if (v === "inlay" && style.ec !== "H") {
-                        patch({ logoMode: v, ec: "H" });
-                        toast("success", "Inlay carves into the code — Safety turned up to Max");
-                      } else {
-                        patch({ logoMode: v });
-                      }
-                    }}
-                    options={[
-                      { value: "stitch", label: "Behind the code" },
-                      { value: "inlay", label: "Into the code" },
-                    ]}
-                  />
-                </div>
-                <SliderRow
-                  label="How big"
-                  tip={
-                    style.logoMode === "stitch"
-                      ? "Drag to make your picture bigger — it can fill the whole code (100%) because the code sits safely on top of it."
-                      : "Drag to make your picture bigger. With 'Into the code', going past about half can hide too much of the code — the scan check will warn you."
-                  }
-                  value={Math.round(style.logoScale * 100)}
-                  min={10}
-                  max={100}
-                  onChange={(v) => patch({ logoScale: v / 100 })}
-                  format={(v) => `${v}%`}
-                />
-                <div className="-mt-1 flex items-center gap-1.5">
-                  {[25, 50, 75, 100].map((p) => (
-                    <button
-                      key={p}
-                      type="button"
-                      onClick={() => patch({ logoScale: p / 100 })}
-                      aria-pressed={Math.round(style.logoScale * 100) === p}
-                      className={`min-h-[24px] rounded-full border-[1.5px] px-2.5 py-1 font-mono text-micro font-bold transition-[color,background-color,border-color,box-shadow] ${
-                        Math.round(style.logoScale * 100) === p
-                          ? "border-ink bg-ink text-surface shadow-brutal-accent"
-                          : "border-line text-ink-muted hover:border-ink hover:text-ink"
-                      }`}
-                    >
-                      {p === 100 ? "full" : `${p}%`}
-                    </button>
-                  ))}
-                </div>
-                <SliderRow
-                  label="How dark"
-                  tip="Slide to make your picture look darker or lighter inside the code. If it disappears, try a darker setting."
-                  value={Math.round(style.logoThreshold * 100)}
-                  min={15}
-                  max={85}
-                  step={5}
-                  onChange={(v) => patch({ logoThreshold: v / 100 })}
-                  format={(v) => `${v}%`}
-                />
-                <SliderRow
-                  label="Brightness"
-                  tip="Makes the whole picture brighter or dimmer — just like your phone screen."
-                  value={Math.round(style.logoBrightness * 100)}
-                  min={40}
-                  max={260}
-                  step={5}
-                  onChange={(v) => patch({ logoBrightness: v / 100 })}
-                  format={(v) => `${v}%`}
-                />
-                <SliderRow
-                  label="Pop"
-                  tip="Makes the dark parts darker and the light parts lighter, so your picture stands out from the code."
-                  value={Math.round(style.logoContrast * 100)}
-                  min={50}
-                  max={260}
-                  step={5}
-                  onChange={(v) => patch({ logoContrast: v / 100 })}
-                  format={(v) => `${v}%`}
-                />
-                <SliderRow
-                  label="Fade"
-                  tip="Softens your picture toward the background so the code on top is easy to scan. If the scan test says it won't work, add more fade."
-                  value={Math.round(style.logoFade * 100)}
-                  min={0}
-                  max={60}
-                  step={5}
-                  onChange={(v) => patch({ logoFade: v / 100 })}
-                  format={(v) => `${v}%`}
-                />
-                <div>
-                  <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-                    <span id={logoEdgeId}>Picture style</span>
-                    <Tip
-                      label="Picture style"
-                      text="Photo gives smooth, soft shading. Dotty gives a fun pattern of dots. Sharp gives hard, crisp edges."
-                    />
-                  </div>
-                  <Seg<LogoEdge>
-                    aria-labelledby={logoEdgeId}
-                    value={style.logoEdge}
-                    onChange={(v) => patch({ logoEdge: v })}
-                    options={[
-                      { value: "dither", label: "Photo" },
-                      { value: "ordered", label: "Dotty" },
-                      { value: "crisp", label: "Sharp" },
-                    ]}
-                  />
-                </div>
-                {style.logoMode === "stitch" ? (
-                  <p className="flex items-center gap-1.5 text-[11px] font-bold text-ok">
-                    ✓ Safe at any size — the whole code sits on top of your picture
-                  </p>
-                ) : inlaySafety ? (
-                  <p
-                    className={`flex items-center gap-1.5 text-[11px] font-bold ${
-                      !inlaySafety.ok
-                        ? "text-danger"
-                        : inlaySafety.worstBlockPct >= 55
-                          ? "text-warn"
-                          : "text-ok"
+
+          {/* Inline offline Quick icons strip + expandable 20-icon gallery */}
+          <div className="mt-3">
+            <span className="mb-1.5 block font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-ink-muted">
+              Quick icons
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {ICON_GALLERY.slice(0, QUICK_ICON_COUNT).map((icon) => {
+                const active = style.logo === icon.dataUrl;
+                return (
+                  <button
+                    key={icon.id}
+                    type="button"
+                    title={icon.label}
+                    aria-label={`Use ${icon.label} icon`}
+                    aria-pressed={active}
+                    onClick={() => applyIcon(icon)}
+                    className={`h-9 w-9 overflow-hidden rounded-[8px] border-[1.5px] transition-[transform,border-color,box-shadow] ${
+                      active
+                        ? "scale-[1.04] border-ink ring-2 ring-ink/20 shadow-brutal-sm"
+                        : "border-line hover:scale-105 hover:border-ink"
                     }`}
                   >
-                    {!inlaySafety.ok ? (
-                      <>
-                        <TriangleAlert size={12} /> {inlaySafety.reason}
-                      </>
-                    ) : (
-                      <>
-                        ✓ Uses {Math.round(inlaySafety.worstBlockPct)}% of weakest correction block
-                        {inlayClamped ? ` (auto-capped at safe ${WORST_BLOCK_BUDGET_PCT}% limit)` : ""}
-                      </>
-                    )}
-                  </p>
+                    <img src={icon.dataUrl} alt="" className="h-full w-full object-cover" />
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                aria-expanded={galleryOpen}
+                onClick={() => setGalleryOpen((open) => !open)}
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-full border-[1.5px] border-line bg-surface px-3 py-1 text-[11px] font-extrabold text-ink-dim transition-colors hover:border-ink hover:text-ink"
+              >
+                {galleryOpen ? (
+                  <>
+                    Less icons <ChevronUp size={12} aria-hidden="true" />
+                  </>
                 ) : (
-                  mergePct !== null && (
-                    <p
-                      className={`flex items-center gap-1.5 text-[11px] font-bold ${
-                        mergePct > INLAY_AREA_SAFE * 100
+                  <>
+                    More icons <ChevronDown size={12} aria-hidden="true" />
+                  </>
+                )}
+              </button>
+            </div>
+            {galleryOpen && (
+              <div
+                role="region"
+                aria-label="More offline icons"
+                className="mt-2.5 grid grid-cols-5 gap-2 rounded-[10px] border border-line bg-surface/80 p-2.5 sm:grid-cols-7"
+              >
+                {ICON_GALLERY.slice(QUICK_ICON_COUNT).map((icon) => {
+                  const active = style.logo === icon.dataUrl;
+                  return (
+                    <button
+                      key={icon.id}
+                      type="button"
+                      title={icon.label}
+                      aria-label={`Use ${icon.label} icon`}
+                      aria-pressed={active}
+                      onClick={() => applyIcon(icon)}
+                      className={`flex flex-col items-center gap-1 rounded-[8px] border-[1.5px] p-1 transition-[transform,border-color,box-shadow] ${
+                        active
+                          ? "border-ink bg-surface2 ring-2 ring-ink/20 shadow-brutal-sm"
+                          : "border-transparent hover:border-ink/40 hover:bg-surface2/60"
+                      }`}
+                    >
+                      <img
+                        src={icon.dataUrl}
+                        alt=""
+                        className="h-8 w-8 rounded-[6px] object-cover"
+                      />
+                      <span className="max-w-full truncate text-[9.5px] font-bold text-ink-muted">
+                        {icon.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {style.logo && (
+            <div className="mt-4 space-y-3.5">
+              <div>
+                <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+                  <span id={mixStyleId}>Mix style</span>
+                  <Tip
+                    label="Mix style"
+                    text="'Behind the code' keeps every part of the code on top of your picture, safe at any size. 'Into the code' replaces dots in monochrome. 'Color badge' clears a safe center cutout and keeps your logo's original full colors."
+                  />
+                </div>
+                <Seg<LogoMode>
+                  aria-labelledby={mixStyleId}
+                  value={style.logoMode}
+                  onChange={(v) => {
+                    const scalePatch =
+                      v === "badge" && style.logoScale > 0.35 ? { logoScale: 0.24 } : {};
+                    /* Inlay and Color badge erase data modules — always raise safety to H */
+                    if ((v === "inlay" || v === "badge") && style.ec !== "H") {
+                      patch({ logoMode: v, ec: "H", ...scalePatch });
+                      toast(
+                        "success",
+                        v === "badge"
+                          ? "Color badge clears the center — Safety turned up to Max"
+                          : "Inlay carves into the code — Safety turned up to Max",
+                      );
+                    } else {
+                      patch({ logoMode: v, ...scalePatch });
+                    }
+                  }}
+                  options={[
+                    { value: "stitch", label: "Behind the code" },
+                    { value: "inlay", label: "Into the code" },
+                    { value: "badge", label: "Color badge" },
+                  ]}
+                />
+              </div>
+
+              <SliderRow
+                label="How big"
+                tip={
+                  style.logoMode === "stitch"
+                    ? "Drag to make your picture bigger — it can fill the whole code (100%) because the code sits safely on top of it."
+                    : style.logoMode === "badge"
+                      ? "Drag to resize your full-color badge. StitchCode automatically caps it inside the safe Reed-Solomon error-correction budget."
+                      : "Drag to make your picture bigger. With 'Into the code', going past about half can hide too much of the code — the scan check will warn you."
+                }
+                value={Math.round(style.logoScale * 100)}
+                min={10}
+                max={style.logoMode === "badge" ? 40 : 100}
+                onChange={(v) => patch({ logoScale: v / 100 })}
+                format={(v) => `${v}%`}
+              />
+              <div className="-mt-1.5 flex items-center gap-1.5">
+                {(style.logoMode === "badge" ? [18, 24, 30] : [25, 50, 75, 100]).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => patch({ logoScale: p / 100 })}
+                    aria-pressed={Math.round(style.logoScale * 100) === p}
+                    className={`min-h-[24px] rounded-full border-[1.5px] px-2.5 py-1 font-mono text-micro font-bold transition-[color,background-color,border-color,box-shadow] ${
+                      Math.round(style.logoScale * 100) === p
+                        ? "border-ink bg-ink text-surface shadow-brutal-accent"
+                        : "border-line text-ink-muted hover:border-ink hover:text-ink"
+                    }`}
+                  >
+                    {p === 100 ? "full" : `${p}%`}
+                  </button>
+                ))}
+              </div>
+
+              {style.logoMode === "badge" ? (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div>
+                    <span id={badgeBackdropId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+                      Backdrop
+                    </span>
+                    <Seg<BadgeBackdrop>
+                      aria-labelledby={badgeBackdropId}
+                      value={style.badgeBackdrop}
+                      onChange={(v) => patch({ badgeBackdrop: v })}
+                      options={[
+                        { value: "solid", label: "Solid" },
+                        { value: "none", label: "None" },
+                      ]}
+                    />
+                  </div>
+                  <div>
+                    <span id={badgeShapeId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+                      Shape
+                    </span>
+                    <Seg<BadgeShape>
+                      aria-labelledby={badgeShapeId}
+                      value={style.badgeShape}
+                      onChange={(v) => patch({ badgeShape: v })}
+                      options={[
+                        { value: "rounded", label: "Rounded" },
+                        { value: "circle", label: "Circle" },
+                      ]}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <SliderRow
+                    label="How dark"
+                    tip="Slide to make your picture look darker or lighter inside the code. If it disappears, try a darker setting."
+                    value={Math.round(style.logoThreshold * 100)}
+                    min={15}
+                    max={85}
+                    step={5}
+                    onChange={(v) => patch({ logoThreshold: v / 100 })}
+                    format={(v) => `${v}%`}
+                  />
+                  <SliderRow
+                    label="Brightness"
+                    tip="Makes the whole picture brighter or dimmer — just like your phone screen."
+                    value={Math.round(style.logoBrightness * 100)}
+                    min={40}
+                    max={260}
+                    step={5}
+                    onChange={(v) => patch({ logoBrightness: v / 100 })}
+                    format={(v) => `${v}%`}
+                  />
+                  <SliderRow
+                    label="Pop"
+                    tip="Makes the dark parts darker and the light parts lighter, so your picture stands out from the code."
+                    value={Math.round(style.logoContrast * 100)}
+                    min={50}
+                    max={260}
+                    step={5}
+                    onChange={(v) => patch({ logoContrast: v / 100 })}
+                    format={(v) => `${v}%`}
+                  />
+                  <SliderRow
+                    label="Fade"
+                    tip="Softens your picture toward the background so the code on top is easy to scan. If the scan test says it won't work, add more fade."
+                    value={Math.round(style.logoFade * 100)}
+                    min={0}
+                    max={60}
+                    step={5}
+                    onChange={(v) => patch({ logoFade: v / 100 })}
+                    format={(v) => `${v}%`}
+                  />
+                  <div>
+                    <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+                      <span id={logoEdgeId}>Picture style</span>
+                      <Tip
+                        label="Picture style"
+                        text="Photo gives smooth, soft shading. Dotty gives a fun pattern of dots. Sharp gives hard, crisp edges."
+                      />
+                    </div>
+                    <Seg<LogoEdge>
+                      aria-labelledby={logoEdgeId}
+                      value={style.logoEdge}
+                      onChange={(v) => patch({ logoEdge: v })}
+                      options={[
+                        { value: "dither", label: "Photo" },
+                        { value: "ordered", label: "Dotty" },
+                        { value: "crisp", label: "Sharp" },
+                      ]}
+                    />
+                  </div>
+                </>
+              )}
+
+              {style.logoMode === "stitch" ? (
+                <p className="flex items-center gap-1.5 text-[11px] font-bold text-ok">
+                  ✓ Safe at any size — the whole code sits on top of your picture
+                </p>
+              ) : inlaySafety ? (
+                <p
+                  className={`flex items-center gap-1.5 text-[11px] font-bold ${
+                    !inlaySafety.ok
+                      ? "text-danger"
+                      : inlaySafety.worstBlockPct >= 55
+                        ? "text-warn"
+                        : "text-ok"
+                  }`}
+                >
+                  {!inlaySafety.ok ? (
+                    <>
+                      <TriangleAlert size={12} /> {inlaySafety.reason}
+                    </>
+                  ) : (
+                    <>
+                      ✓ Uses {Math.round(inlaySafety.worstBlockPct)}% of weakest correction block (safe limit {WORST_BLOCK_BUDGET_PCT}%)
+                      {inlayClamped ? " · auto-capped" : ""}
+                    </>
+                  )}
+                </p>
+              ) : (
+                mergePct !== null && (
+                  <p
+                    className={`flex items-center gap-1.5 text-[11px] font-bold ${
+                      mergePct > INLAY_AREA_SAFE * 100
                         ? "text-danger"
                         : mergePct > INLAY_AREA_WARN * 100
                           ? "text-warn"
                           : "text-ok"
-                      }`}
-                    >
-                      {mergePct > INLAY_AREA_SAFE * 100 ? (
-                        <>
-                          <TriangleAlert size={12} /> Too busy to scan — make your picture smaller
-                        </>
-                      ) : mergePct > INLAY_AREA_WARN * 100 ? (
-                        <>
-                          <TriangleAlert size={12} /> Getting busy — try more Fade or a smaller picture
-                        </>
-                      ) : (
-                        <>✓ Still easy to scan</>
-                      )}
-                    </p>
-                  )
-                )}
-              </div>
+                    }`}
+                  >
+                    {mergePct > INLAY_AREA_SAFE * 100 ? (
+                      <>
+                        <TriangleAlert size={12} /> Too busy to scan — make your picture smaller
+                      </>
+                    ) : mergePct > INLAY_AREA_WARN * 100 ? (
+                      <>
+                        <TriangleAlert size={12} /> Getting busy — try more Fade or a smaller picture
+                      </>
+                    ) : (
+                      <>✓ Still easy to scan</>
+                    )}
+                  </p>
+                )
+              )}
             </div>
           )}
-          {style.logo && style.logoMode === "inlay" && style.ec !== "H" && (
+          {style.logo && (style.logoMode === "inlay" || style.logoMode === "badge") && style.ec !== "H" && (
             <p className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-danger">
-              <TriangleAlert size={12} /> "Into the code" needs the Safety level set to H — or use "Behind the code".
+              <TriangleAlert size={12} />{" "}
+              {style.logoMode === "badge" ? '"Color badge"' : '"Into the code"'} needs the Safety level set to H — or use "Behind the code".
             </p>
           )}
           {style.logo && logoWarning && (
@@ -459,9 +596,9 @@ export function StylePanel({
             </p>
           )}
           {!style.logo && (
-            <p className="mt-2 text-[10.5px] font-medium leading-snug text-ink-muted">
-              Add a picture — or drop it right here! It becomes part of your code (not a sticker on
-              top), and the live proof tells you instantly if it still scans.
+            <p className="mt-2.5 text-[10.5px] font-medium leading-snug text-ink-muted">
+              Pick a quick icon above, or drop your own PNG/SVG right here! The live scan check tells
+              you instantly if it still scans.
             </p>
           )}
         </div>

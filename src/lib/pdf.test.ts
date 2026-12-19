@@ -293,4 +293,46 @@ describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
       expect(stream).toContain("(ORDER NOW) Tj");
     }
   });
+
+  it("embeds a FlateDecode RGB /XObject image with byte-accurate xref in Color badge mode", () => {
+    const m = createMatrix("https://stitchcode.run/badge-pdf", "H");
+    const w = 16;
+    const h = 16;
+    const rgb = new Uint8Array(w * h * 3);
+    for (let i = 0; i < w * h; i++) {
+      rgb[i * 3] = 225;
+      rgb[i * 3 + 1] = 48;
+      rgb[i * 3 + 2] = 108;
+    }
+
+    for (const [badgeBackdrop, badgeShape] of [
+      ["solid", "rounded"],
+      ["none", "circle"],
+    ] as const) {
+      const bytes = renderPDF(
+        m,
+        {
+          ...baseOpts,
+          logoMode: "badge",
+          logoN: 7,
+          logoSrc: "data:image/png;base64,iVBORw0KGgo=",
+          badgeBackdrop,
+          badgeShape,
+        },
+        { widthMm: 50, cropMarks: false, badgeImage: { width: w, height: h, rgb } },
+      );
+      const text = decodeLatin1(bytes);
+
+      expect(text).toContain("/XObject << /Im1 6 0 R >>");
+      expect(text).toContain("/Subtype /Image");
+      expect(text).toContain("/ColorSpace /DeviceRGB");
+      expect(text).toContain("/Filter /FlateDecode");
+      expect(text).toContain("/Im1 Do\n");
+      expect(text).toContain("W n\n");
+
+      // Verify startxref points directly at "xref" even with binary FlateDecode stream
+      const startxref = Number(text.match(/startxref\n(\d+)\n%%EOF/)?.[1]);
+      expect(decodeLatin1(bytes.subarray(startxref, startxref + 4))).toBe("xref");
+    }
+  });
 });

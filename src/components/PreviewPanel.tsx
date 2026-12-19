@@ -11,7 +11,7 @@ import {
   renderCanvas,
   renderSVG,
 } from "../lib/qr";
-import { renderPDF } from "../lib/pdf";
+import { rasterizeBadgeForPdf, renderPDF } from "../lib/pdf";
 import {
   exportMargin,
   toExportRenderOptions,
@@ -292,7 +292,7 @@ export function PreviewPanel({
               }`
             : style.ec !== "H"
               ? "Set Safety level to Max, or switch to 'Behind the code'"
-              : `Inlay ${inlaySafety.reason ?? "exceeds correction budget"}`,
+              : `${style.logoMode === "badge" ? "Color badge" : "Inlay"} ${inlaySafety.reason ?? "exceeds correction budget"}`,
           pass: okLogo,
         });
       } else {
@@ -365,12 +365,18 @@ export function PreviewPanel({
     toast("success", "SVG saved — compact vector paths, sharp at any size");
   };
 
-  const onDownloadPdf = () => {
+  const onDownloadPdf = async () => {
     if (!effectiveMatrix) return;
     try {
+      const badgeBg = style.transparentBg ? "#ffffff" : style.bg;
+      const badgeImage =
+        style.logoMode === "badge" && style.logo
+          ? await rasterizeBadgeForPdf(style.logo, { px: 384, bg: badgeBg })
+          : undefined;
       const pdfBytes = renderPDF(effectiveMatrix, exportOpts(), {
         widthMm: style.pdfWidthMm,
         cropMarks: style.pdfCropMarks,
+        badgeImage,
       });
       const copy = new Uint8Array(pdfBytes.byteLength);
       copy.set(pdfBytes);
