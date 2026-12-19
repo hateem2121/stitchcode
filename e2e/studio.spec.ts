@@ -209,4 +209,116 @@ test.describe("StitchCode Studio E2E", () => {
     expect(guards.consoleErrors).toEqual([]);
     expect(guards.pageErrors).toEqual([]);
   });
+
+  test("uses GPU-composited animations without top/boxShadow keyframes, positions loupe with translate3d, and switches Single/Batch without .reveal remounts", async ({
+    page,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+    // Audit all active Web Animations: none should animate non-composited top or boxShadow
+    const animatedProps = await page.evaluate(() => {
+      const results: Array<{ name: string; props: string[] }> = [];
+      for (const anim of document.getAnimations()) {
+        const effect = anim.effect as KeyframeEffect | null;
+        if (!effect || typeof effect.getKeyframes !== "function") continue;
+        const propSet = new Set<string>();
+        for (const kf of effect.getKeyframes()) {
+          for (const key of Object.keys(kf)) {
+            if (key !== "offset" && key !== "computedOffset" && key !== "easing" && key !== "composite") {
+              propSet.add(key);
+            }
+          }
+        }
+        const name = (anim as CSSAnimation).animationName || "js-animation";
+        results.push({ name, props: Array.from(propSet) });
+      }
+      return results;
+    });
+
+    expect(animatedProps.length).toBeGreaterThan(0);
+    for (const anim of animatedProps) {
+      expect(anim.props, `Animation "${anim.name}" should not drive top`).not.toContain("top");
+      expect(anim.props, `Animation "${anim.name}" should not drive boxShadow`).not.toContain("boxShadow");
+    }
+
+    // Activate loupe and confirm translate3d positioning without inline left/top
+    await page.getByRole("button", { name: /Magnify QR code/i }).click();
+    const lens = page.getByTestId("qr-loupe-lens");
+    await expect(lens).toBeVisible();
+    const loupeStyles = await lens.evaluate((el) => {
+      const inner = el.querySelector(".qr-live") as HTMLElement | null;
+      return {
+        outerTransform: (el as HTMLElement).style.transform,
+        outerLeft: (el as HTMLElement).style.left,
+        outerTop: (el as HTMLElement).style.top,
+        innerTransform: inner?.style.transform ?? "",
+        innerLeft: inner?.style.left ?? "",
+        innerTop: inner?.style.top ?? "",
+      };
+    });
+    expect(loupeStyles.outerTransform).toMatch(/^translate3d\(/);
+    expect(loupeStyles.outerLeft).toBe("");
+    expect(loupeStyles.outerTop).toBe("");
+    expect(loupeStyles.innerTransform).toMatch(/^translate3d\(/);
+    expect(loupeStyles.innerLeft).toBe("");
+    expect(loupeStyles.innerTop).toBe("");
+
+    // Switch between Single code and Batch CSV without .reveal remounts
+    await page.getByRole("radio", { name: "Print Pro", exact: true }).click();
+    await page.getByRole("radio", { name: "Batch CSV", exact: true }).click();
+    await expect(page.getByRole("button", { name: /Load 3-row demo/i })).toBeVisible();
+    await expect(page.locator("#studio > .space-y-6 .reveal")).toHaveCount(0);
+
+    await page.getByRole("radio", { name: "Single code", exact: true }).click();
+    await expect(page.getByPlaceholder("your-site.com")).toBeVisible();
+    await expect(page.locator("#studio > .space-y-6 .reveal")).toHaveCount(0);
+
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
+
+  test("hides .scan-sweep::after and .pulse-dot::after and suppresses hover transforms under reduced motion", async ({
+    page,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+    const pseudoStyles = await page.evaluate(() => {
+      const sweep = document.querySelector(".scan-sweep");
+      const dot = document.querySelector(".pulse-dot");
+      const sweepAfter = sweep ? getComputedStyle(sweep, "::after") : null;
+      const dotAfter = dot ? getComputedStyle(dot, "::after") : null;
+      return {
+        sweepDisplay: sweepAfter?.display ?? null,
+        sweepOpacity: sweepAfter?.opacity ?? null,
+        dotDisplay: dotAfter?.display ?? null,
+        dotOpacity: dotAfter?.opacity ?? null,
+      };
+    });
+
+    expect(pseudoStyles.sweepDisplay).toBe("none");
+    expect(pseudoStyles.sweepOpacity).toBe("0");
+    expect(pseudoStyles.dotDisplay).toBe("none");
+    expect(pseudoStyles.dotOpacity).toBe("0");
+
+    // Hovering Pill and header theme swatch buttons should not apply a transform under reduced motion
+    const openStudioBtn = page.getByRole("button", { name: /Open the studio/i });
+    await openStudioBtn.hover();
+    expect(await openStudioBtn.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
+
+    const randomThemeBtn = page.getByRole("button", { name: "Random theme" });
+    await randomThemeBtn.hover();
+    expect(await randomThemeBtn.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
+
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
 });

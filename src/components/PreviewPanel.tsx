@@ -449,7 +449,7 @@ export function PreviewPanel({
                 type="button"
                 aria-pressed={substrate === s.id}
                 onClick={() => setSubstrate(s.id)}
-                className={`flex min-h-[28px] items-center gap-1.5 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
+                className={`flex min-h-[28px] items-center gap-1.5 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-[color,background-color,border-color,box-shadow] ${
                   substrate === s.id
                     ? "border-ink bg-ink text-bg shadow-brutal-accent"
                     : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
@@ -504,19 +504,26 @@ export function PreviewPanel({
               {lens && (
                 <div
                   data-testid="qr-loupe-lens"
-                  className={`pointer-events-none absolute z-20 h-[132px] w-[132px] overflow-hidden rounded-full border-[1.5px] border-ink shadow-brutal ${
+                  className={`pointer-events-none absolute left-0 top-0 z-20 h-[132px] w-[132px] overflow-hidden rounded-full border-[1.5px] border-ink shadow-brutal ${
                     showCheckerboard ? "bg-checkerboard" : ""
                   }`}
                   style={
                     showCheckerboard
-                      ? { left: lens.x - 66, top: lens.y - 66 }
-                      : { left: lens.x - 66, top: lens.y - 66, background: sub.color }
+                      ? { transform: `translate3d(${lens.x - 66}px, ${lens.y - 66}px, 0)` }
+                      : {
+                          transform: `translate3d(${lens.x - 66}px, ${lens.y - 66}px, 0)`,
+                          background: sub.color,
+                        }
                   }
                   aria-hidden
                 >
                   <div
-                    className="qr-live absolute"
-                    style={{ width: lens.w * LOUPE_ZOOM, left: 66 - lens.x * LOUPE_ZOOM, top: 66 - lens.y * LOUPE_ZOOM }}
+                    className="qr-live absolute left-0 top-0"
+                    style={{
+                      width: lens.w * LOUPE_ZOOM,
+                      maxWidth: "none",
+                      transform: `translate3d(${66 - lens.x * LOUPE_ZOOM}px, ${66 - lens.y * LOUPE_ZOOM}px, 0)`,
+                    }}
                     dangerouslySetInnerHTML={{ __html: printed }}
                   />
                   <span className="absolute left-1/2 top-1/2 h-[15px] w-[1.5px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
@@ -722,7 +729,7 @@ export function PreviewPanel({
                       type="button"
                       onClick={() => setStyle((s) => ({ ...s, pdfWidthMm: mm }))}
                       aria-pressed={style.pdfWidthMm === mm}
-                      className={`min-h-[28px] rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-micro font-bold transition-all ${
+                      className={`min-h-[28px] rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-micro font-bold transition-colors ${
                         style.pdfWidthMm === mm
                           ? "border-ink bg-ink text-bg"
                           : "border-line text-ink-muted hover:border-ink hover:text-ink"
