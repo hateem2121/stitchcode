@@ -31,8 +31,15 @@ interface VCardForm {
   org: string;
   title: string;
   phone: string;
+  workPhone: string;
   email: string;
   website: string;
+  street: string;
+  city: string;
+  region: string;
+  postalCode: string;
+  country: string;
+  note: string;
 }
 
 interface EmailForm {
@@ -83,8 +90,15 @@ export const DEFAULT_FORMS: FormState = {
     org: "",
     title: "",
     phone: "",
+    workPhone: "",
     email: "",
     website: "",
+    street: "",
+    city: "",
+    region: "",
+    postalCode: "",
+    country: "",
+    note: "",
   },
   email: { to: "", subject: "", body: "" },
   sms: { number: "", message: "" },
@@ -231,11 +245,20 @@ export function buildPayload(type: QRType, f: FormState): string {
       if (v.org) lines.push(`ORG:${vcardEscape(v.org)}`);
       if (v.title) lines.push(`TITLE:${vcardEscape(v.title)}`);
       if (v.phone) lines.push(`TEL;TYPE=CELL:${v.phone.replace(/[^\d+]/g, "")}`);
+      const workPhone = v.workPhone.replace(/[^\d+]/g, "");
+      if (/\d/.test(workPhone)) lines.push(`TEL;TYPE=WORK:${workPhone}`);
       if (v.email) lines.push(`EMAIL:${vcardEscape(v.email.trim())}`);
       if (v.website) {
         const u = normalizeUrl(v.website);
         if (u) lines.push(`URL:${vcardEscape(u)}`);
       }
+      const adrParts = [v.street, v.city, v.region, v.postalCode, v.country].map((part) =>
+        part.trim(),
+      );
+      if (adrParts.some(Boolean)) {
+        lines.push(`ADR;TYPE=WORK:;;${adrParts.map(vcardEscape).join(";")}`);
+      }
+      if (v.note.trim()) lines.push(`NOTE:${vcardEscape(v.note.trim())}`);
       lines.push("END:VCARD");
       return lines.join("\n");
     }

@@ -15,6 +15,7 @@ import {
   BookOpen,
   Globe,
   Tag,
+  ChevronDown,
 } from "lucide-react";
 import type { QRType, FormState, ValidationField, ValidationResult } from "../lib/payloads";
 import { QR_TYPE_META, buildGs1DigitalLink, normalizeGtin14 } from "../lib/payloads";
@@ -148,11 +149,22 @@ export function ContentForms({
 }) {
   const toast = useToast();
   const wifiSecurityLabelId = useId();
+  const vcardDetailsPanelId = useId();
+  const [showVcardDetails, setShowVcardDetails] = useState(false);
   const [touched, setTouched] = useState<Partial<Record<ValidationField, boolean>>>({});
   const order = proMode ? PRO_ORDER : BASE_ORDER;
   const ideas = proMode ? [...IDEAS, PRO_IDEA] : IDEAS;
   const gs1Check = type === "gs1" && forms.gs1.gtin.trim() ? normalizeGtin14(forms.gs1.gtin) : null;
   const gs1Preview = type === "gs1" ? buildGs1DigitalLink(forms.gs1) : "";
+  const extraVcardFieldCount = [
+    forms.vcard.workPhone,
+    forms.vcard.street,
+    forms.vcard.city,
+    forms.vcard.region,
+    forms.vcard.postalCode,
+    forms.vcard.country,
+    forms.vcard.note,
+  ].filter((v) => v.trim().length > 0).length;
 
   const touch = (field: ValidationField) =>
     setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
@@ -422,6 +434,88 @@ export function ContentForms({
                   error={fieldError("vcard.website")}
                   placeholder="https://engines.co"
                 />
+                <div className="pt-1">
+                  <button
+                    type="button"
+                    aria-expanded={showVcardDetails}
+                    aria-controls={vcardDetailsPanelId}
+                    onClick={() => setShowVcardDetails((open) => !open)}
+                    className="flex w-full items-center justify-between gap-2 rounded-full border-[1.5px] border-ink bg-surface px-4 py-2 text-left text-[13px] font-bold text-ink shadow-brutal-sm transition-[background-color,box-shadow] hover:bg-surface2/70 focus:shadow-brutal"
+                  >
+                    <span>More details (work phone, address, note)</span>
+                    <span className="flex shrink-0 items-center gap-2">
+                      {extraVcardFieldCount > 0 && (
+                        <span className="rounded-full border border-line bg-surface2 px-2 py-0.5 font-mono text-[10.5px] font-bold text-ink-dim">
+                          {extraVcardFieldCount} filled
+                        </span>
+                      )}
+                      <ChevronDown
+                        size={15}
+                        aria-hidden="true"
+                        className={`text-ink transition-transform duration-200 ${
+                          showVcardDetails ? "rotate-180" : ""
+                        }`}
+                      />
+                    </span>
+                  </button>
+                  {showVcardDetails && (
+                    <div id={vcardDetailsPanelId} className="mt-3.5 space-y-3.5">
+                      <TextInput
+                        label="Work phone"
+                        type="tel"
+                        value={forms.vcard.workPhone}
+                        onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, workPhone: v } }))}
+                        placeholder="+44 20 7946 0199"
+                      />
+                      <TextInput
+                        label="Street address"
+                        value={forms.vcard.street}
+                        onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, street: v } }))}
+                        placeholder="10 St James's Square"
+                      />
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <TextInput
+                          label="City"
+                          value={forms.vcard.city}
+                          onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, city: v } }))}
+                          placeholder="London"
+                        />
+                        <TextInput
+                          label="State / Region"
+                          value={forms.vcard.region}
+                          onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, region: v } }))}
+                          placeholder="Greater London"
+                        />
+                      </div>
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <TextInput
+                          label="Postal code"
+                          value={forms.vcard.postalCode}
+                          onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, postalCode: v } }))}
+                          placeholder="SW1Y 4LE"
+                        />
+                        <TextInput
+                          label="Country"
+                          value={forms.vcard.country}
+                          onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, country: v } }))}
+                          placeholder="United Kingdom"
+                        />
+                      </div>
+                      <div>
+                        <TextArea
+                          label="Note"
+                          value={forms.vcard.note}
+                          onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, note: v } }))}
+                          placeholder="Speaker at Analytical Computing Summit"
+                          rows={2}
+                        />
+                        <p className="mt-1.5 px-1 text-[11.5px] font-medium text-ink-muted">
+                          Adding address and note details makes the QR code denser — keep them brief for small prints.
+                        </p>
+                      </div>
+                    </div>
+                  )}
+                </div>
               </>
             )}
 

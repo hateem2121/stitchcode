@@ -179,6 +179,54 @@ describe("App component & progressive disclosure", () => {
     expect(screen.queryByRole("tab", { name: /GS1/i })).not.toBeInTheDocument();
   });
 
+  it("merges legacy 7-field vCard history builds with empty defaults for work phone, address, and note", async () => {
+    await openVault();
+    await vaultSet("history", [
+      {
+        id: "hist-legacy-vcard",
+        ts: Date.now() - 6000,
+        type: "vcard",
+        forms: {
+          ...DEFAULT_FORMS,
+          vcard: {
+            firstName: "Ada",
+            lastName: "Lovelace",
+            org: "Analytical Engines",
+            title: "Mathematician",
+            phone: "+44 20 7946 0000",
+            email: "ada@engines.co",
+            website: "https://engines.co",
+          },
+        },
+        style: DEFAULT_STYLE,
+        payload: "BEGIN:VCARD\nVERSION:3.0\nN:Lovelace;Ada;;;\nFN:Ada Lovelace\nEND:VCARD",
+      },
+    ]);
+
+    render(<App />);
+    const restoreBtn = await screen.findByTitle("Restore this build");
+    fireEvent.click(restoreBtn);
+
+    await waitFor(() => {
+      expect(screen.getByLabelText("First name")).toHaveValue("Ada");
+    });
+    expect(screen.getByLabelText("Last name")).toHaveValue("Lovelace");
+    expect(screen.getByLabelText("Website")).toHaveValue("https://engines.co");
+
+    const toggle = screen.getByRole("button", {
+      name: /More details \(work phone, address, note\)/i,
+    });
+    fireEvent.click(toggle);
+
+    expect(screen.getByLabelText("Work phone")).toHaveValue("");
+    expect(screen.getByLabelText("Street address")).toHaveValue("");
+    expect(screen.getByLabelText("City")).toHaveValue("");
+    expect(screen.getByLabelText("State / Region")).toHaveValue("");
+    expect(screen.getByLabelText("Postal code")).toHaveValue("");
+    expect(screen.getByLabelText("Country")).toHaveValue("");
+    expect(screen.getByLabelText("Note")).toHaveValue("");
+  }, 15_000);
+
   it("gates exports on invalid Wi-Fi form and shows inline errors on blur", async () => {
     const user = userEvent.setup();
     render(<App />);

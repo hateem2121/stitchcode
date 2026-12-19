@@ -17,6 +17,18 @@ function StatefulWifiForm() {
   );
 }
 
+function StatefulVCardForm({ initial }: { initial?: Partial<FormState["vcard"]> } = {}) {
+  const [forms, setForms] = useState<FormState>(() => ({
+    ...DEFAULT_FORMS,
+    vcard: { ...DEFAULT_FORMS.vcard, ...initial },
+  }));
+  return (
+    <ToastProvider>
+      <ContentForms type="vcard" setType={vi.fn()} forms={forms} patch={setForms} />
+    </ToastProvider>
+  );
+}
+
 describe("ContentForms component", () => {
   const forms: FormState = { ...DEFAULT_FORMS };
   const setType = vi.fn();
@@ -307,5 +319,60 @@ describe("ContentForms component", () => {
     );
     const textarea = screen.getByPlaceholderText("Type anything you want people to read when they scan…");
     expect(textarea.className).not.toContain("outline-none");
+  });
+
+  it("renders vCard optional work phone, address, and note fields inside a collapsible disclosure", () => {
+    render(<StatefulVCardForm />);
+
+    const toggle = screen.getByRole("button", {
+      name: /More details \(work phone, address, note\)/i,
+    });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle.className).not.toContain("outline-none");
+    expect(screen.queryByLabelText("Work phone")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Street address")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Note")).not.toBeInTheDocument();
+    expect(screen.queryByText(/filled/i)).not.toBeInTheDocument();
+
+    // Expand disclosure
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const panelId = toggle.getAttribute("aria-controls");
+    expect(panelId).toBeTruthy();
+    expect(document.getElementById(panelId!)).not.toBeNull();
+
+    const workPhone = screen.getByLabelText("Work phone");
+    expect(workPhone).toHaveAttribute("type", "tel");
+    expect(screen.getByLabelText("Street address")).toBeInTheDocument();
+    expect(screen.getByLabelText("City")).toBeInTheDocument();
+    expect(screen.getByLabelText("State / Region")).toBeInTheDocument();
+    expect(screen.getByLabelText("Postal code")).toBeInTheDocument();
+    expect(screen.getByLabelText("Country")).toBeInTheDocument();
+    expect(screen.getByLabelText("Note")).toBeInTheDocument();
+    expect(screen.getByText(/makes the QR code denser/i)).toBeInTheDocument();
+
+    // Fill three optional fields and collapse — count badge should persist
+    fireEvent.change(workPhone, { target: { value: "+44 20 7946 0199" } });
+    fireEvent.change(screen.getByLabelText("City"), { target: { value: "London" } });
+    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Keynote speaker" } });
+    expect(screen.getByText("3 filled")).toBeInTheDocument();
+
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByLabelText("Work phone")).not.toBeInTheDocument();
+    expect(screen.getByText("3 filled")).toBeInTheDocument();
+  });
+
+  it("shows the filled count badge on collapsed vCard details when pre-populated", () => {
+    render(
+      <StatefulVCardForm
+        initial={{
+          workPhone: "+44 20 7946 0199",
+          street: "10 St James's Square",
+          city: "   ",
+        }}
+      />,
+    );
+    expect(screen.getByText("2 filled")).toBeInTheDocument();
   });
 });

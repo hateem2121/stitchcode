@@ -737,6 +737,7 @@ function Workbench() {
     const mergedForms: FormState = {
       ...DEFAULT_FORMS,
       ...item.forms,
+      vcard: { ...DEFAULT_FORMS.vcard, ...(item.forms.vcard ?? {}) },
       gs1: { ...DEFAULT_FORMS.gs1, ...(item.forms.gs1 ?? {}) },
     };
     const mergedStyle: StyleState = { ...DEFAULT_STYLE, ...item.style };

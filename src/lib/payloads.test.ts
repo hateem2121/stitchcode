@@ -89,6 +89,7 @@ describe("payloads.ts", () => {
       const f: FormState = {
         ...baseForm,
         vcard: {
+          ...baseForm.vcard,
           firstName: "Jane",
           lastName: "Doe",
           org: "Acme, Inc.",
@@ -114,6 +115,7 @@ describe("payloads.ts", () => {
       const f: FormState = {
         ...baseForm,
         vcard: {
+          ...baseForm.vcard,
           firstName: "Ada\rX",
           lastName: "Lovelace\r\nY",
           org: "Acme\rNOTE:INJECTED_LINE",
@@ -156,6 +158,95 @@ describe("payloads.ts", () => {
       expect(result).toContain("TITLE:Literal\\\\r\\\\nText");
       expect(result).not.toContain("\u0000");
       expect(result).not.toContain("\u0007");
+    });
+
+    it("should emit TEL;TYPE=WORK, full ADR;TYPE=WORK, and NOTE when populated", () => {
+      const f: FormState = {
+        ...baseForm,
+        vcard: {
+          ...baseForm.vcard,
+          firstName: "Ada",
+          lastName: "Lovelace",
+          phone: "+44 20 7946 0000",
+          workPhone: "+44 (20) 7946-0199",
+          street: "10 St James's Square",
+          city: "London",
+          region: "Greater London",
+          postalCode: "SW1Y 4LE",
+          country: "United Kingdom",
+          note: "Speaker at Analytical Computing Summit",
+        },
+      };
+      const result = buildPayload("vcard", f);
+      expect(result).toContain("TEL;TYPE=CELL:+442079460000");
+      expect(result).toContain("TEL;TYPE=WORK:+442079460199");
+      expect(result).toContain(
+        "ADR;TYPE=WORK:;;10 St James's Square;London;Greater London;SW1Y 4LE;United Kingdom",
+      );
+      expect(result).toContain("NOTE:Speaker at Analytical Computing Summit");
+    });
+
+    it("should emit partial ADR;TYPE=WORK with empty slots preserved", () => {
+      const f: FormState = {
+        ...baseForm,
+        vcard: {
+          ...baseForm.vcard,
+          firstName: "Ada",
+          city: "London",
+          country: "UK",
+        },
+      };
+      const result = buildPayload("vcard", f);
+      expect(result).toContain("ADR;TYPE=WORK:;;;London;;;UK");
+      expect(result).not.toContain("TEL;TYPE=WORK:");
+      expect(result).not.toContain("NOTE:");
+    });
+
+    it("should omit TEL;TYPE=WORK, ADR;TYPE=WORK, and NOTE when empty or whitespace/punctuation only", () => {
+      const f: FormState = {
+        ...baseForm,
+        vcard: {
+          ...baseForm.vcard,
+          firstName: "Ada",
+          workPhone: "  + () -  ",
+          street: "   ",
+          city: "\t",
+          region: " ",
+          postalCode: "",
+          country: "   ",
+          note: "   \n  ",
+        },
+      };
+      const result = buildPayload("vcard", f);
+      expect(result).not.toContain("TEL;TYPE=WORK:");
+      expect(result).not.toContain("ADR;TYPE=WORK:");
+      expect(result).not.toContain("NOTE:");
+    });
+
+    it("should escape delimiters, backslashes, line breaks, and control chars in vCard address and note", () => {
+      const f: FormState = {
+        ...baseForm,
+        vcard: {
+          ...baseForm.vcard,
+          firstName: "Ada",
+          street: "Suite 4; 10 Main, St\\A\r\nB",
+          city: "Lon;don",
+          region: "Greater, London",
+          postalCode: "SW1\nINJECTED:1",
+          country: "UK\rX",
+          note: "Line 1; with, comma\\slash\r\nLine 2\u0000\u0007",
+        },
+      };
+      const result = buildPayload("vcard", f);
+      expect(result).not.toContain("\r");
+      expect(result).not.toContain("\u0000");
+      expect(result).not.toContain("\u0007");
+      const lines = result.split("\n");
+      expect(lines).toContain(
+        "ADR;TYPE=WORK:;;Suite 4\\; 10 Main\\, St\\\\A\\nB;Lon\\;don;Greater\\, London;SW1\\nINJECTED:1;UK\\nX",
+      );
+      expect(lines).toContain("NOTE:Line 1\\; with\\, comma\\\\slash\\nLine 2");
+      expect(lines.some((line) => line.startsWith("INJECTED:"))).toBe(false);
     });
 
     it("should build Email payload", () => {
@@ -411,6 +502,27 @@ describe("payloads.ts", () => {
       expect(res.form).toHaveLength(1);
       expect(res.form[0]).toContain("H level's maximum capacity");
       expect(res.errors).toEqual(res.form);
+    });
+
+    it("enforces MAX_PAYLOAD_BYTES across EC levels when vCard address and note grow large", () => {
+      const largeVcard: FormState = {
+        ...baseForm,
+        vcard: {
+          ...baseForm.vcard,
+          firstName: "Ada",
+          lastName: "Lovelace",
+          street: "10 St James's Square",
+          city: "London",
+          note: "x".repeat(1250),
+        },
+      };
+      // Fits at L (2953) and M (2331), exceeds H (1273)
+      expect(validateFields("vcard", largeVcard, "L").errors).toEqual([]);
+      expect(validateFields("vcard", largeVcard, "M").errors).toEqual([]);
+      const resH = validateFields("vcard", largeVcard, "H");
+      expect(resH.fields).toEqual({});
+      expect(resH.form).toHaveLength(1);
+      expect(resH.form[0]).toContain("H level's maximum capacity");
     });
   });
 
