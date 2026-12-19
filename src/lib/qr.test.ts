@@ -9,8 +9,11 @@ import {
   logoToGrid,
   binarizeLogoRgba,
   clearLogoRasterCaches,
+  buildDrawPlan,
   buildMergedRuns,
+  computeFrameLayout,
   layoutMetrics,
+  SVG_HALFTONE_OVERLAP,
   type LogoEdge,
   type DotStyle,
   type CornerStyle,
@@ -957,6 +960,48 @@ describe("qr.ts", () => {
       const lightPath = svg.match(/<path d="([^"]+)" fill="#ffffff"\/>/)?.[1] ?? "";
       expect(lightPath).toContain("a.27 .27");
       expect(lightPath).not.toContain("a.22 .22");
+    });
+
+    it("exports buildDrawPlan and SVG_HALFTONE_OVERLAP for shared SVG/Canvas/PDF geometry", () => {
+      const m = createMatrix("https://stitchcode.run", "M");
+      const plan = buildDrawPlan(m, { ...baseOpts, bg: "#ffffff" });
+      expect(SVG_HALFTONE_OVERLAP).toBe(0.02);
+      expect(plan.commands[0]).toMatchObject({ kind: "rect", seam: "background", fill: "#ffffff" });
+      expect(plan.commands.filter((c) => c.kind === "evenOddFinder")).toHaveLength(3);
+
+      const transparentPlan = buildDrawPlan(m, { ...baseOpts, bg: "transparent" });
+      expect(transparentPlan.commands.some((c) => c.kind === "rect" && c.seam === "background")).toBe(false);
+    });
+
+    it("computeFrameLayout normalizes captions, computes shared geometry, and supports captionTransform", () => {
+      const layoutNone = layoutMetrics(25, 4, "none");
+      expect(computeFrameLayout({ ...baseOpts, frameStyle: "none" }, layoutNone)).toBeNull();
+
+      const layoutBox = layoutMetrics(25, 4, "box");
+      const frame = computeFrameLayout(
+        { ...baseOpts, frameStyle: "box", frameText: "  SCAN ME!  " },
+        layoutBox,
+      );
+      expect(frame).not.toBeNull();
+      expect(frame!.style).toBe("box");
+      expect(frame!.caption).toBe("SCAN ME!");
+      expect(frame!.cornerRadius).toBe(Math.min(1.4, layoutBox.barH * 0.25));
+      expect(frame!.outer).toEqual({ x: 0, y: 0, w: layoutBox.totalW, h: layoutBox.totalH });
+      expect(frame!.cutout).toEqual({
+        x: layoutBox.pad,
+        y: layoutBox.pad,
+        w: layoutBox.qrTotal,
+        h: layoutBox.qrTotal,
+      });
+      expect(frame!.bar).toEqual({ x: 0, y: layoutBox.barY, w: layoutBox.totalW, h: layoutBox.barH });
+
+      // captionTransform stripping everything falls back cleanly to "SCAN ME"
+      const fallback = computeFrameLayout(
+        { ...baseOpts, frameStyle: "bottom", frameText: "🧵🧵" },
+        layoutMetrics(25, 4, "bottom"),
+        () => "   ",
+      );
+      expect(fallback!.caption).toBe("SCAN ME");
     });
   });
 });
