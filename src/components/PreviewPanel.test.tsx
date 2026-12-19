@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PreviewPanel } from "./PreviewPanel";
 import { DEFAULT_STYLE } from "../lib/style";
@@ -199,6 +199,59 @@ describe("PreviewPanel component", () => {
     // Clicking the backdrop outside the toolbar and paper sheet closes the modal
     fireEvent.click(dialog);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("exposes dialog trigger ARIA attributes and restores focus to Print QR code on Escape, Close, backdrop click, and afterprint", async () => {
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://RUN-APPAREL.github.io/stitchcode"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    const printBtn = screen.getByRole("button", { name: "Print QR code" });
+    expect(printBtn).toHaveAttribute("aria-haspopup", "dialog");
+    expect(printBtn).toHaveAttribute("aria-expanded", "false");
+
+    // Open and close via Escape
+    await user.click(printBtn);
+    const openDialog = screen.getByRole("dialog");
+    expect(openDialog).toBeInTheDocument();
+    expect(printBtn).toHaveAttribute("aria-expanded", "true");
+    expect(printBtn).toHaveAttribute("aria-controls", openDialog.id);
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(printBtn).toHaveAttribute("aria-expanded", "false");
+    expect(printBtn).toHaveFocus();
+
+    // Reopen and close via Close button
+    await user.click(printBtn);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(printBtn).toHaveFocus();
+
+    // Reopen and close via backdrop click
+    await user.click(printBtn);
+    const dialog = screen.getByRole("dialog");
+    await user.click(dialog);
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(printBtn).toHaveFocus());
+
+    // Reopen and close via afterprint event
+    await user.click(printBtn);
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    fireEvent(window, new Event("afterprint"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    await waitFor(() => expect(printBtn).toHaveFocus());
   });
 
   it("displays per-Reed-Solomon-block inlay budget instead of flat area folklore", () => {
