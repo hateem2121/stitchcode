@@ -1,0 +1,38 @@
+name: Cache Electron & electron-builder
+description: Resolves OS-specific Electron and electron-builder cache directories and caches them via actions/cache.
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve Electron cache paths
+      id: paths
+      shell: bash
+      run: |
+        case "${RUNNER_OS:-}" in
+          Linux)
+            paths=$(printf '%s\n%s' '~/.cache/electron' '~/.cache/electron-builder')
+            ;;
+          macOS)
+            paths=$(printf '%s\n%s' '~/Library/Caches/electron' '~/Library/Caches/electron-builder')
+            ;;
+          Windows)
+            paths=$(printf '%s\n%s' '~/AppData/Local/electron/Cache' '~/AppData/Local/electron-builder/Cache')
+            ;;
+          *)
+            echo "::error::Unsupported RUNNER_OS: '${RUNNER_OS:-}'" >&2
+            exit 1
+            ;;
+        esac
+        {
+          echo "paths<<EOF"
+          printf '%s\n' "$paths"
+          echo "EOF"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Cache Electron & electron-builder
+      uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5
+      with:
+        path: ${{ steps.paths.outputs.paths }}
+        key: electron-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+        restore-keys: |
+          electron-${{ runner.os }}-
