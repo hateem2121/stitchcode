@@ -153,6 +153,55 @@ export interface BatchRowResult {
   error?: string;
 }
 
+export interface BatchSample {
+  rowIndex: number;
+  filename: string;
+  payload: string;
+  caption: string;
+}
+
+/**
+ * Applies a per-row CSV caption override to a StyleState. When a non-empty
+ * caption is provided and the user has not explicitly chosen a frame style
+ * (`"none"`), auto-enables the `"bottom"` frame so the caption renders in
+ * SVG, Canvas, and PDF outputs. Blank captions leave `style` unchanged.
+ */
+export function applyBatchCaptionStyle(style: StyleState, caption: string): StyleState {
+  const trimmed = caption.trim();
+  if (!trimmed) return style;
+  return {
+    ...style,
+    frameStyle: style.frameStyle === "none" ? "bottom" : style.frameStyle,
+    frameText: trimmed,
+  };
+}
+
+/**
+ * Resolves row 1 of a parsed batch table for live preview. Returns `null` when
+ * the table has no rows or row 1 fails payload validation.
+ */
+export function resolveBatchSample(rows: string[][], mapping: BatchMapping): BatchSample | null {
+  if (rows.length === 0) return null;
+  const row = rows[0];
+  const resolved = resolveRowPayload(row, mapping);
+  if (!resolved.ok) return null;
+  const rawName =
+    mapping.filenameCol !== null && mapping.filenameCol !== undefined
+      ? (row[mapping.filenameCol] ?? "")
+      : "";
+  const filename = sanitizeFilename(rawName, 1);
+  const caption =
+    mapping.captionCol !== null && mapping.captionCol !== undefined
+      ? (row[mapping.captionCol] ?? "").trim()
+      : "";
+  return {
+    rowIndex: 1,
+    filename,
+    payload: resolved.payload,
+    caption,
+  };
+}
+
 interface BatchRunOptions {
   format: BatchFormat;
   verifyDecode: boolean;
@@ -284,9 +333,7 @@ export async function generateBatchZip(
       mapping.captionCol !== null && mapping.captionCol !== undefined
         ? (row[mapping.captionCol] ?? "").trim()
         : "";
-    const rowStyle: StyleState = captionOverride
-      ? { ...style, frameText: captionOverride }
-      : style;
+    const rowStyle = applyBatchCaptionStyle(style, captionOverride);
 
     try {
       const { grid, n } = await getCachedLogo(matrix);

@@ -21,6 +21,7 @@ import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, renderStyledSVG, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { BatchPanel } from "./components/BatchPanel";
+import { applyBatchCaptionStyle, type BatchSample } from "./lib/batch";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
 import { usePrefersReducedMotion } from "./lib/usePrefersReducedMotion";
@@ -549,6 +550,7 @@ function Workbench() {
   const [type, setType] = useState<QRType>("url");
   const [forms, setForms] = useState<FormState>(DEFAULT_FORMS);
   const [style, setStyle] = useState<StyleState>(DEFAULT_STYLE);
+  const [batchSample, setBatchSample] = useState<BatchSample | null>(null);
 
   const proMode = studioMode === "pro";
 
@@ -656,6 +658,28 @@ function Workbench() {
     }
   }, [payload, style.ec, validationErrors.length]);
 
+  const isBatchWorkspace = proMode && workspace === "batch";
+  const batchMatrix: QRMatrix | null = useMemo(() => {
+    if (!isBatchWorkspace || !batchSample) return null;
+    try {
+      return createMatrix(batchSample.payload, style.ec);
+    } catch {
+      return null;
+    }
+  }, [isBatchWorkspace, batchSample, style.ec]);
+
+  const useBatchPreview = isBatchWorkspace && batchSample !== null && batchMatrix !== null;
+  const previewPayload = useBatchPreview ? batchSample.payload : payload;
+  const previewMatrix = useBatchPreview ? batchMatrix : matrix;
+  const previewStyle = useMemo(
+    () => (useBatchPreview ? applyBatchCaptionStyle(style, batchSample.caption) : style),
+    [useBatchPreview, style, batchSample],
+  );
+  const previewValidationErrors = useBatchPreview ? [] : validationErrors;
+  const batchPreviewLabel = useBatchPreview
+    ? `Previewing row ${batchSample.rowIndex} · ${batchSample.filename}`
+    : null;
+
   /* rasterise the uploaded mark into a module grid for the merge */
   const {
     grid: logoGrid,
@@ -665,7 +689,7 @@ function Workbench() {
     clamped: inlayClamped,
   } = useLogoGrid(
     style.logo,
-    matrix,
+    previewMatrix,
     {
       scale: style.logoScale,
       threshold: style.logoThreshold,
@@ -681,8 +705,8 @@ function Workbench() {
 
   /* how much of the code the merged mark currently replaces */
   const mergePct =
-    matrix && logoN > 0
-      ? Math.round(((logoN * logoN) / (matrix.size * matrix.size)) * 100)
+    previewMatrix && logoN > 0
+      ? Math.round(((logoN * logoN) / (previewMatrix.size * previewMatrix.size)) * 100)
       : null;
 
   /* autosave history (debounced). The updater is PURE — ids and timestamps
@@ -859,67 +883,57 @@ function Workbench() {
       </Reveal>
 
       <div className="space-y-6">
-        {proMode && workspace === "batch" ? (
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-            <div className="min-w-0">
-              <BatchPanel style={style} />
-            </div>
-            <div className="min-w-0">
-              <StylePanel
-                style={style}
-                setStyle={setStyle}
-                mergePct={mergePct}
-                logoWarning={logoWarning}
-                inlaySafety={inlaySafety}
-                inlayClamped={inlayClamped}
-                proMode={proMode}
-              />
-            </div>
+        {isBatchWorkspace ? (
+          <div>
+            <BatchPanel
+              style={style}
+              setStyle={setStyle}
+              onSampleChange={setBatchSample}
+            />
           </div>
         ) : (
-          <>
-            <div>
-              <ContentForms
-                type={type}
-                setType={setType}
-                forms={forms}
-                patch={setForms}
-                validation={validation}
-                proMode={proMode}
-              />
-            </div>
-            {/* on desktop the live proof sits side-by-side with the style settings */}
-            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-              <div className="min-w-0">
-                <StylePanel
-                  style={style}
-                  setStyle={setStyle}
-                  mergePct={mergePct}
-                  logoWarning={logoWarning}
-                  inlaySafety={inlaySafety}
-                  inlayClamped={inlayClamped}
-                  proMode={proMode}
-                />
-              </div>
-              <div className="min-w-0">
-                <PreviewPanel
-                  payload={payload}
-                  matrix={matrix}
-                  style={style}
-                  setStyle={setStyle}
-                  filenameBase={filenameBase}
-                  logoGrid={logoGrid}
-                  logoN={logoN}
-                  inlaySafety={inlaySafety}
-                  inlayClamped={inlayClamped}
-                  validationErrors={validationErrors}
-                  onAutoFix={autoFix}
-                  proMode={proMode}
-                />
-              </div>
-            </div>
-          </>
+          <div>
+            <ContentForms
+              type={type}
+              setType={setType}
+              forms={forms}
+              patch={setForms}
+              validation={validation}
+              proMode={proMode}
+            />
+          </div>
         )}
+        {/* on desktop the live proof sits side-by-side with the style settings */}
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+          <div className="min-w-0">
+            <StylePanel
+              style={style}
+              setStyle={setStyle}
+              mergePct={mergePct}
+              logoWarning={logoWarning}
+              inlaySafety={inlaySafety}
+              inlayClamped={inlayClamped}
+              proMode={proMode}
+            />
+          </div>
+          <div className="min-w-0">
+            <PreviewPanel
+              payload={previewPayload}
+              matrix={previewMatrix}
+              style={previewStyle}
+              setStyle={setStyle}
+              filenameBase={useBatchPreview ? batchSample.filename : filenameBase}
+              logoGrid={logoGrid}
+              logoN={logoN}
+              inlaySafety={inlaySafety}
+              inlayClamped={inlayClamped}
+              validationErrors={previewValidationErrors}
+              onAutoFix={autoFix}
+              proMode={proMode}
+              batchLabel={batchPreviewLabel}
+            />
+          </div>
+        </div>
       </div>
 
       {/* Concise crawlable Print Pro summary in default Studio view */}

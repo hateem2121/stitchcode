@@ -53,6 +53,7 @@ export function PreviewPanel({
   onAutoFix,
   validationErrors,
   proMode = false,
+  batchLabel = null,
 }: {
   payload: string;
   matrix: QRMatrix | null;
@@ -71,6 +72,8 @@ export function PreviewPanel({
   onAutoFix?: () => void;
   /** shows Print Pro vector PDF export controls */
   proMode?: boolean;
+  /** optional subtitle identifying the active batch row being previewed */
+  batchLabel?: string | null;
 }) {
   const toast = useToast();
   const hasValidationErrors = Boolean(validationErrors && validationErrors.length > 0);
@@ -424,9 +427,16 @@ export function PreviewPanel({
       <IndustrialCard id="preview" stripe={verified ? "var(--t-ok)" : "var(--t-accent)"}>
         {/* header strip */}
         <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-line bg-surface2/60 px-5 py-3">
-          <div className="flex items-center gap-2">
-            <span className="pulse-dot h-2 w-2 rounded-full bg-ok" />
-            <h2 className="font-display text-[15px] font-black tracking-tight text-ink">03 · Your QR code</h2>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <span className="pulse-dot h-2 w-2 shrink-0 rounded-full bg-ok" />
+              <h2 className="font-display text-[15px] font-black tracking-tight text-ink">03 · Your QR code</h2>
+            </div>
+            {batchLabel && (
+              <p className="mt-0.5 truncate pl-4 font-mono text-[10.5px] font-semibold text-ink-muted">
+                {batchLabel}
+              </p>
+            )}
           </div>
           {hasValidationErrors ? (
             <Tele tone="danger">fix errors to export</Tele>

@@ -442,10 +442,31 @@ describe("App component & progressive disclosure", () => {
     await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
     await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
     expect(screen.getByText(/Load 3-row demo/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /03 · Your QR code/i })).toBeInTheDocument();
     expect(workspaceContainer?.querySelectorAll(".reveal").length).toBe(0);
+
+    // Load 3-row demo and verify live proof shows row 1 with auto-enabled bottom frame caption
+    await user.click(screen.getByRole("button", { name: /Load 3-row demo/i }));
+    expect(screen.getByText(/Previewing row 1 · TEE-BLK-S/i)).toBeInTheDocument();
+    expect(document.querySelector("#preview .qr-live svg")?.textContent).toContain("SCAN FOR CARE");
+
+    // Switching Batch format to PDF exposes synced PDF size controls
+    await user.click(screen.getByRole("radio", { name: /^PDF$/i }));
+    const batchSection = document.getElementById("batch")!;
+    const previewSection = document.getElementById("preview")!;
+    const batch75Btn = Array.from(batchSection.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "75mm",
+    );
+    expect(batch75Btn).toBeDefined();
+    await user.click(batch75Btn!);
+    const preview75Btn = Array.from(previewSection.querySelectorAll("button")).find(
+      (b) => b.textContent?.trim() === "75mm",
+    );
+    expect(preview75Btn).toHaveAttribute("aria-pressed", "true");
 
     await user.click(screen.getByRole("radio", { name: /Single code/i }));
     expect(screen.getByPlaceholderText("your-site.com")).toBeInTheDocument();
+    expect(screen.queryByText(/Previewing row 1/i)).not.toBeInTheDocument();
     expect(workspaceContainer?.querySelectorAll(".reveal").length).toBe(0);
 
     // Magnify loupe uses translate3d instead of left/top inline offsets

@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   FileSpreadsheet,
   Upload,
@@ -13,9 +13,11 @@ import {
   BATCH_MAX_ROWS,
   generateBatchZip,
   parseBatchTable,
+  resolveBatchSample,
   type BatchFormat,
   type BatchMapping,
   type BatchRowResult,
+  type BatchSample,
 } from "../lib/batch";
 import { downloadBlob } from "../lib/qr";
 import type { StyleState } from "../lib/style";
@@ -35,7 +37,15 @@ const DEMO_GS1_CSV = [
   "9506000134352,AW26-01,SN0003,SCAN HANGTAG",
 ].join("\n");
 
-export function BatchPanel({ style }: { style: StyleState }) {
+export function BatchPanel({
+  style,
+  setStyle,
+  onSampleChange,
+}: {
+  style: StyleState;
+  setStyle?: (fn: (s: StyleState) => StyleState) => void;
+  onSampleChange?: (sample: BatchSample | null) => void;
+}) {
   const toast = useToast();
   const payloadModeId = useId();
   const exportFormatId = useId();
@@ -54,6 +64,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
   const [gs1SerialCol, setGs1SerialCol] = useState<string>("2");
   const [format, setFormat] = useState<BatchFormat>("svg");
   const [verifyDecode, setVerifyDecode] = useState(true);
+  const [dragging, setDragging] = useState(false);
 
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
@@ -75,6 +86,37 @@ export function BatchPanel({ style }: { style: StyleState }) {
     const n = Number(v);
     return Number.isInteger(n) && n >= 0 && n < parsed.headers.length ? n : null;
   };
+
+  const resolvedCaptionCol = parseOptCol(captionCol);
+  const currentMapping: BatchMapping = useMemo(
+    () => ({
+      mode,
+      payloadCol: Math.min(Math.max(0, payloadCol), Math.max(0, parsed.headers.length - 1)),
+      filenameCol: parseOptCol(filenameCol),
+      captionCol: resolvedCaptionCol,
+      gs1Domain,
+      gs1GtinCol: Math.min(Math.max(0, gs1GtinCol), Math.max(0, parsed.headers.length - 1)),
+      gs1LotCol: parseOptCol(gs1LotCol),
+      gs1SerialCol: parseOptCol(gs1SerialCol),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mode, payloadCol, filenameCol, resolvedCaptionCol, gs1Domain, gs1GtinCol, gs1LotCol, gs1SerialCol, parsed.headers.length],
+  );
+
+  const sampleRow = useMemo(
+    () => resolveBatchSample(parsed.rows, currentMapping),
+    [parsed.rows, currentMapping],
+  );
+
+  useEffect(() => {
+    onSampleChange?.(sampleRow);
+  }, [onSampleChange, sampleRow]);
+
+  useEffect(() => {
+    return () => {
+      onSampleChange?.(null);
+    };
+  }, [onSampleChange]);
 
   const loadDemo = (kind: "raw" | "gs1") => {
     setHasHeader(true);
@@ -129,19 +171,8 @@ export function BatchPanel({ style }: { style: StyleState }) {
     setResults(null);
     setProgress({ done: 0, total: parsed.rows.length });
 
-    const mapping: BatchMapping = {
-      mode,
-      payloadCol: clampedCol(payloadCol),
-      filenameCol: parseOptCol(filenameCol),
-      captionCol: parseOptCol(captionCol),
-      gs1Domain,
-      gs1GtinCol: clampedCol(gs1GtinCol),
-      gs1LotCol: parseOptCol(gs1LotCol),
-      gs1SerialCol: parseOptCol(gs1SerialCol),
-    };
-
     try {
-      const { zip, results: rowResults } = await generateBatchZip(parsed.rows, mapping, style, {
+      const { zip, results: rowResults } = await generateBatchZip(parsed.rows, currentMapping, style, {
         format,
         verifyDecode: verifyDecode && parsed.rows.length <= 50,
         signal: ac.signal,
@@ -188,9 +219,14 @@ export function BatchPanel({ style }: { style: StyleState }) {
               Generates up to {BATCH_MAX_ROWS} QR codes offline using your current style, logo, and frame settings.
             </p>
           </div>
-          <Tele tone="ok">
-            <Archive size={11} /> 100% local ZIP
-          </Tele>
+          <div className="flex items-center gap-3">
+            <span className="hidden font-mono text-[10.5px] font-semibold text-ink-muted sm:inline-block">
+              Drop a CSV/TSV file here
+            </span>
+            <Tele tone="ok">
+              <Archive size={11} /> 100% local ZIP
+            </Tele>
+          </div>
         </div>
 
         {/* quick actions */}
@@ -223,17 +259,41 @@ export function BatchPanel({ style }: { style: StyleState }) {
           />
         </div>
 
-        <textarea
-          value={rawText}
-          onChange={(e) => {
-            setRawText(e.target.value);
-            setResults(null);
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
           }}
-          rows={5}
-          aria-label="CSV or TSV batch input"
-          placeholder={"sku,url,caption\nSKU-001,https://example.com/001,SCAN ME"}
-          className="w-full rounded-[12px] border-[1.5px] border-ink bg-surface px-3.5 py-2.5 font-mono text-[12px] font-medium text-ink placeholder:text-ink-muted/60 shadow-brutal-sm focus:shadow-brutal"
-        />
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+              setDragging(false);
+            }
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            onFile(e.dataTransfer.files?.[0]);
+          }}
+          className={`rounded-[12px] transition-[transform,box-shadow] duration-200 ${
+            dragging ? "scale-[1.005]" : ""
+          }`}
+        >
+          <textarea
+            value={rawText}
+            onChange={(e) => {
+              setRawText(e.target.value);
+              setResults(null);
+            }}
+            rows={5}
+            aria-label="CSV or TSV batch input"
+            placeholder={"sku,url,caption\nSKU-001,https://example.com/001,SCAN ME"}
+            className={`w-full rounded-[12px] border-[1.5px] px-3.5 py-2.5 font-mono text-[12px] font-medium text-ink placeholder:text-ink-muted/60 transition-[background-color,border-color,box-shadow] focus:shadow-brutal ${
+              dragging
+                ? "border-dashed border-accent2 bg-accent2/10 shadow-brutal"
+                : "border-ink bg-surface shadow-brutal-sm"
+            }`}
+          />
+        </div>
 
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] font-bold text-ink-dim">
           <label className="flex cursor-pointer items-center gap-2">
@@ -294,6 +354,44 @@ export function BatchPanel({ style }: { style: StyleState }) {
               </div>
             </div>
 
+            {format === "pdf" && setStyle && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 border-b border-line/60 pb-3 pt-0.5">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-ink-dim">
+                    Vector PDF · exact mm
+                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {[25, 35, 50, 75, 100].map((mm) => (
+                      <button
+                        key={mm}
+                        type="button"
+                        onClick={() => setStyle((s) => ({ ...s, pdfWidthMm: mm }))}
+                        aria-pressed={style.pdfWidthMm === mm}
+                        className={`min-h-[28px] rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-micro font-bold transition-colors ${
+                          style.pdfWidthMm === mm
+                            ? "border-ink bg-ink text-bg"
+                            : "border-line bg-surface text-ink-muted hover:border-ink hover:text-ink"
+                        }`}
+                      >
+                        {mm}mm
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <label className="flex cursor-pointer items-center gap-1.5 text-[11.5px] font-bold text-ink-dim">
+                  <input
+                    type="checkbox"
+                    checked={style.pdfCropMarks}
+                    onChange={(e) =>
+                      setStyle((s) => ({ ...s, pdfCropMarks: e.target.checked }))
+                    }
+                    className="h-3.5 w-3.5 accent-[var(--t-accent)]"
+                  />
+                  Crop marks + 3mm bleed
+                </label>
+              </div>
+            )}
+
             {mode === "raw" ? (
               <div className="grid gap-3 sm:grid-cols-3">
                 <SelectField
@@ -308,12 +406,19 @@ export function BatchPanel({ style }: { style: StyleState }) {
                   onChange={setFilenameCol}
                   options={optionalColOptions}
                 />
-                <SelectField
-                  label="Caption override"
-                  value={captionCol}
-                  onChange={setCaptionCol}
-                  options={optionalColOptions}
-                />
+                <div>
+                  <SelectField
+                    label="Caption override"
+                    value={captionCol}
+                    onChange={setCaptionCol}
+                    options={optionalColOptions}
+                  />
+                  {resolvedCaptionCol !== null && style.frameStyle === "none" && (
+                    <p className="mt-1.5 pl-1 text-[11px] font-semibold text-ink-muted">
+                      Mapped captions auto-enable the Bottom frame.
+                    </p>
+                  )}
+                </div>
               </div>
             ) : (
               <div className="space-y-3">
@@ -353,12 +458,19 @@ export function BatchPanel({ style }: { style: StyleState }) {
                     onChange={setFilenameCol}
                     options={optionalColOptions}
                   />
-                  <SelectField
-                    label="Caption override"
-                    value={captionCol}
-                    onChange={setCaptionCol}
-                    options={optionalColOptions}
-                  />
+                  <div>
+                    <SelectField
+                      label="Caption override"
+                      value={captionCol}
+                      onChange={setCaptionCol}
+                      options={optionalColOptions}
+                    />
+                    {resolvedCaptionCol !== null && style.frameStyle === "none" && (
+                      <p className="mt-1.5 pl-1 text-[11px] font-semibold text-ink-muted">
+                        Mapped captions auto-enable the Bottom frame.
+                      </p>
+                    )}
+                  </div>
                 </div>
               </div>
             )}

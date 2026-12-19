@@ -4,7 +4,9 @@ import { DEFAULT_STYLE } from "./style";
 import * as decodeMod from "./decode";
 import {
   BATCH_MAX_ROWS,
+  applyBatchCaptionStyle,
   parseBatchTable,
+  resolveBatchSample,
   sanitizeFilename,
   generateBatchZip,
   type BatchMapping,
@@ -164,5 +166,80 @@ describe("batch.ts", () => {
     });
     expect(results.length).toBeLessThan(10);
     expect(results.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("auto-enables bottom frame for mapped CSV captions in SVG and PDF when frameStyle is none, preserves explicit frame styles, and skips blank captions", async () => {
+    expect(applyBatchCaptionStyle(DEFAULT_STYLE, "SCAN FOR CARE")).toMatchObject({
+      frameStyle: "bottom",
+      frameText: "SCAN FOR CARE",
+    });
+    expect(
+      applyBatchCaptionStyle({ ...DEFAULT_STYLE, frameStyle: "top" }, "SCAN TOP"),
+    ).toMatchObject({
+      frameStyle: "top",
+      frameText: "SCAN TOP",
+    });
+    expect(
+      applyBatchCaptionStyle({ ...DEFAULT_STYLE, frameStyle: "box" }, "SCAN BOX"),
+    ).toMatchObject({
+      frameStyle: "box",
+      frameText: "SCAN BOX",
+    });
+    expect(applyBatchCaptionStyle(DEFAULT_STYLE, "   ")).toBe(DEFAULT_STYLE);
+
+    const rows = [
+      ["TEE-BLK-S", "https://example.com/tag/TEE-BLK-S", "SCAN FOR CARE"],
+      ["TEE-PLAIN", "https://example.com/tag/TEE-PLAIN", ""],
+    ];
+    const mapping: BatchMapping = {
+      mode: "raw",
+      payloadCol: 1,
+      filenameCol: 0,
+      captionCol: 2,
+    };
+
+    // SVG output renders the auto-framed caption on row 1 and omits frame text on blank row 2
+    const svgRun = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+      format: "svg",
+      verifyDecode: false,
+    });
+    const svgEntries = unzipSync(svgRun.zip);
+    const framedSvg = strFromU8(svgEntries["TEE-BLK-S.svg"]);
+    const plainSvg = strFromU8(svgEntries["TEE-PLAIN.svg"]);
+    expect(framedSvg).toContain("SCAN FOR CARE");
+    expect(plainSvg).not.toContain("<text");
+
+    // PDF output renders the auto-framed caption on row 1 and omits caption text on blank row 2
+    const pdfRun = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+      format: "pdf",
+      verifyDecode: false,
+    });
+    const pdfEntries = unzipSync(pdfRun.zip);
+    const framedPdf = Buffer.from(pdfEntries["TEE-BLK-S.pdf"]).toString("latin1");
+    const plainPdf = Buffer.from(pdfEntries["TEE-PLAIN.pdf"]).toString("latin1");
+    expect(framedPdf).toContain("(SCAN FOR CARE) Tj");
+    expect(plainPdf).not.toContain(") Tj");
+  });
+
+  it("resolves row 1 sample for live preview and returns null when empty or row 1 is invalid", () => {
+    const mapping: BatchMapping = {
+      mode: "raw",
+      payloadCol: 1,
+      filenameCol: 0,
+      captionCol: 2,
+    };
+    expect(resolveBatchSample([], mapping)).toBeNull();
+    expect(resolveBatchSample([["SKU-1", "", "SCAN"]], mapping)).toBeNull();
+    expect(
+      resolveBatchSample(
+        [["TEE-BLK-S", "https://example.com/tag/TEE-BLK-S", "SCAN FOR CARE"]],
+        mapping,
+      ),
+    ).toEqual({
+      rowIndex: 1,
+      filename: "TEE-BLK-S",
+      payload: "https://example.com/tag/TEE-BLK-S",
+      caption: "SCAN FOR CARE",
+    });
   });
 });
