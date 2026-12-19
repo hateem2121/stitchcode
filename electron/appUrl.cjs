@@ -5,29 +5,56 @@
  * configured app origin rather than relying on prefix checks.
  */
 
+const ALLOWED_DEV_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]']);
+
 /**
  * Parse and validate an `ELECTRON_RENDERER_URL` value once at startup.
- * Only `http:` and `https:` origins without embedded credentials are accepted.
+ * Only `http:` and `https:` loopback URLs without embedded credentials are accepted.
  *
  * @param {string | undefined} devUrl
- * @returns {string | null}
+ * @returns {URL | null}
  */
-function parseDevOrigin(devUrl) {
-  if (!devUrl) return null;
+function parseValidatedDevUrl(devUrl) {
+  if (typeof devUrl !== 'string' || devUrl.trim() === '') return null;
   try {
     const parsed = new URL(devUrl);
     if (
       (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
       parsed.origin === 'null' ||
       parsed.username !== '' ||
-      parsed.password !== ''
+      parsed.password !== '' ||
+      !ALLOWED_DEV_HOSTS.has(parsed.hostname)
     ) {
       return null;
     }
-    return parsed.origin;
+    return parsed;
   } catch {
     return null;
   }
+}
+
+/**
+ * Parse and validate an `ELECTRON_RENDERER_URL` value and return its canonical
+ * URL string for `BrowserWindow.loadURL`, or `undefined` when invalid.
+ *
+ * @param {string | undefined} devUrl
+ * @returns {string | undefined}
+ */
+function parseDevUrl(devUrl) {
+  const parsed = parseValidatedDevUrl(devUrl);
+  return parsed ? parsed.href : undefined;
+}
+
+/**
+ * Parse and validate an `ELECTRON_RENDERER_URL` value once at startup.
+ * Only `http:` and `https:` loopback origins without embedded credentials are accepted.
+ *
+ * @param {string | undefined} devUrl
+ * @returns {string | null}
+ */
+function parseDevOrigin(devUrl) {
+  const parsed = parseValidatedDevUrl(devUrl);
+  return parsed ? parsed.origin : null;
 }
 
 /**
@@ -83,6 +110,7 @@ function isAppUrl(url, devUrl) {
 }
 
 module.exports = {
+  parseDevUrl,
   parseDevOrigin,
   createIsAppUrl,
   isAppUrl,

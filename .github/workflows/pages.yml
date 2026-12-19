@@ -1,5 +1,6 @@
 # ------------------------------------------------------------------
-# Pages — publishes the studio to GitHub Pages on every push to main.
+# Pages — publishes the studio to GitHub Pages after CI succeeds on main
+# (or on manual workflow_dispatch).
 #
 # One-time setup (repo owner):
 #   Settings → Pages → "Build and deployment" → Source: GitHub Actions
@@ -7,30 +8,36 @@
 name: Deploy to GitHub Pages
 
 on:
-  push:
+  workflow_run:
+    workflows: ["CI"]
+    types: [completed]
     branches: [main]
   workflow_dispatch:
 
 permissions: {}
 
-# Only one deployment at a time; a newer push wins.
+# Only one deployment at a time; let active runs finish and queue newer pushes.
 concurrency:
   group: pages
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
-  verify:
-    name: Verify (lint, typecheck, tests)
+  build:
+    name: Build
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
+      pages: read
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.event_name == 'workflow_run' && github.event.workflow_run.head_sha || github.sha }}
 
       - name: Setup Node.js
-        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -39,31 +46,16 @@ jobs:
         run: npm ci
 
       - name: Lint
+        if: github.event_name == 'workflow_dispatch'
         run: npm run lint
 
       - name: Typecheck (app + electron main)
+        if: github.event_name == 'workflow_dispatch'
         run: npm run typecheck
 
       - name: Tests
+        if: github.event_name == 'workflow_dispatch'
         run: npm run test:run
-
-  build:
-    name: Build
-    needs: verify
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      pages: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-
-      - run: npm ci
 
       # Relative asset paths so the site works on any Pages URL or domain.
       - name: Build (relative base)
