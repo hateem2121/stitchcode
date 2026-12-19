@@ -110,7 +110,7 @@ const PRO_IDEA: (typeof IDEAS)[number] = {
   apply: (f) => ({
     ...f,
     gs1: {
-      domain: "id.runapparel.com",
+      domain: "id.example.com",
       gtin: "9506000134352",
       cpv: "AW26",
       lot: "LOT42",
@@ -221,10 +221,10 @@ export function ContentForms({
                 <Tabs.Trigger
                   key={t}
                   value={t}
-                  className="group flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-[10px] border-[1.5px] border-line bg-surface2/60 px-1 py-2 text-ink-muted transition-all data-[state=active]:border-ink data-[state=active]:bg-ink data-[state=active]:text-bg data-[state=active]:shadow-brutal-accent"
+                  className="group flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-[10px] border-[1.5px] border-line bg-surface2/60 px-1 py-2 text-ink-muted transition-[color,background-color,border-color,box-shadow] data-[state=active]:border-ink data-[state=active]:bg-ink data-[state=active]:text-bg data-[state=active]:shadow-brutal-accent"
                 >
                   <Ico size={15} />
-                  <span className="text-[9px] font-extrabold uppercase tracking-[0.06em]">
+                  <span className="text-micro font-extrabold uppercase tracking-[0.06em]">
                     {QR_TYPE_META[t].short}
                   </span>
                 </Tabs.Trigger>
@@ -234,7 +234,7 @@ export function ContentForms({
 
           {/* quick ideas — one tap to fill the form */}
           <div className="mb-5 flex flex-wrap items-center gap-1.5">
-            <span className="mr-1 flex items-center gap-1 font-mono text-[9px] font-bold uppercase tracking-[0.16em] text-ink-muted">
+            <span className="mr-1 flex items-center gap-1 font-mono text-micro font-bold uppercase tracking-[0.16em] text-ink-muted">
               <WandSparkles size={11} /> quick ideas
             </span>
             {ideas.map((idea) => {
@@ -244,7 +244,7 @@ export function ContentForms({
                   key={idea.label}
                   type="button"
                   onClick={() => loadIdea(idea)}
-                  className="group inline-flex min-h-[44px] items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-3 py-1.5 text-[11px] font-extrabold text-ink-dim transition-all hover:-translate-y-0.5 hover:border-ink hover:text-ink hover:shadow-brutal-sm active:translate-y-0 active:scale-95"
+                  className="group inline-flex min-h-[44px] items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-3 py-1.5 text-[11px] font-extrabold text-ink-dim transition-[transform,color,background-color,border-color,box-shadow] hover:-translate-y-0.5 hover:border-ink hover:text-ink hover:shadow-brutal-sm active:translate-y-0 active:scale-95"
                 >
                   <Ico size={12} className="text-accent2 transition-transform group-hover:scale-125" />
                   {idea.label}
@@ -507,7 +507,7 @@ export function ContentForms({
                     }}
                     onBlur={() => touch("gs1.domain")}
                     error={fieldError("gs1.domain")}
-                    placeholder="id.runapparel.com"
+                    placeholder="id.example.com"
                     tip="Your GS1 Digital Link resolver host (Sunrise 2027). We prepend https:// automatically."
                   />
                   <TextInput

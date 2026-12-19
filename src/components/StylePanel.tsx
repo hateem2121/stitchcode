@@ -321,7 +321,7 @@ export function StylePanel({
                       title={p.name}
                       aria-pressed={active}
                       onClick={() => patch({ fg: p.fg, bg: p.bg })}
-                      className={`flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] py-1.5 pl-2 pr-3 text-[11px] font-extrabold transition-all ${
+                      className={`flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] py-1.5 pl-2 pr-3 text-[11px] font-extrabold transition-[color,background-color,border-color,box-shadow] ${
                         active
                           ? "border-ink bg-ink text-bg shadow-brutal-accent"
                           : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
@@ -528,7 +528,7 @@ export function StylePanel({
                         type="button"
                         onClick={() => patch({ logoScale: p / 100 })}
                         aria-pressed={Math.round(style.logoScale * 100) === p}
-                        className={`min-h-[44px] min-w-[44px] cursor-pointer rounded-full border-[1.5px] px-3 py-1 font-mono text-[10.5px] font-bold transition-all ${
+                        className={`min-h-[44px] min-w-[44px] cursor-pointer rounded-full border-[1.5px] px-3 py-1 font-mono text-micro font-bold transition-[color,background-color,border-color,box-shadow] ${
                           Math.round(style.logoScale * 100) === p
                             ? "border-ink bg-ink text-surface shadow-brutal-accent"
                             : "border-line text-ink-muted hover:border-ink hover:text-ink"

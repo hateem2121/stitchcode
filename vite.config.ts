@@ -6,6 +6,8 @@ import tailwindcss from "@tailwindcss/vite";
 import {
   DEFAULT_SITE_URL,
   buildJsonLdGraph,
+  buildLlmsFullTxt,
+  buildLlmsTxt,
   buildSitemapXml,
   normalizeSiteUrl,
   serializeJsonLd,
@@ -67,12 +69,14 @@ function resolveConfiguredSiteUrl(config: ResolvedConfig): string {
 
 /**
  * Injects the single-source schema.org JSON-LD @graph into index.html and
- * emits sitemap.xml using the canonical site URL (while keeping `base: "./"`
- * intact for Electron and portable builds).
+ * emits sitemap.xml, llms.txt, and llms-full.txt using the canonical site URL
+ * and package version (while keeping `base: "./"` intact for Electron and
+ * portable builds).
  */
 function seoMetadataPlugin(): Plugin {
   let version = "0.0.0";
   let siteUrl = DEFAULT_SITE_URL;
+  let buildDate = new Date().toISOString().slice(0, 10);
   return {
     name: "stitchcode-seo-metadata",
     apply: "build",
@@ -81,6 +85,7 @@ function seoMetadataPlugin(): Plugin {
     },
     buildStart() {
       version = JSON.parse(readFileSync("./package.json", "utf8")).version;
+      buildDate = new Date().toISOString().slice(0, 10);
     },
     transformIndexHtml() {
       const jsonLd = serializeJsonLd(buildJsonLdGraph(version, siteUrl));
@@ -97,7 +102,17 @@ function seoMetadataPlugin(): Plugin {
       this.emitFile({
         type: "asset",
         fileName: "sitemap.xml",
-        source: buildSitemapXml(siteUrl),
+        source: buildSitemapXml(siteUrl, undefined, buildDate),
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: "llms.txt",
+        source: buildLlmsTxt(version, siteUrl),
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: "llms-full.txt",
+        source: buildLlmsFullTxt(version, siteUrl),
       });
     },
   };

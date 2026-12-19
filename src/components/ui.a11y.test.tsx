@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { Decode, Pill, Seg, SelectField, SliderRow, Tip, ToastProvider } from "./ui";
+import { Decode, Pill, Reveal, Seg, SelectField, SliderRow, Tip, ToastProvider } from "./ui";
 import { StylePanel } from "./StylePanel";
 import { PreviewPanel } from "./PreviewPanel";
 import { Anatomy } from "./Sections";
@@ -17,7 +17,7 @@ describe("Shared UI primitives accessibility", () => {
     vi.restoreAllMocks();
   });
 
-  it("Decode exposes static sr-only text without aria-label on outer span", () => {
+  it("Decode renders clean single-node heading text without dual sr-only/aria-hidden spans", () => {
     const { container } = render(
       <h2>
         <Decode text="Pick, style, print." />
@@ -26,16 +26,104 @@ describe("Shared UI primitives accessibility", () => {
 
     const heading = screen.getByRole("heading", { level: 2, name: "Pick, style, print." });
     expect(heading).toBeInTheDocument();
+    expect(heading.textContent).toBe("Pick, style, print.");
 
     const outerSpan = container.querySelector("h2 > span");
     expect(outerSpan).not.toBeNull();
     expect(outerSpan).not.toHaveAttribute("aria-label");
+    expect(outerSpan?.querySelector(".sr-only")).toBeNull();
+    expect(outerSpan?.querySelector('[aria-hidden="true"]')).toBeNull();
+    expect(outerSpan?.childNodes).toHaveLength(1);
+    expect(outerSpan?.firstChild?.nodeType).toBe(Node.TEXT_NODE);
+  });
 
-    const srSpan = outerSpan?.querySelector(".sr-only");
-    expect(srSpan).toHaveTextContent("Pick, style, print.");
+  it("Reveal keeps above-the-fold content visible and progressively reveals below-the-fold elements", () => {
+    const { container: aboveContainer } = render(
+      <Reveal>
+        <p>Above fold</p>
+      </Reveal>,
+    );
+    const aboveEl = aboveContainer.firstElementChild as HTMLElement;
+    expect(aboveEl).not.toHaveClass("reveal-pending");
 
-    const hiddenSpan = outerSpan?.querySelector('[aria-hidden="true"]');
-    expect(hiddenSpan).not.toBeNull();
+    let ioCallback: IntersectionObserverCallback | null = null;
+    const originalIO = window.IntersectionObserver;
+    const rectSpy = vi
+      .spyOn(HTMLElement.prototype, "getBoundingClientRect")
+      .mockReturnValue({
+        top: 1600,
+        bottom: 1800,
+        left: 0,
+        right: 300,
+        width: 300,
+        height: 200,
+        x: 0,
+        y: 1600,
+        toJSON: () => ({}),
+      });
+    window.IntersectionObserver = class MockIntersectionObserver {
+      constructor(cb: IntersectionObserverCallback) {
+        ioCallback = cb;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    } as unknown as typeof IntersectionObserver;
+
+    try {
+      const { container: belowContainer } = render(
+        <Reveal>
+          <p>Below fold</p>
+        </Reveal>,
+      );
+      const belowEl = belowContainer.firstElementChild as HTMLElement;
+      expect(belowEl).toHaveClass("reveal-pending");
+
+      act(() => {
+        ioCallback?.(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      });
+
+      expect(belowEl).not.toHaveClass("reveal-pending");
+      expect(belowEl).toHaveClass("is-in");
+
+      // Fallback timer ensures visibility if IntersectionObserver never fires
+      vi.useFakeTimers();
+      try {
+        const { container: slowContainer } = render(
+          <Reveal stagger>
+            <p>Slow IO item</p>
+          </Reveal>,
+        );
+        const slowEl = slowContainer.firstElementChild as HTMLElement;
+        expect(slowEl).toHaveClass("reveal-pending");
+
+        act(() => {
+          vi.advanceTimersByTime(1500);
+        });
+
+        expect(slowEl).not.toHaveClass("reveal-pending");
+      } finally {
+        vi.useRealTimers();
+      }
+
+      // Missing IntersectionObserver keeps content immediately visible
+      window.IntersectionObserver = undefined as unknown as typeof IntersectionObserver;
+      const { container: noIoContainer } = render(
+        <Reveal>
+          <p>No IO fallback</p>
+        </Reveal>,
+      );
+      expect(noIoContainer.firstElementChild).not.toHaveClass("reveal-pending");
+    } finally {
+      rectSpy.mockRestore();
+      window.IntersectionObserver = originalIO;
+    }
   });
 
   it("Tip renders a native button with default and custom aria-label and opens on activation", async () => {

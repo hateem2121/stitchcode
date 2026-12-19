@@ -46,7 +46,7 @@ describe("BatchPanel component", () => {
     // Pasting > 500 rows shows an explicit truncation warning
     const bigCsv = [
       "sku,url",
-      ...Array.from({ length: 505 }, (_, i) => `SKU-${i},https://stitchcode.run/${i}`),
+      ...Array.from({ length: 505 }, (_, i) => `SKU-${i},https://example.com/${i}`),
     ].join("\n");
     fireEvent.change(screen.getByLabelText(/CSV or TSV batch input/i), {
       target: { value: bigCsv },
@@ -57,8 +57,8 @@ describe("BatchPanel component", () => {
     const genSpy = vi.spyOn(batchMod, "generateBatchZip").mockResolvedValueOnce({
       zip: new Uint8Array([0x50, 0x4b, 0x05, 0x06]),
       results: [
-        { index: 1, filename: "ok-tag", payload: "https://stitchcode.run/1", status: "ok", decoded: "pass" },
-        { index: 2, filename: "bad-scan", payload: "https://stitchcode.run/2", status: "ok", decoded: "fail" },
+        { index: 1, filename: "ok-tag", payload: "https://example.com/1", status: "ok", decoded: "pass" },
+        { index: 2, filename: "bad-scan", payload: "https://example.com/2", status: "ok", decoded: "fail" },
       ],
     });
     fireEvent.click(screen.getByRole("button", { name: /Load 3-row demo/i }));

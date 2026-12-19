@@ -19,6 +19,7 @@ describe("payloads.ts", () => {
     it("uses the canonical SITE_URL instead of legacy qrsmith.studio", () => {
       expect(DEFAULT_FORMS.url).toBe(SITE_URL);
       expect(DEFAULT_FORMS.url).not.toContain("qrsmith.studio");
+      expect(DEFAULT_FORMS.gs1.domain).toBe("id.example.com");
     });
   });
 
@@ -451,7 +452,7 @@ describe("payloads.ts", () => {
       const issues = validate("gs1", {
         ...DEFAULT_FORMS,
         gs1: {
-          domain: "id.runapparel.com",
+          domain: "id.example.com",
           gtin: "9506000134359",
           cpv: "",
           lot: "",
@@ -464,7 +465,7 @@ describe("payloads.ts", () => {
 
     it("builds GS1 Digital Link URI with strict 01 -> 22 -> 10 -> 21 -> ?17= order", () => {
       const uri = buildGs1DigitalLink({
-        domain: "id.runapparel.com/",
+        domain: "id.example.com/",
         gtin: "9506000134352",
         cpv: "V2",
         lot: "LOT 42",
@@ -472,13 +473,13 @@ describe("payloads.ts", () => {
         expiry: "2027-12-31",
       });
       expect(uri).toBe(
-        "https://id.runapparel.com/01/09506000134352/22/V2/10/LOT%2042/21/SN%2F001?17=271231",
+        "https://id.example.com/01/09506000134352/22/V2/10/LOT%2042/21/SN%2F001?17=271231",
       );
       expect(
         buildPayload("gs1", {
           ...DEFAULT_FORMS,
           gs1: {
-            domain: "id.runapparel.com",
+            domain: "id.example.com",
             gtin: "9506000134352",
             cpv: "",
             lot: "BATCH-A",
@@ -486,7 +487,7 @@ describe("payloads.ts", () => {
             expiry: "",
           },
         }),
-      ).toBe("https://id.runapparel.com/01/09506000134352/10/BATCH-A");
+      ).toBe("https://id.example.com/01/09506000134352/10/BATCH-A");
     });
   });
 });
