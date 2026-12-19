@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, MotionConfig, animate } from "motion/react";
-import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
+import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock, Menu, X } from "lucide-react";
 import { sanitizeSvg } from "./lib/sanitizeSvg";
 import {
   THEMES,
@@ -143,8 +143,17 @@ export default function App() {
 /* ------------------------------------------------------------------ */
 /* Header with quick-theme selector                                    */
 /* ------------------------------------------------------------------ */
+const NAV_LINKS = [
+  ["Make a code", "#studio"],
+  ["Inside a code", "#anatomy"],
+  ["Tips", "#checklist"],
+  ["Questions", "#faq"],
+] as const;
+
 function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => void }) {
   const [progress, setProgress] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
+
   useEffect(() => {
     let raf = 0;
     const onScroll = () => {
@@ -162,69 +171,88 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
       window.removeEventListener("scroll", onScroll);
     };
   }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMenuOpen(false);
+    };
+    const onResize = () => {
+      if (window.innerWidth >= 1024) setMenuOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", onResize);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", onResize);
+    };
+  }, [menuOpen]);
+
   return (
-    <header className="relative sticky top-0 z-50 border-b-[1.5px] border-ink bg-bg/85 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-3 sm:px-8">
-        <a href="#top" className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-ink text-bg shadow-brutal-accent">
-            <QrCode size={19} />
+    <header className="sticky top-0 z-50 border-b-[1.5px] border-ink bg-bg/85 backdrop-blur-md">
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-3 lg:px-8">
+        <a href="#top" className="flex min-h-[36px] shrink-0 items-center gap-2 sm:gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-ink text-bg shadow-brutal-accent sm:h-9 sm:w-9">
+            <QrCode size={18} />
           </span>
           <span className="leading-none">
-            <span className="block font-display text-[16px] font-black tracking-tight">
+            <span className="block whitespace-nowrap font-display text-[13.5px] font-black tracking-tight sm:text-[16px]">
               RUN <span className="text-accent2">STITCH</span>CODE
             </span>
-            <span className="block font-mono text-[8.5px] font-bold uppercase tracking-[0.28em] text-ink-muted">
+            <span className="block whitespace-nowrap font-mono text-[7.5px] font-bold uppercase tracking-[0.2em] text-ink-muted sm:text-[8.5px] sm:tracking-[0.28em]">
               qr code studio
             </span>
           </span>
         </a>
 
-        <nav aria-label="Primary" className="hidden items-center gap-1.5 md:flex">
-          {[
-            ["Make a code", "#studio"],
-            ["Inside a code", "#anatomy"],
-            ["Tips", "#checklist"],
-            ["Questions", "#faq"],
-          ].map(([label, href]) => (
+        <nav aria-label="Primary" className="hidden items-center gap-1 lg:flex xl:gap-1.5">
+          {NAV_LINKS.map(([label, href]) => (
             <a
               key={href}
               href={href}
-              className="inline-flex min-h-[36px] items-center rounded-md px-3 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:text-accent2"
+              className="inline-flex min-h-[36px] items-center whitespace-nowrap rounded-md px-2.5 py-2 text-[11.5px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:text-accent2 xl:px-3 xl:text-[12px]"
             >
               {label}
             </a>
           ))}
         </nav>
 
-        <div className="flex items-center gap-3">
-          <Tele tone="ok" className="max-sm:hidden">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5 lg:gap-3">
+          <Tele tone="ok" className="whitespace-nowrap max-lg:hidden">
             <WifiOff size={11} /> 100% offline
           </Tele>
-          <div className="flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface p-1 shadow-brutal-sm">
+          <div className="flex items-center gap-1 rounded-full border-[1.5px] border-ink bg-surface p-1 shadow-brutal-sm sm:gap-1.5">
             {THEMES.map((t) => (
-              <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
-                <motion.button
-                  type="button"
-                  aria-label={`Switch to ${t.name} theme`}
-                  aria-pressed={theme === t.id}
-                  onClick={() => onTheme(t.id)}
-                  whileHover={{ scale: 1.12 }}
-                  whileTap={{ scale: 0.9 }}
-                  transition={{ type: "spring", stiffness: 500, damping: 24 }}
-                  className={`relative h-6 w-6 overflow-hidden rounded-full border-[1.5px] ${
-                    theme === t.id ? "border-ink ring-2 ring-accent ring-offset-1 ring-offset-bg" : "border-ink/40"
-                  }`}
-                  style={{
-                    background: `linear-gradient(135deg, ${t.bg} 0 50%, ${t.accent} 50% 100%)`,
-                  }}
-                >
-                  {theme === t.id && (
-                    <span className="absolute inset-0 flex items-center justify-center">
-                      <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.ink }} />
-                    </span>
-                  )}
-                </motion.button>
-              </Tip>
+              <span
+                key={t.id}
+                className={theme === t.id ? "inline-flex" : "inline-flex max-sm:hidden"}
+              >
+                <Tip text={`${t.name} · ${t.tag}`}>
+                  <motion.button
+                    type="button"
+                    aria-label={`Switch to ${t.name} theme`}
+                    aria-pressed={theme === t.id}
+                    onClick={() => onTheme(t.id)}
+                    whileHover={{ scale: 1.12 }}
+                    whileTap={{ scale: 0.9 }}
+                    transition={{ type: "spring", stiffness: 500, damping: 24 }}
+                    className={`relative h-6 w-6 overflow-hidden rounded-full border-[1.5px] ${
+                      theme === t.id
+                        ? "border-ink ring-2 ring-accent ring-offset-1 ring-offset-bg"
+                        : "border-ink/40"
+                    }`}
+                    style={{
+                      background: `linear-gradient(135deg, ${t.bg} 0 50%, ${t.accent} 50% 100%)`,
+                    }}
+                  >
+                    {theme === t.id && (
+                      <span className="absolute inset-0 flex items-center justify-center">
+                        <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.ink }} />
+                      </span>
+                    )}
+                  </motion.button>
+                </Tip>
+              </span>
             ))}
             <Tip text="Surprise me with a theme">
               <motion.button
@@ -237,14 +265,74 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                 whileHover={{ scale: 1.12, rotate: 12 }}
                 whileTap={{ scale: 0.9, rotate: -12 }}
                 transition={{ type: "spring", stiffness: 500, damping: 24 }}
-                className="ml-0.5 flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink"
+                className="flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink sm:ml-0.5"
               >
                 <Shuffle size={11} aria-hidden="true" />
               </motion.button>
             </Tip>
           </div>
+
+          <button
+            type="button"
+            aria-label={menuOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={menuOpen}
+            aria-controls="mobile-nav-menu"
+            onClick={() => setMenuOpen((o) => !o)}
+            className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-surface text-ink shadow-brutal-sm transition-colors hover:border-accent2 hover:text-accent2 lg:hidden"
+          >
+            {menuOpen ? <X size={17} aria-hidden="true" /> : <Menu size={17} aria-hidden="true" />}
+          </button>
         </div>
       </div>
+
+      {menuOpen && (
+        <div
+          id="mobile-nav-menu"
+          className="absolute inset-x-0 top-full border-b-[1.5px] border-ink bg-bg shadow-brutal-sm lg:hidden"
+        >
+          <nav aria-label="Mobile navigation" className="mx-auto flex max-w-6xl flex-col gap-1 px-4 py-3 sm:px-6">
+            {NAV_LINKS.map(([label, href]) => (
+              <a
+                key={href}
+                href={href}
+                onClick={() => setMenuOpen(false)}
+                className="inline-flex min-h-[40px] items-center whitespace-nowrap rounded-lg px-3 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:bg-surface2 hover:text-accent2"
+              >
+                {label}
+              </a>
+            ))}
+            <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2.5">
+              <Tele tone="ok" className="whitespace-nowrap">
+                <WifiOff size={11} /> 100% offline
+              </Tele>
+              <div className="flex items-center gap-1.5 sm:hidden" role="group" aria-label="All themes">
+                {THEMES.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    aria-label={`${t.name} theme`}
+                    aria-pressed={theme === t.id}
+                    onClick={() => onTheme(t.id)}
+                    className={`relative h-7 w-7 overflow-hidden rounded-full border-[1.5px] ${
+                      theme === t.id ? "border-ink ring-2 ring-accent ring-offset-1 ring-offset-bg" : "border-ink/40"
+                    }`}
+                    style={{
+                      background: `linear-gradient(135deg, ${t.bg} 0 50%, ${t.accent} 50% 100%)`,
+                    }}
+                  >
+                    {theme === t.id && (
+                      <span className="absolute inset-0 flex items-center justify-center">
+                        <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.ink }} />
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </nav>
+        </div>
+      )}
+
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 bottom-[-1.5px] h-[2.5px] origin-left bg-accent2"
@@ -871,7 +959,7 @@ function Workbench() {
               />
             </Reveal>
             {/* on desktop the live proof sits side-by-side with the style settings */}
-            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(380px,420px)] xl:grid-cols-[minmax(0,1fr)_440px]">
               <Reveal className="min-w-0">
                 <StylePanel
                   style={style}

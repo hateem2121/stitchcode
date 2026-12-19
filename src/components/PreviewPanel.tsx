@@ -651,44 +651,62 @@ export function PreviewPanel({
 
         {/* export */}
         <div className="p-5">
-          <div className="flex flex-col gap-2.5 sm:flex-row">
-            <Pill onClick={onDownloadPng} disabled={!effectiveMatrix} className="flex-1">
-              <Download size={15} aria-hidden="true" /> Save image
-            </Pill>
-            <Pill variant="dark" onClick={onDownloadSvg} disabled={!effectiveMatrix} className="flex-1">
-              <ImageIcon size={15} aria-hidden="true" /> Save SVG
-            </Pill>
-            <Pill
-              variant="ghost"
-              onClick={onCopy}
-              disabled={!effectiveMatrix}
-              title="Copy to clipboard"
-              aria-label="Copy QR code to clipboard"
-              className="px-4!"
+          <div className="space-y-2.5" data-testid="export-button-bar">
+            <div className="grid grid-cols-1 gap-2.5 min-[380px]:grid-cols-2">
+              <Pill
+                onClick={onDownloadPng}
+                disabled={!effectiveMatrix}
+                className="min-h-[42px] w-full whitespace-nowrap px-4!"
+              >
+                <Download size={15} className="shrink-0" aria-hidden="true" /> Save image
+              </Pill>
+              <Pill
+                variant="dark"
+                onClick={onDownloadSvg}
+                disabled={!effectiveMatrix}
+                className="min-h-[42px] w-full whitespace-nowrap px-4!"
+              >
+                <ImageIcon size={15} className="shrink-0" aria-hidden="true" /> Save SVG
+              </Pill>
+            </div>
+            <div
+              className={`grid gap-2.5 ${
+                canShare ? "grid-cols-1 min-[380px]:grid-cols-3" : "grid-cols-2"
+              }`}
             >
-              <Copy size={15} aria-hidden="true" />
-            </Pill>
-            {canShare && (
               <Pill
                 variant="ghost"
-                onClick={onShare}
+                onClick={onCopy}
                 disabled={!effectiveMatrix}
-                title="Send to a friend"
-                aria-label="Share QR code"
-                className="px-4!"
+                title="Copy to clipboard"
+                aria-label="Copy QR code to clipboard"
+                className="min-h-[40px] w-full whitespace-nowrap px-3!"
               >
-                <Share2 size={15} aria-hidden="true" />
+                <Copy size={15} className="shrink-0" aria-hidden="true" /> Copy
               </Pill>
-            )}
-            <Pill
-              variant="ghost"
-              onClick={() => setSheet(true)}
-              disabled={!effectiveMatrix}
-              title="Open a ready-to-print sheet"
-              aria-label="Print QR code"
-            >
-              <Printer size={15} aria-hidden="true" /> <span className="hidden sm:inline">Print it</span>
-            </Pill>
+              {canShare && (
+                <Pill
+                  variant="ghost"
+                  onClick={onShare}
+                  disabled={!effectiveMatrix}
+                  title="Send to a friend"
+                  aria-label="Share QR code"
+                  className="min-h-[40px] w-full whitespace-nowrap px-3!"
+                >
+                  <Share2 size={15} className="shrink-0" aria-hidden="true" /> Share
+                </Pill>
+              )}
+              <Pill
+                variant="ghost"
+                onClick={() => setSheet(true)}
+                disabled={!effectiveMatrix}
+                title="Open a ready-to-print sheet"
+                aria-label="Print QR code"
+                className="min-h-[40px] w-full whitespace-nowrap px-3!"
+              >
+                <Printer size={15} className="shrink-0" aria-hidden="true" /> Print it
+              </Pill>
+            </div>
           </div>
           {proMode && (
             <div className="mt-3 rounded-[12px] border-[1.5px] border-ink/25 bg-surface2/55 p-3">

@@ -92,7 +92,7 @@ export function StylePanel({
         </div>
 
         {/* colours */}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <ColorField label="Code colour" value={style.fg} onChange={(v) => patch({ fg: v })} />
           <div className={style.transparentBg ? "pointer-events-none opacity-45" : ""}>
             <ColorField label="Paper colour" value={style.bg} onChange={(v) => patch({ bg: v })} />

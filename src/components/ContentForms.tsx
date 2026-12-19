@@ -354,7 +354,7 @@ export function ContentForms({
 
             {type === "vcard" && (
               <>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <TextInput
                     label="First name"
                     value={forms.vcard.firstName}
@@ -389,7 +389,7 @@ export function ContentForms({
                   onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, title: v } }))}
                   placeholder="Chief Algorithm Officer"
                 />
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <TextInput
                     label="Phone"
                     type="tel"

@@ -328,7 +328,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
                     className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-1.5 text-[12.5px] font-semibold text-ink shadow-brutal-sm"
                   />
                 </div>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   <SelectField
                     label="GTIN column"
                     value={String(clampedCol(gs1GtinCol))}

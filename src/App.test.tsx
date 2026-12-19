@@ -289,4 +289,29 @@ describe("App component & progressive disclosure", () => {
     expect(screen.getByRole("button", { name: "Theme control" })).toBeInTheDocument();
     consoleError.mockRestore();
   });
+
+  it("toggles the compact mobile navigation menu and dismisses it on Escape", async () => {
+    render(<App />);
+    await act(async () => {});
+
+    const menuBtn = screen.getByRole("button", { name: "Open navigation menu" });
+    expect(menuBtn).toHaveAttribute("aria-expanded", "false");
+    expect(menuBtn).toHaveAttribute("aria-controls", "mobile-nav-menu");
+    expect(document.getElementById("mobile-nav-menu")).toBeNull();
+
+    fireEvent.click(menuBtn);
+    expect(screen.getByRole("button", { name: "Close navigation menu" })).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+    const mobileNav = screen.getByRole("navigation", { name: "Mobile navigation" });
+    expect(mobileNav).toBeInTheDocument();
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.getByRole("button", { name: "Open navigation menu" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(document.getElementById("mobile-nav-menu")).toBeNull();
+  }, 15_000);
 });
