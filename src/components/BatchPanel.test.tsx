@@ -72,4 +72,59 @@ describe("BatchPanel component", () => {
     createUrlSpy.mockRestore();
     revokeUrlSpy.mockRestore();
   });
+
+  it("exposes Variant and Expiry selectors in Batch GS1 mode, validates domain inline, and reports per-row expiry errors", async () => {
+    const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:batch-gs1");
+    const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+
+    render(
+      <ToastProvider>
+        <BatchPanel style={DEFAULT_STYLE} />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /GS1 hangtag demo/i }));
+    expect(screen.getByText(/Product variant/i)).toBeInTheDocument();
+    expect(screen.getByText(/Expiry date/i)).toBeInTheDocument();
+    expect(screen.queryByText(/AI 10|AI 21/i)).not.toBeInTheDocument();
+
+    // Clearing or entering an invalid domain shows an inline error immediately and disables export
+    const domainInput = screen.getByLabelText(/Brand website domain/i);
+    const buildBtn = screen.getByRole("button", { name: /Build & download ZIP/i });
+    expect(buildBtn).toBeEnabled();
+
+    fireEvent.change(domainInput, { target: { value: "" } });
+    expect(domainInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByRole("alert")).toHaveTextContent(/brand website domain/i);
+    expect(buildBtn).toBeDisabled();
+
+    fireEvent.change(domainInput, { target: { value: "not a domain" } });
+    expect(screen.getByRole("alert")).toHaveTextContent(/valid website domain/i);
+    expect(buildBtn).toBeDisabled();
+
+    // Restore valid domain and inject a row with an impossible calendar date
+    fireEvent.change(domainInput, { target: { value: "id.example.com" } });
+    expect(buildBtn).toBeEnabled();
+
+    const csvWithBadDate = [
+      "gtin,variant,lot,serial,expiry,caption",
+      "9506000134352,AW26,LOT42,SN0001,2028-02-29,SCAN HANGTAG",
+      "9506000134352,AW26,LOT42,SN0002,2027-02-30,SCAN HANGTAG",
+    ].join("\n");
+    fireEvent.change(screen.getByLabelText(/CSV or TSV batch input/i), {
+      target: { value: csvWithBadDate },
+    });
+
+    fireEvent.click(buildBtn);
+    await waitFor(() => {
+      expect(screen.getByText(/1 of 2 generated/i)).toBeInTheDocument();
+      expect(
+        screen.getByText("https://id.example.com/01/09506000134352/22/AW26/10/LOT42/21/SN0001?17=280229"),
+      ).toBeInTheDocument();
+      expect(screen.getByText(/valid calendar date/i)).toBeInTheDocument();
+    });
+
+    createUrlSpy.mockRestore();
+    revokeUrlSpy.mockRestore();
+  });
 });

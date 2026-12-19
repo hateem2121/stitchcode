@@ -252,6 +252,87 @@ describe("ContentForms component", () => {
     expect(screen.getByText(/should be 2/i)).toBeInTheDocument();
   });
 
+  it("shows plain-language GS1 labels, required cues, inline calendar error, and copyable wrapping URI preview", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      value: { writeText },
+      configurable: true,
+    });
+
+    const validForms: FormState = {
+      ...DEFAULT_FORMS,
+      gs1: {
+        domain: "id.runapparel.com",
+        gtin: "9506000134352",
+        cpv: "AW26",
+        lot: "LOT42",
+        serial: "SN0001",
+        expiry: "2028-02-29",
+      },
+    };
+    const { rerender } = render(
+      <ToastProvider>
+        <ContentForms
+          type="gs1"
+          setType={setType}
+          forms={validForms}
+          patch={patch}
+          proMode
+          validation={validateFields("gs1", validForms, "M")}
+        />
+      </ToastProvider>,
+    );
+
+    expect(
+      screen.getByText(/Create a retail product link that works with both store scanners and smartphone cameras/i),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /Brand website domain/i })).toHaveAttribute("aria-required", "true");
+    expect(screen.getByRole("textbox", { name: /Product barcode number \(GTIN\)/i })).toHaveAttribute(
+      "aria-required",
+      "true",
+    );
+    expect(screen.getByRole("textbox", { name: /Batch or lot number/i })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /Serial number/i })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /Product variant/i })).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: /Expiry date \(optional\)/i })).toBeInTheDocument();
+    expect(screen.queryByText(/AI 10|AI 17|AI 21|AI 22|Mod-10|Sunrise 2027/i)).not.toBeInTheDocument();
+
+    const expectedUri =
+      "https://id.runapparel.com/01/09506000134352/22/AW26/10/LOT42/21/SN0001?17=280229";
+    const previewCode = screen.getByText(expectedUri);
+    expect(previewCode.className).toContain("break-all");
+    expect(previewCode.className).not.toContain("truncate");
+
+    const copyBtn = screen.getByRole("button", { name: /Copy link/i });
+    fireEvent.click(copyBtn);
+    expect(writeText).toHaveBeenCalledWith(expectedUri);
+    expect(await screen.findByRole("button", { name: /Copied/i })).toBeInTheDocument();
+
+    // Entering an impossible date shows an inline error and hides the copyable URI preview
+    const invalidForms: FormState = {
+      ...validForms,
+      gs1: { ...validForms.gs1, expiry: "2027-02-30" },
+    };
+    rerender(
+      <ToastProvider>
+        <ContentForms
+          type="gs1"
+          setType={setType}
+          forms={invalidForms}
+          patch={patch}
+          proMode
+          validation={validateFields("gs1", invalidForms, "M")}
+        />
+      </ToastProvider>,
+    );
+
+    const expiryInput = screen.getByRole("textbox", { name: /Expiry date \(optional\)/i });
+    fireEvent.blur(expiryInput);
+    expect(expiryInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText(/valid calendar date/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Copy link/i })).not.toBeInTheDocument();
+  });
+
   it("renders semantic url, email, and tel input types across forms", () => {
     const { rerender } = render(
       <ToastProvider>
