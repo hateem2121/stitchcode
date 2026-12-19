@@ -36,6 +36,10 @@ export interface QRRenderOptions {
   frameStyle?: FrameStyle;
   /** Optional caption rendered inside the frame bar */
   frameText?: string;
+  /** Optional independent frame fill hex colour (defaults to `fg`) */
+  frameColor?: string;
+  /** Optional independent caption ink hex colour (defaults to automatic `frameCaptionInk`) */
+  frameTextColor?: string;
 }
 
 /**
@@ -622,6 +626,14 @@ export interface FrameLayout {
 
 const FRAME_CAPTION_CHAR_WIDTH = 0.62;
 
+function normalizeHexColor(v: string | undefined): string | null {
+  if (!v) return null;
+  const trimmed = v.trim();
+  if (!isValidHex(trimmed)) return null;
+  const h = trimmed.replace(/^#/, "").toLowerCase();
+  return `#${h.length === 3 ? h.split("").map((c) => c + c).join("") : h}`;
+}
+
 /**
  * Shared CTA frame geometry and caption sizing (in module units) used by SVG,
  * Canvas, and PDF renderers. Returns `null` when `frameStyle` is `"none"`.
@@ -636,14 +648,15 @@ export function computeFrameLayout(
   const rawCaption = (o.frameText ?? "SCAN ME").trim().slice(0, 32) || "SCAN ME";
   const caption = (captionTransform ? captionTransform(rawCaption).trim() : rawCaption) || "SCAN ME";
   const cornerRadius = Math.min(1.4, layout.barH * 0.25);
-  const ink = frameCaptionInk(o.fg, o.bg);
+  const fill = normalizeHexColor(o.frameColor) ?? o.fg;
+  const ink = normalizeHexColor(o.frameTextColor) ?? frameCaptionInk(fill, o.bg);
   const maxFontModules = layout.barH * 0.54;
   const fitFontModules = (layout.totalW * 0.86) / Math.max(1, caption.length * FRAME_CAPTION_CHAR_WIDTH);
   return {
     style,
     caption,
     cornerRadius,
-    fill: o.fg,
+    fill,
     ink,
     outer: { x: 0, y: 0, w: layout.totalW, h: layout.totalH },
     cutout: { x: layout.pad, y: layout.pad, w: layout.qrTotal, h: layout.qrTotal },

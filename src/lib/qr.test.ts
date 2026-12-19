@@ -967,6 +967,8 @@ describe("qr.ts", () => {
       const merged = { ...DEFAULT_STYLE, ...legacy };
       expect(merged.transparentBg).toBe(false);
       expect(merged.frameStyle).toBe("none");
+      expect(merged.frameColor).toBeNull();
+      expect(merged.frameTextColor).toBeNull();
       expect(merged.dotGain).toBe(0);
       expect(merged.pdfWidthMm).toBe(50);
     });
@@ -1035,6 +1037,92 @@ describe("qr.ts", () => {
         () => "   ",
       );
       expect(fallback!.caption).toBe("SCAN ME");
+    });
+
+    it("applies custom frameColor and frameTextColor across computeFrameLayout, SVG, and Canvas while keeping QR modules fg", async () => {
+      const m = createMatrix("https://stitchcode.run", "M");
+      const opts: QRRenderOptions = {
+        ...baseOpts,
+        fg: "#1c1c1a",
+        bg: "#ffffff",
+        frameStyle: "bottom",
+        frameText: "VIEW MENU",
+        frameColor: "#c22e12",
+        frameTextColor: "#fff6f0",
+      };
+
+      const layout = layoutMetrics(m.size, opts.margin, "bottom");
+      const frame = computeFrameLayout(opts, layout);
+      expect(frame?.fill).toBe("#c22e12");
+      expect(frame?.ink).toBe("#fff6f0");
+
+      // SVG uses fg for QR modules, custom frameColor for frame path, and custom frameTextColor for caption text
+      const svg = renderSVG(m, opts, 512);
+      expect(svg).toContain('fill="#1c1c1a"');
+      expect(svg).toContain('<path fill="#c22e12"');
+      expect(svg).toContain('fill="#fff6f0" text-anchor="middle"');
+
+      // Canvas uses custom frameColor for frame fill and custom frameTextColor for caption text
+      const fillStylesUsed: string[] = [];
+      let textFillStyle = "";
+      const spyCtx = {
+        _fill: "#000000",
+        get fillStyle() {
+          return this._fill;
+        },
+        set fillStyle(v: string) {
+          this._fill = v;
+          fillStylesUsed.push(v);
+        },
+        font: "",
+        textAlign: "center",
+        textBaseline: "middle",
+        fillRect() {},
+        beginPath() {},
+        arc() {},
+        roundRect() {},
+        fill() {},
+        fillText() {
+          textFillStyle = this._fill;
+        },
+      };
+      const spy = vi
+        .spyOn(HTMLCanvasElement.prototype, "getContext")
+        .mockReturnValue(spyCtx as unknown as CanvasRenderingContext2D);
+      try {
+        await renderCanvas(m, opts, 512);
+      } finally {
+        spy.mockRestore();
+      }
+      expect(fillStylesUsed).toContain("#1c1c1a");
+      expect(fillStylesUsed).toContain("#c22e12");
+      expect(textFillStyle).toBe("#fff6f0");
+
+      // Invalid hex strings fall back safely to fg and auto frameCaptionInk (and never inject raw attributes)
+      const invalidLayout = computeFrameLayout(
+        {
+          ...opts,
+          frameColor: '" onload="alert(1)',
+          frameTextColor: "not-a-hex",
+        },
+        layout,
+      );
+      expect(invalidLayout?.fill).toBe("#1c1c1a");
+      expect(invalidLayout?.ink).toBe("#ffffff");
+
+      // 3-digit hex normalizes to 6-digit lowercase and auto ink computes against frame fill (not fg)
+      const lightFrame = computeFrameLayout(
+        {
+          ...opts,
+          fg: "#1c1c1a",
+          bg: "#ffffff",
+          frameColor: "#ff0",
+          frameTextColor: undefined,
+        },
+        layout,
+      );
+      expect(lightFrame?.fill).toBe("#ffff00");
+      expect(lightFrame?.ink).toBe("#1c1c1a");
     });
   });
 });
