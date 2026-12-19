@@ -696,15 +696,31 @@ export function PreviewPanel({
                 <Share2 size={15} aria-hidden="true" />
               </Pill>
             )}
-            <Pill
-              variant="ghost"
-              onClick={() => setSheet(true)}
-              disabled={!effectiveMatrix}
-              title="Open a ready-to-print sheet"
-              aria-label="Print QR code"
+            <RadixDialog.Root
+              open={sheet && Boolean(effectiveMatrix)}
+              onOpenChange={setSheet}
             >
-              <Printer size={15} aria-hidden="true" /> <span className="hidden sm:inline">Print it</span>
-            </Pill>
+              <RadixDialog.Trigger asChild>
+                <Pill
+                  variant="ghost"
+                  disabled={!effectiveMatrix}
+                  title="Open a ready-to-print sheet"
+                  aria-label="Print QR code"
+                >
+                  <Printer size={15} aria-hidden="true" /> <span className="hidden sm:inline">Print it</span>
+                </Pill>
+              </RadixDialog.Trigger>
+              {effectiveMatrix && (
+                <PrintSheet
+                  onOpenChange={setSheet}
+                  matrix={effectiveMatrix}
+                  style={style}
+                  payload={payload}
+                  logoGrid={logoGrid}
+                  logoN={logoN}
+                />
+              )}
+            </RadixDialog.Root>
           </div>
           {proMode && (
             <div className="mt-3 rounded-[12px] border-[1.5px] border-ink/25 bg-surface2/55 p-3">
@@ -773,18 +789,6 @@ export function PreviewPanel({
           )}
         </div>
       </IndustrialCard>
-
-      {effectiveMatrix && (
-        <PrintSheet
-          open={sheet}
-          onOpenChange={setSheet}
-          matrix={effectiveMatrix}
-          style={style}
-          payload={payload}
-          logoGrid={logoGrid}
-          logoN={logoN}
-        />
-      )}
     </div>
   );
 }
@@ -800,7 +804,6 @@ const TICKS = [
 ];
 
 function PrintSheet({
-  open,
   onOpenChange,
   matrix,
   style,
@@ -808,7 +811,6 @@ function PrintSheet({
   logoGrid,
   logoN,
 }: {
-  open: boolean;
   onOpenChange: (open: boolean) => void;
   matrix: QRMatrix;
   style: StyleState;
@@ -848,15 +850,14 @@ function PrintSheet({
 
   /* Radix Dialog: real focus trap + focus restore + Escape handling */
   return (
-    <RadixDialog.Root open={open} onOpenChange={onOpenChange}>
-      <RadixDialog.Portal>
-        <RadixDialog.Overlay className="print-backdrop fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]" />
-        <RadixDialog.Content
-          onClick={(e) => {
-            if (e.target === e.currentTarget) onOpenChange(false);
-          }}
-          className="print-overlay fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-none"
-        >
+    <RadixDialog.Portal>
+      <RadixDialog.Overlay className="print-backdrop fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]" />
+      <RadixDialog.Content
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onOpenChange(false);
+        }}
+        className="print-overlay fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-none"
+      >
           <RadixDialog.Title className="sr-only">Print proof sheet</RadixDialog.Title>
           <RadixDialog.Description className="sr-only">
             Paper-size proof of your QR code with a minimum-size scan check.
@@ -937,7 +938,6 @@ function PrintSheet({
           </div>
         </RadixDialog.Content>
       </RadixDialog.Portal>
-    </RadixDialog.Root>
   );
 }
 

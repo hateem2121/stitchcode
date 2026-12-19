@@ -7,9 +7,10 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type Ref,
 } from "react";
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, type HTMLMotionProps } from "motion/react";
 import { Select as RadixSelect, Tooltip as RadixTooltip } from "radix-ui";
 import { Check, ChevronDown, Info, TriangleAlert, CircleCheck, X } from "lucide-react";
 import { isValidHex } from "../lib/qr";
@@ -155,25 +156,23 @@ export function Reveal({
 /* ------------------------------------------------------------------ */
 export function Pill({
   children,
-  onClick,
+  ref,
   variant = "primary",
   className = "",
   disabled,
   type = "button",
-  title,
-  "aria-label": ariaLabel,
-  "aria-pressed": ariaPressed,
+  ...rest
 }: {
   children: ReactNode;
-  onClick?: () => void;
+  ref?: Ref<HTMLButtonElement>;
   variant?: "primary" | "dark" | "ghost";
   className?: string;
   disabled?: boolean;
-  type?: "button" | "submit";
-  title?: string;
-  "aria-label"?: string;
-  "aria-pressed"?: boolean;
-}) {
+  type?: "button" | "submit" | "reset";
+} & Omit<
+  HTMLMotionProps<"button">,
+  "children" | "className" | "disabled" | "ref" | "type"
+>) {
   const reduced = usePrefersReducedMotion();
   const base =
     "inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[13px] font-extrabold uppercase tracking-[0.08em] border-[1.5px] border-ink transition-colors select-none";
@@ -184,12 +183,10 @@ export function Pill({
   }[variant];
   return (
     <motion.button
+      {...rest}
+      ref={ref}
       type={type}
-      title={title}
-      aria-label={ariaLabel}
-      aria-pressed={ariaPressed}
       disabled={disabled}
-      onClick={onClick}
       whileHover={disabled || reduced ? undefined : { scale: 1.03, y: -1 }}
       whileTap={disabled || reduced ? undefined : { scale: 0.96 }}
       transition={{ type: "spring", stiffness: 400, damping: 25 }}
