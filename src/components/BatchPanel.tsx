@@ -23,9 +23,9 @@ import { IndustrialCard, Pill, Seg, SelectField, Tele, useToast } from "./ui";
 
 const DEMO_CSV = [
   "sku,url,caption",
-  "TEE-BLK-S,https://stitchcode.run/tag/TEE-BLK-S,SCAN FOR CARE",
-  "TEE-BLK-M,https://stitchcode.run/tag/TEE-BLK-M,SCAN FOR CARE",
-  "HOODIE-OLV-L,https://stitchcode.run/tag/HOODIE-OLV-L,AUTHENTICITY",
+  "TEE-BLK-S,https://example.com/tag/TEE-BLK-S,SCAN FOR CARE",
+  "TEE-BLK-M,https://example.com/tag/TEE-BLK-M,SCAN FOR CARE",
+  "HOODIE-OLV-L,https://example.com/tag/HOODIE-OLV-L,AUTHENTICITY",
 ].join("\n");
 
 const DEMO_GS1_CSV = [
@@ -48,7 +48,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
   const [payloadCol, setPayloadCol] = useState(1);
   const [filenameCol, setFilenameCol] = useState<string>("0");
   const [captionCol, setCaptionCol] = useState<string>("none");
-  const [gs1Domain, setGs1Domain] = useState("id.runapparel.com");
+  const [gs1Domain, setGs1Domain] = useState("id.example.com");
   const [gs1GtinCol, setGs1GtinCol] = useState(0);
   const [gs1LotCol, setGs1LotCol] = useState<string>("1");
   const [gs1SerialCol, setGs1SerialCol] = useState<string>("2");
@@ -231,7 +231,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
           }}
           rows={5}
           aria-label="CSV or TSV batch input"
-          placeholder={"sku,url,caption\nSKU-001,https://stitchcode.run/001,SCAN ME"}
+          placeholder={"sku,url,caption\nSKU-001,https://example.com/001,SCAN ME"}
           className="w-full rounded-[12px] border-[1.5px] border-ink bg-surface px-3.5 py-2.5 font-mono text-[12px] font-medium text-ink placeholder:text-ink-muted/60 shadow-brutal-sm focus:shadow-brutal"
         />
 
@@ -324,7 +324,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
                   <input
                     value={gs1Domain}
                     onChange={(e) => setGs1Domain(e.target.value)}
-                    placeholder="id.runapparel.com"
+                    placeholder="id.example.com"
                     className="w-full rounded-full border-[1.5px] border-ink bg-surface px-4 py-1.5 text-[12.5px] font-semibold text-ink shadow-brutal-sm"
                   />
                 </div>
@@ -427,12 +427,12 @@ export function BatchPanel({ style }: { style: StyleState }) {
                     )}
                     <span className="font-mono font-bold text-ink">{r.filename}</span>
                     {scanFail && (
-                      <span className="shrink-0 rounded-full border border-danger/40 bg-danger/10 px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase text-danger">
+                      <span className="shrink-0 rounded-full border border-danger/40 bg-danger/10 px-2 py-0.5 font-mono text-micro font-bold uppercase text-danger">
                         scan failed
                       </span>
                     )}
                     {scanErr && (
-                      <span className="shrink-0 rounded-full border border-warn/40 bg-warn/10 px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase text-warn">
+                      <span className="shrink-0 rounded-full border border-warn/40 bg-warn/10 px-2 py-0.5 font-mono text-micro font-bold uppercase text-warn">
                         scan n/a
                       </span>
                     )}

@@ -1,7 +1,7 @@
 {
   "name": "RUN STITCHCODE — QR Code Studio",
   "short_name": "Stitchcode",
-  "description": "A 100% offline QR code studio. Stitch a logo into the matrix, proof it on real print materials, and export PNG or SVG — everything stays on your device.",
+  "description": "A 100% offline QR code studio. Stitch a logo into the matrix, proof it on real print materials, and export PNG, SVG, Vector PDF, or batch ZIPs — everything stays on your device.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
