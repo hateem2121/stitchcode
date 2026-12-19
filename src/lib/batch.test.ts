@@ -315,4 +315,33 @@ describe("batch.ts", () => {
     expect(pdf1).toContain("BT\n1 1 1 rg\n");
     expect(pdf1).toContain("(VIEW MENU) Tj");
   });
+
+  it("generates valid EPS files + manifest.csv in ZIP using pdfWidthMm and pdfCropMarks", async () => {
+    const rows = [
+      ["sku-a", "https://example.com/a"],
+      ["sku-b", "https://example.com/b"],
+    ];
+    const mapping: BatchMapping = {
+      mode: "raw",
+      payloadCol: 1,
+      filenameCol: 0,
+      captionCol: null,
+    };
+    const { zip, results } = await generateBatchZip(
+      rows,
+      mapping,
+      { ...DEFAULT_STYLE, pdfWidthMm: 45, pdfCropMarks: false },
+      { format: "eps", verifyDecode: false },
+    );
+    expect(results).toHaveLength(2);
+    expect(results.every((r) => r.status === "ok")).toBe(true);
+
+    const entries = unzipSync(zip);
+    expect(Object.keys(entries).sort()).toEqual(["manifest.csv", "sku-a.eps", "sku-b.eps"]);
+    const epsText = strFromU8(entries["sku-a.eps"]);
+    expect(epsText.startsWith("%!PS-Adobe-3.0 EPSF-3.0\n")).toBe(true);
+    expect(epsText.trimEnd().endsWith("%%EOF")).toBe(true);
+    const hiRes = epsText.match(/%%HiResBoundingBox: 0 0 ([0-9.]+) ([0-9.]+)/);
+    expect(Number(hiRes![1])).toBeCloseTo((45 * 72) / 25.4, 2);
+  });
 });

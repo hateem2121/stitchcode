@@ -4,9 +4,16 @@ import type { ECLevel, DotStyle, CornerStyle, LogoEdge, FrameStyle } from "../li
 import { contrastRatio, EC_INFO, frameCaptionInk, INLAY_AREA_SAFE, INLAY_AREA_WARN, isValidHex } from "../lib/qr";
 import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
 import { sanitizePdfText } from "../lib/pdf";
-import type { StyleState } from "../lib/style";
+import {
+  clampExportPx,
+  MAX_EXPORT_PX,
+  MIN_EXPORT_PX,
+  type StyleState,
+} from "../lib/style";
 import { SAMPLE_LOGO_URL } from "../lib/sample";
 import { ColorField, IndustrialCard, Pill, Seg, SelectField, SliderRow, Tele, Tip, useToast } from "./ui";
+
+const EXPORT_PX_PRESETS = [256, 512, 1024, 2048, 4096] as const;
 
 const PRESETS: Array<{ name: string; fg: string; bg: string }> = [
   { name: "Classic black", fg: "#1c1c1a", bg: "#ffffff" },
@@ -51,7 +58,23 @@ export function StylePanel({
   const mixStyleId = useId();
   const logoEdgeId = useId();
   const frameStyleId = useId();
+  const exportPxInputId = useId();
+  const safeExportPx = clampExportPx(style.exportPx);
+  const [pxDraft, setPxDraft] = useState(String(safeExportPx));
+  const [prevExportPx, setPrevExportPx] = useState(safeExportPx);
+  if (prevExportPx !== safeExportPx) {
+    setPrevExportPx(safeExportPx);
+    setPxDraft(String(safeExportPx));
+  }
+  const exportPrintCm = ((safeExportPx / 300) * 2.54).toFixed(1);
   const patch = (p: Partial<StyleState>) => setStyle((s) => ({ ...s, ...p }));
+
+  const commitExportPx = (raw: string) => {
+    const parsed = parseInt(raw, 10);
+    const next = Number.isFinite(parsed) ? clampExportPx(parsed) : safeExportPx;
+    setPxDraft(String(next));
+    patch({ exportPx: next });
+  };
 
   const applyLogo = (logo: string, doneMsg: string) => {
     /* Stitch needs no extra redundancy; Inlay erases data, so raise to H */
@@ -534,7 +557,7 @@ export function StylePanel({
                       </div>
                       {sanitizePdfText(style.frameText).hadUnsupportedChars && (
                         <p className="mt-1.5 text-[10.5px] font-bold text-warn">
-                          PDF captions use Latin-1 Helvetica — emoji/non-Latin characters appear in PNG/SVG only.
+                          PDF/EPS captions use Latin-1 Helvetica — emoji/non-Latin characters appear in PNG/SVG only.
                         </p>
                       )}
                     </div>
@@ -610,19 +633,84 @@ export function StylePanel({
         )}
 
         {/* export size */}
-        <div className="mt-5">
-          <SelectField<string>
-            label="Picture size for saving"
-            tip="How big the picture you save will be. 1024 is perfect for printing, 2048 for really big posters."
-            value={String(style.exportPx)}
-            onChange={(v) => patch({ exportPx: Number(v) })}
-            options={[
-              { value: "256", label: "256 px — small screens" },
-              { value: "512", label: "512 px — web & small print" },
-              { value: "1024", label: "1024 px — printing (best)" },
-              { value: "2048", label: "2048 px — big posters" },
-            ]}
+        <div className="mt-5 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label
+              htmlFor={exportPxInputId}
+              className="flex items-center gap-1.5 text-[12px] font-bold text-ink-dim"
+            >
+              Picture size for saving
+              <Tip
+                label="Picture size for saving"
+                text="Output pixel dimensions for PNG export (128–4096 px). 1024 px is great for everyday printing; 2048–4096 px is ideal for large posters."
+              />
+            </label>
+            <div className="flex items-center gap-2">
+              <div className="inline-flex items-center rounded-[10px] border-[1.5px] border-ink bg-surface px-2.5 py-1 shadow-brutal-sm focus-within:outline-2 focus-within:outline-ink focus-within:outline-offset-2">
+                <input
+                  id={exportPxInputId}
+                  type="number"
+                  inputMode="numeric"
+                  min={MIN_EXPORT_PX}
+                  max={MAX_EXPORT_PX}
+                  step={1}
+                  value={pxDraft}
+                  onChange={(e) => {
+                    const raw = e.target.value;
+                    setPxDraft(raw);
+                    const parsed = parseInt(raw, 10);
+                    if (Number.isFinite(parsed)) {
+                      if (parsed >= MIN_EXPORT_PX && parsed <= MAX_EXPORT_PX) {
+                        patch({ exportPx: parsed });
+                      } else if (parsed > MAX_EXPORT_PX) {
+                        patch({ exportPx: MAX_EXPORT_PX });
+                      }
+                    }
+                  }}
+                  onBlur={() => commitExportPx(pxDraft)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") commitExportPx(pxDraft);
+                  }}
+                  aria-label="Picture size in pixels"
+                  className="w-14 bg-transparent p-0 text-right font-mono text-[12.5px] font-bold text-ink focus:outline-none"
+                />
+                <span className="ml-1 font-mono text-[11px] font-bold text-ink-muted">px</span>
+              </div>
+              <span className="font-mono text-[11px] font-semibold text-ink-muted">
+                {exportPrintCm} cm at 300 DPI
+              </span>
+            </div>
+          </div>
+          <input
+            type="range"
+            aria-label="Picture size slider"
+            min={MIN_EXPORT_PX}
+            max={MAX_EXPORT_PX}
+            step={1}
+            value={safeExportPx}
+            onChange={(e) => patch({ exportPx: clampExportPx(Number(e.target.value)) })}
+            className="qr-slider h-7 w-full cursor-pointer appearance-none rounded-full bg-transparent"
           />
+          <div className="flex flex-wrap items-center gap-1.5">
+            {EXPORT_PX_PRESETS.map((px) => {
+              const active = safeExportPx === px;
+              return (
+                <button
+                  key={px}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => patch({ exportPx: px })}
+                  className={`min-h-[26px] rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-micro font-bold transition-colors ${
+                    active
+                      ? "border-ink bg-ink text-bg"
+                      : "border-line bg-surface text-ink-muted hover:border-ink hover:text-ink"
+                  }`}
+                >
+                  {px}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     </IndustrialCard>

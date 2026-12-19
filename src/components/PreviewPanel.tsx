@@ -12,8 +12,13 @@ import {
   renderSVG,
 } from "../lib/qr";
 import { renderPDF } from "../lib/pdf";
+import { renderEPS } from "../lib/eps";
 import {
+  clampExportPx,
+  clampPrintWidthMm,
   exportMargin,
+  MAX_PRINT_WIDTH_MM,
+  MIN_PRINT_WIDTH_MM,
   toExportRenderOptions,
   toRenderOptions,
   verifyQRCanvasDecode,
@@ -335,12 +340,29 @@ export function PreviewPanel({
   const verified =
     effectiveMatrix !== null && totalChecks > 0 && totalPassed === totalChecks;
 
-  const modulePx = effectiveMatrix ? style.exportPx / (effectiveMatrix.size + style.margin * 2) : 0;
-  const printCm = ((style.exportPx / 300) * 2.54).toFixed(1);
+  const safeExportPx = clampExportPx(style.exportPx);
+  const safePdfWidthMm = clampPrintWidthMm(style.pdfWidthMm);
+  const [mmDraft, setMmDraft] = useState(String(safePdfWidthMm));
+  const [prevPdfWidthMm, setPrevPdfWidthMm] = useState(safePdfWidthMm);
+  if (prevPdfWidthMm !== safePdfWidthMm) {
+    setPrevPdfWidthMm(safePdfWidthMm);
+    setMmDraft(String(safePdfWidthMm));
+  }
+
+  const commitPdfWidthMm = (raw: string) => {
+    if (!setStyle) return;
+    const parsed = parseInt(raw, 10);
+    const next = Number.isFinite(parsed) ? clampPrintWidthMm(parsed) : safePdfWidthMm;
+    setMmDraft(String(next));
+    setStyle((s) => ({ ...s, pdfWidthMm: next }));
+  };
+
+  const modulePx = effectiveMatrix ? safeExportPx / (effectiveMatrix.size + style.margin * 2) : 0;
+  const printCm = ((safeExportPx / 300) * 2.54).toFixed(1);
 
   const doPng = async (): Promise<Blob | null> => {
     if (!effectiveMatrix) return null;
-    const canvas = await renderCanvas(effectiveMatrix, exportOpts(), style.exportPx);
+    const canvas = await renderCanvas(effectiveMatrix, exportOpts(), safeExportPx);
     return canvasToBlob(canvas);
   };
 
@@ -350,7 +372,7 @@ export function PreviewPanel({
       const blob = await doPng();
       if (!blob) return;
       downloadBlob(blob, `${filenameBase}.png`);
-      toast("success", `PNG saved at ${style.exportPx} × ${style.exportPx}px`);
+      toast("success", `PNG saved at ${safeExportPx} × ${safeExportPx}px`);
     } catch {
       toast("error", "PNG export failed — try again");
     }
@@ -358,7 +380,7 @@ export function PreviewPanel({
 
   const onDownloadSvg = () => {
     if (!effectiveMatrix) return;
-    const blob = new Blob([renderSVG(effectiveMatrix, exportOpts(), style.exportPx)], {
+    const blob = new Blob([renderSVG(effectiveMatrix, exportOpts(), safeExportPx)], {
       type: "image/svg+xml",
     });
     downloadBlob(blob, `${filenameBase}.svg`);
@@ -369,7 +391,7 @@ export function PreviewPanel({
     if (!effectiveMatrix) return;
     try {
       const pdfBytes = renderPDF(effectiveMatrix, exportOpts(), {
-        widthMm: style.pdfWidthMm,
+        widthMm: safePdfWidthMm,
         cropMarks: style.pdfCropMarks,
       });
       const copy = new Uint8Array(pdfBytes.byteLength);
@@ -377,10 +399,29 @@ export function PreviewPanel({
       downloadBlob(new Blob([copy], { type: "application/pdf" }), `${filenameBase}.pdf`);
       toast(
         "success",
-        `Vector PDF saved at ${style.pdfWidthMm} mm${style.pdfCropMarks ? " + crop marks" : ""}`,
+        `Vector PDF saved at ${safePdfWidthMm} mm${style.pdfCropMarks ? " + crop marks" : ""}`,
       );
     } catch {
       toast("error", "PDF export failed — try again");
+    }
+  };
+
+  const onDownloadEps = () => {
+    if (!effectiveMatrix) return;
+    try {
+      const epsBytes = renderEPS(effectiveMatrix, exportOpts(), {
+        widthMm: safePdfWidthMm,
+        cropMarks: style.pdfCropMarks,
+      });
+      const copy = new Uint8Array(epsBytes.byteLength);
+      copy.set(epsBytes);
+      downloadBlob(new Blob([copy], { type: "application/postscript" }), `${filenameBase}.eps`);
+      toast(
+        "success",
+        `Vector EPS saved at ${safePdfWidthMm} mm${style.pdfCropMarks ? " + crop marks" : ""}`,
+      );
+    } catch {
+      toast("error", "EPS export failed — try again");
     }
   };
 
@@ -393,6 +434,17 @@ export function PreviewPanel({
       toast("success", "Image copied to clipboard");
     } catch {
       toast("error", "Clipboard blocked — use Download instead");
+    }
+  };
+
+  const onCopySvg = async () => {
+    if (!effectiveMatrix) return;
+    try {
+      const svg = renderSVG(effectiveMatrix, exportOpts(), safeExportPx);
+      await navigator.clipboard.writeText(svg);
+      toast("success", "SVG copied to clipboard");
+    } catch {
+      toast("error", "Clipboard blocked — use Save SVG instead");
     }
   };
 
@@ -575,7 +627,7 @@ export function PreviewPanel({
           <div className="grid grid-cols-2 gap-2 px-5 pt-3">
             <SpecCell
               label="Size when saved"
-              value={`${style.exportPx} px`}
+              value={`${safeExportPx} px`}
               hint={`prints about ${printCm} cm wide`}
             />
             <SpecCell label="Each tiny square" value={`${modulePx.toFixed(1)} px`} hint="this small on a screen" />
@@ -695,105 +747,165 @@ export function PreviewPanel({
 
         {/* export */}
         <div className="px-5 py-4">
-          <div className="flex flex-col gap-2.5 sm:flex-row">
-            <Pill onClick={onDownloadPng} disabled={!effectiveMatrix} className="flex-1">
-              <Download size={15} aria-hidden="true" /> Save image
-            </Pill>
-            <Pill variant="dark" onClick={onDownloadSvg} disabled={!effectiveMatrix} className="flex-1">
-              <ImageIcon size={15} aria-hidden="true" /> Save SVG
-            </Pill>
-            <Pill
-              variant="ghost"
-              onClick={onCopy}
-              disabled={!effectiveMatrix}
-              title="Copy to clipboard"
-              aria-label="Copy QR code to clipboard"
-              className="px-4!"
-            >
-              <Copy size={15} aria-hidden="true" />
-            </Pill>
-            {canShare && (
+          <div className="space-y-2.5">
+            {/* Row 1: Primary downloads */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <Pill onClick={onDownloadPng} disabled={!effectiveMatrix} className="w-full px-3!">
+                <Download size={15} aria-hidden="true" /> Save image
+              </Pill>
+              <Pill variant="dark" onClick={onDownloadSvg} disabled={!effectiveMatrix} className="w-full px-3!">
+                <ImageIcon size={15} aria-hidden="true" /> Save SVG
+              </Pill>
+            </div>
+            {/* Row 2: Utility pills (Copy PNG, Copy SVG, Print it, optional Share) */}
+            <div className={`grid gap-2 ${canShare ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3"}`}>
               <Pill
                 variant="ghost"
-                onClick={onShare}
+                onClick={onCopy}
                 disabled={!effectiveMatrix}
-                title="Send to a friend"
-                aria-label="Share QR code"
-                className="px-4!"
+                title="Copy to clipboard"
+                aria-label="Copy QR code to clipboard"
+                className="w-full px-2.5! py-2! text-[11px]!"
               >
-                <Share2 size={15} aria-hidden="true" />
+                <Copy size={13} aria-hidden="true" /> Copy PNG
               </Pill>
-            )}
-            <RadixDialog.Root
-              open={sheet && Boolean(effectiveMatrix)}
-              onOpenChange={setSheet}
-            >
-              <RadixDialog.Trigger asChild>
+              <Pill
+                variant="ghost"
+                onClick={onCopySvg}
+                disabled={!effectiveMatrix}
+                title="Copy SVG markup to clipboard"
+                aria-label="Copy SVG to clipboard"
+                className="w-full px-2.5! py-2! text-[11px]!"
+              >
+                <Copy size={13} aria-hidden="true" /> Copy SVG
+              </Pill>
+              <RadixDialog.Root
+                open={sheet && Boolean(effectiveMatrix)}
+                onOpenChange={setSheet}
+              >
+                <RadixDialog.Trigger asChild>
+                  <Pill
+                    variant="ghost"
+                    disabled={!effectiveMatrix}
+                    title="Open a ready-to-print sheet"
+                    aria-label="Print QR code"
+                    className="w-full px-2.5! py-2! text-[11px]!"
+                  >
+                    <Printer size={13} aria-hidden="true" /> Print it
+                  </Pill>
+                </RadixDialog.Trigger>
+                {effectiveMatrix && (
+                  <PrintSheet
+                    onOpenChange={setSheet}
+                    matrix={effectiveMatrix}
+                    style={style}
+                    payload={payload}
+                    logoGrid={logoGrid}
+                    logoN={logoN}
+                  />
+                )}
+              </RadixDialog.Root>
+              {canShare && (
                 <Pill
                   variant="ghost"
+                  onClick={onShare}
                   disabled={!effectiveMatrix}
-                  title="Open a ready-to-print sheet"
-                  aria-label="Print QR code"
+                  title="Send to a friend"
+                  aria-label="Share QR code"
+                  className="w-full px-2.5! py-2! text-[11px]!"
                 >
-                  <Printer size={15} aria-hidden="true" /> <span className="hidden sm:inline">Print it</span>
+                  <Share2 size={13} aria-hidden="true" /> Share
                 </Pill>
-              </RadixDialog.Trigger>
-              {effectiveMatrix && (
-                <PrintSheet
-                  onOpenChange={setSheet}
-                  matrix={effectiveMatrix}
-                  style={style}
-                  payload={payload}
-                  logoGrid={logoGrid}
-                  logoN={logoN}
-                />
               )}
-            </RadixDialog.Root>
+            </div>
           </div>
           {proMode && (
             <div className="mt-3 rounded-[12px] border-[1.5px] border-ink/25 bg-surface2/55 p-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-ink-dim">
-                  Vector PDF · exact mm
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <span className="font-mono text-[9.5px] font-bold uppercase tracking-[0.06em] text-ink-dim">
+                  Print Vector · exact mm
                 </span>
-                <Pill
-                  variant="dark"
-                  onClick={onDownloadPdf}
-                  disabled={!effectiveMatrix}
-                  className="px-3.5! py-1.5! text-[10.5px]!"
-                >
-                  <FileText size={13} aria-hidden="true" /> Save PDF
-                </Pill>
+                <div className="flex items-center gap-1.5">
+                  <Pill
+                    variant="dark"
+                    onClick={onDownloadPdf}
+                    disabled={!effectiveMatrix}
+                    className="gap-1! px-2.5! py-1! text-[10px]! tracking-[0.05em]!"
+                  >
+                    <FileText size={12} aria-hidden="true" /> Save PDF
+                  </Pill>
+                  <Pill
+                    variant="dark"
+                    onClick={onDownloadEps}
+                    disabled={!effectiveMatrix}
+                    className="gap-1! px-2.5! py-1! text-[10px]! tracking-[0.05em]!"
+                  >
+                    <FileText size={12} aria-hidden="true" /> Save EPS
+                  </Pill>
+                </div>
               </div>
               {setStyle && (
-                <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
-                  {[25, 35, 50, 75, 100].map((mm) => (
-                    <button
-                      key={mm}
-                      type="button"
-                      onClick={() => setStyle((s) => ({ ...s, pdfWidthMm: mm }))}
-                      aria-pressed={style.pdfWidthMm === mm}
-                      className={`min-h-[28px] rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-micro font-bold transition-colors ${
-                        style.pdfWidthMm === mm
-                          ? "border-ink bg-ink text-bg"
-                          : "border-line text-ink-muted hover:border-ink hover:text-ink"
-                      }`}
-                    >
-                      {mm}mm
-                    </button>
-                  ))}
-                  <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-ink-dim">
-                    <input
-                      type="checkbox"
-                      checked={style.pdfCropMarks}
-                      onChange={(e) =>
-                        setStyle((s) => ({ ...s, pdfCropMarks: e.target.checked }))
-                      }
-                      className="h-3.5 w-3.5 accent-[var(--t-accent)]"
-                    />
-                    Crop marks + 3mm bleed
-                  </label>
-                </div>
+                <>
+                  <div className="mt-2.5 flex flex-wrap items-center gap-1">
+                    {[25, 35, 50, 75, 100].map((mm) => (
+                      <button
+                        key={mm}
+                        type="button"
+                        onClick={() => setStyle((s) => ({ ...s, pdfWidthMm: mm }))}
+                        aria-pressed={safePdfWidthMm === mm}
+                        className={`min-h-[26px] rounded-full border-[1.5px] px-2 py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                          safePdfWidthMm === mm
+                            ? "border-ink bg-ink text-bg"
+                            : "border-line bg-surface text-ink-muted hover:border-ink hover:text-ink"
+                        }`}
+                      >
+                        {mm}mm
+                      </button>
+                    ))}
+                    <div className="ml-auto inline-flex items-center rounded-[8px] border-[1.5px] border-ink bg-surface px-1.5 py-0.5 shadow-brutal-sm focus-within:outline-2 focus-within:outline-ink focus-within:outline-offset-2">
+                      <input
+                        type="number"
+                        inputMode="numeric"
+                        min={MIN_PRINT_WIDTH_MM}
+                        max={MAX_PRINT_WIDTH_MM}
+                        step={1}
+                        value={mmDraft}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          setMmDraft(raw);
+                          const parsed = parseInt(raw, 10);
+                          if (Number.isFinite(parsed)) {
+                            if (parsed >= MIN_PRINT_WIDTH_MM && parsed <= MAX_PRINT_WIDTH_MM) {
+                              setStyle((s) => ({ ...s, pdfWidthMm: parsed }));
+                            } else if (parsed > MAX_PRINT_WIDTH_MM) {
+                              setStyle((s) => ({ ...s, pdfWidthMm: MAX_PRINT_WIDTH_MM }));
+                            }
+                          }
+                        }}
+                        onBlur={() => commitPdfWidthMm(mmDraft)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") commitPdfWidthMm(mmDraft);
+                        }}
+                        aria-label="Custom print width in millimeters"
+                        className="w-8 bg-transparent p-0 text-right font-mono text-[11px] font-bold text-ink focus:outline-none"
+                      />
+                      <span className="ml-0.5 font-mono text-[10px] font-bold text-ink-muted">mm</span>
+                    </div>
+                  </div>
+                  <div className="mt-2 flex items-center justify-end">
+                    <label className="flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-ink-dim">
+                      <input
+                        type="checkbox"
+                        checked={style.pdfCropMarks}
+                        onChange={(e) =>
+                          setStyle((s) => ({ ...s, pdfCropMarks: e.target.checked }))
+                        }
+                        className="h-3.5 w-3.5 accent-[var(--t-accent)]"
+                      />
+                      Crop marks + 3mm bleed
+                    </label>
+                  </div>
+                </>
               )}
             </div>
           )}
@@ -846,7 +958,7 @@ function PrintSheet({
   logoGrid: Uint8Array | null;
   logoN: number;
 }) {
-  const cm = ((style.exportPx / 300) * 2.54).toFixed(1);
+  const cm = ((clampExportPx(style.exportPx) / 300) * 2.54).toFixed(1);
   /* print exports always carry the 4-module quiet zone; sanitized like
      every other innerHTML sink (the esc() pass in the renderer is layer 1) */
   const svg = sanitizeSvg(

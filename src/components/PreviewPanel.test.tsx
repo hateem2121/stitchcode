@@ -325,4 +325,96 @@ describe("PreviewPanel component", () => {
     expect(viewport).toHaveClass("sub-kraft");
     expect(lens).not.toHaveClass("bg-checkerboard");
   });
+
+  it("copies raw SVG markup to clipboard and shows a confirmation toast when clicking Copy SVG", async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText, write: vi.fn() },
+    });
+
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={{ ...DEFAULT_STYLE, margin: 2 }}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    const copySvgBtn = screen.getByRole("button", { name: "Copy SVG to clipboard" });
+    fireEvent.click(copySvgBtn);
+
+    expect(writeText).toHaveBeenCalledTimes(1);
+    const copiedSvg = writeText.mock.calls[0][0] as string;
+    expect(copiedSvg.startsWith("<svg")).toBe(true);
+    expect(copiedSvg).toContain("</svg>");
+    expect(await screen.findByText("SVG copied to clipboard")).toBeInTheDocument();
+  });
+
+  it("supports custom 45 mm input in Print Pro mode and downloads 45 mm PDF and EPS files", async () => {
+    const blobs: Blob[] = [];
+    const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockImplementation((b) => {
+      blobs.push(b as Blob);
+      return `blob:test-${blobs.length}`;
+    });
+    const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+
+    let currentStyle = { ...DEFAULT_STYLE };
+    const setStyle = vi.fn((fn: (s: typeof DEFAULT_STYLE) => typeof DEFAULT_STYLE) => {
+      currentStyle = fn(currentStyle);
+    });
+
+    const { rerender } = render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={currentStyle}
+          setStyle={setStyle}
+          filenameBase="hangtag"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+          proMode
+        />
+      </ToastProvider>,
+    );
+
+    const mmInput = screen.getByLabelText("Custom print width in millimeters") as HTMLInputElement;
+    fireEvent.change(mmInput, { target: { value: "45" } });
+    expect(currentStyle.pdfWidthMm).toBe(45);
+
+    rerender(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={currentStyle}
+          setStyle={setStyle}
+          filenameBase="hangtag"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+          proMode
+        />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Save PDF/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Save EPS/i }));
+
+    expect(blobs).toHaveLength(2);
+    expect(blobs[0].type).toBe("application/pdf");
+    expect(blobs[1].type).toBe("application/postscript");
+    expect(await screen.findByText(/Vector EPS saved at 45 mm/i)).toBeInTheDocument();
+
+    createUrlSpy.mockRestore();
+    revokeUrlSpy.mockRestore();
+  });
 });

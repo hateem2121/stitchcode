@@ -12,6 +12,7 @@ import {
   type QRMatrix,
 } from "./qr";
 import { renderPDF } from "./pdf";
+import { renderEPS } from "./eps";
 import {
   buildGs1DigitalLink,
   formatGs1Expiry,
@@ -20,6 +21,7 @@ import {
   validateGs1Domain,
 } from "./payloads";
 import {
+  clampExportPx,
   rasterizeLogoGrid,
   resolveLogoRegion,
   toExportRenderOptions,
@@ -137,7 +139,7 @@ function csvCell(value: string): string {
   return safe;
 }
 
-export type BatchFormat = "svg" | "png" | "pdf" | "svg+png";
+export type BatchFormat = "svg" | "png" | "pdf" | "eps" | "svg+png";
 
 export interface BatchMapping {
   mode: "raw" | "gs1";
@@ -370,12 +372,14 @@ export async function generateBatchZip(
         decodedStatus = check.status;
       }
 
+      const safeExportPx = clampExportPx(rowStyle.exportPx);
+
       if (opts.format === "svg" || opts.format === "svg+png") {
-        const svg = renderSVG(matrix, exportOpts, rowStyle.exportPx);
+        const svg = renderSVG(matrix, exportOpts, safeExportPx);
         addDeflated(`${filename}.svg`, strToU8(svg));
       }
       if (opts.format === "png" || opts.format === "svg+png") {
-        const canvas = await renderCanvas(matrix, exportOpts, rowStyle.exportPx);
+        const canvas = await renderCanvas(matrix, exportOpts, safeExportPx);
         const blob = await canvasToBlob(canvas);
         const buf = new Uint8Array(await blob.arrayBuffer());
         if (opts.signal?.aborted) break;
@@ -388,6 +392,13 @@ export async function generateBatchZip(
           cropMarks: rowStyle.pdfCropMarks,
         });
         addDeflated(`${filename}.pdf`, pdfBytes);
+      }
+      if (opts.format === "eps") {
+        const epsBytes = renderEPS(matrix, exportOpts, {
+          widthMm: rowStyle.pdfWidthMm,
+          cropMarks: rowStyle.pdfCropMarks,
+        });
+        addDeflated(`${filename}.eps`, epsBytes);
       }
 
       results.push({

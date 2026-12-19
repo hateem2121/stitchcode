@@ -41,7 +41,7 @@ function isWinAnsiPrintable(ch: string): boolean {
   return (cp >= 0x20 && cp <= 0x7e) || (cp >= 0xa0 && cp <= 0xff);
 }
 
-function stripUnsupportedPdfChars(raw: string): string {
+export function stripUnsupportedPdfChars(raw: string): string {
   let out = "";
   for (const ch of raw) {
     if (isWinAnsiPrintable(ch)) out += ch;

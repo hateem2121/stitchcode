@@ -101,6 +101,26 @@ export const DEFAULT_STYLE: StyleState = {
 /** Minimum ISO 18004 quiet zone (in modules) enforced on all exports. */
 export const MIN_EXPORT_MARGIN = 4;
 
+/** Allowed PNG export pixel width range to prevent canvas memory exhaustion. */
+export const MIN_EXPORT_PX = 128;
+export const MAX_EXPORT_PX = 4096;
+
+/** Allowed physical print width range (mm) for vector PDF and EPS exports. */
+export const MIN_PRINT_WIDTH_MM = 20;
+export const MAX_PRINT_WIDTH_MM = 300;
+
+/** Clamp an export pixel width to the safe 128–4096 px range. */
+export function clampExportPx(px: number): number {
+  if (!Number.isFinite(px)) return DEFAULT_STYLE.exportPx;
+  return Math.max(MIN_EXPORT_PX, Math.min(MAX_EXPORT_PX, Math.round(px)));
+}
+
+/** Clamp a physical print width to the 20–300 mm range. */
+export function clampPrintWidthMm(mm: number): number {
+  if (!Number.isFinite(mm)) return DEFAULT_STYLE.pdfWidthMm;
+  return Math.max(MIN_PRINT_WIDTH_MM, Math.min(MAX_PRINT_WIDTH_MM, Math.round(mm)));
+}
+
 /** Sub-pixels per module for a logo mode ("stitch": 3× halftone, "inlay": 1×). */
 export function logoResolution(mode: StyleState["logoMode"]): number {
   return mode === "stitch" ? 3 : 1;
