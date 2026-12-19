@@ -376,10 +376,10 @@ describe("Shared UI primitives accessibility", () => {
 
     const restoreBtn = await screen.findByRole(
       "button",
-      { name: "Restore this build" },
+      { name: /^Restore .+ \(URL\)$/ },
       { timeout: 8000 },
     );
     expect(restoreBtn).toHaveAttribute("type", "button");
-    expect(restoreBtn).toHaveAttribute("aria-label", "Restore this build");
+    expect(restoreBtn.getAttribute("aria-label")).toMatch(/^Restore .+ \(URL\)$/);
   }, 15_000);
 });

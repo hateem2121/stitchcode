@@ -75,6 +75,22 @@ describe("style.ts", () => {
       expect(inlayOpts.logoRes).toBe(1);
       expect(inlayOpts.bg).toBe(DEFAULT_STYLE.bg);
       expect(inlayOpts.logoMode).toBe("inlay");
+      expect(inlayOpts.frameColor).toBeUndefined();
+      expect(inlayOpts.frameTextColor).toBeUndefined();
+
+      const framedOpts = toRenderOptions(
+        {
+          ...DEFAULT_STYLE,
+          frameStyle: "bottom",
+          frameText: "ORDER HERE",
+          frameColor: "#e84a3c",
+          frameTextColor: "#ffffff",
+        },
+        null,
+        0,
+      );
+      expect(framedOpts.frameColor).toBe("#e84a3c");
+      expect(framedOpts.frameTextColor).toBe("#ffffff");
     });
   });
 

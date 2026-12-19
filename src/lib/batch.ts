@@ -3,7 +3,7 @@
  * labels, serialized SKUs, event badges). Runs 100% locally in the browser
  * using `fflate` for DEFLATE ZIP packaging.
  */
-import { strToU8, zipSync, type Zippable } from "fflate";
+import { Zip, ZipDeflate, ZipPassThrough, strToU8 } from "fflate";
 import {
   canvasToBlob,
   createMatrix,
@@ -13,7 +13,13 @@ import {
 } from "./qr";
 import { renderPDF } from "./pdf";
 import { renderEPS } from "./eps";
-import { buildGs1DigitalLink, normalizeGtin14, sanitizeText } from "./payloads";
+import {
+  buildGs1DigitalLink,
+  formatGs1Expiry,
+  normalizeGtin14,
+  sanitizeText,
+  validateGs1Domain,
+} from "./payloads";
 import {
   clampExportPx,
   rasterizeLogoGrid,
@@ -142,8 +148,10 @@ export interface BatchMapping {
   captionCol: number | null;
   gs1Domain?: string;
   gs1GtinCol?: number;
+  gs1CpvCol?: number | null;
   gs1LotCol?: number | null;
   gs1SerialCol?: number | null;
+  gs1ExpiryCol?: number | null;
 }
 
 export interface BatchRowResult {
@@ -165,21 +173,30 @@ interface BatchRunOptions {
 function resolveRowPayload(row: string[], mapping: BatchMapping): { ok: true; payload: string } | { ok: false; error: string } {
   if (mapping.mode === "gs1") {
     const domain = (mapping.gs1Domain ?? "").trim();
-    if (!domain) return { ok: false, error: "GS1 resolver domain is required" };
+    const domainError = validateGs1Domain(domain);
+    if (domainError) return { ok: false, error: domainError };
     const rawGtin = row[mapping.gs1GtinCol ?? mapping.payloadCol] ?? "";
     const gtin = normalizeGtin14(rawGtin);
     if (!gtin.ok) return { ok: false, error: gtin.reason };
+    const cpv = mapping.gs1CpvCol !== null && mapping.gs1CpvCol !== undefined ? (row[mapping.gs1CpvCol] ?? "") : "";
     const lot = mapping.gs1LotCol !== null && mapping.gs1LotCol !== undefined ? (row[mapping.gs1LotCol] ?? "") : "";
     const serial = mapping.gs1SerialCol !== null && mapping.gs1SerialCol !== undefined ? (row[mapping.gs1SerialCol] ?? "") : "";
+    const expiry = mapping.gs1ExpiryCol !== null && mapping.gs1ExpiryCol !== undefined ? (row[mapping.gs1ExpiryCol] ?? "") : "";
+    if (cpv.trim().length > 20) return { ok: false, error: "Product variant must be 20 characters or fewer" };
+    if (lot.trim().length > 20) return { ok: false, error: "Batch or lot number must be 20 characters or fewer" };
+    if (serial.trim().length > 20) return { ok: false, error: "Serial number must be 20 characters or fewer" };
+    if (expiry.trim() && !formatGs1Expiry(expiry)) {
+      return { ok: false, error: "Enter a valid calendar date as YYYY-MM-DD or YYMMDD (for example, 2027-12-31)" };
+    }
     const uri = buildGs1DigitalLink({
       domain,
       gtin: gtin.gtin14,
-      cpv: "",
+      cpv,
       lot,
       serial,
-      expiry: "",
+      expiry,
     });
-    if (!uri) return { ok: false, error: "Invalid GS1 resolver domain" };
+    if (!uri) return { ok: false, error: "Enter a valid website domain (e.g. id.example.com)" };
     return { ok: true, payload: uri };
   }
 
@@ -187,6 +204,9 @@ function resolveRowPayload(row: string[], mapping: BatchMapping): { ok: true; pa
   if (!raw) return { ok: false, error: "Empty payload cell" };
   return { ok: true, payload: raw };
 }
+
+const YIELD_SLICE_MS = 14;
+const PROGRESS_THROTTLE_MS = 55;
 
 function yieldTick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
@@ -197,12 +217,59 @@ export async function generateBatchZip(
   mapping: BatchMapping,
   style: StyleState,
   opts: BatchRunOptions,
-): Promise<{ zip: Uint8Array; results: BatchRowResult[] }> {
+): Promise<{ zip: Uint8Array<ArrayBuffer>; results: BatchRowResult[] }> {
   const capped = rows.slice(0, BATCH_MAX_ROWS);
   const total = capped.length;
   const results: BatchRowResult[] = [];
-  const files: Zippable = {};
   const usedLower = new Set<string>();
+
+  const chunks: Uint8Array[] = [];
+  let totalZipBytes = 0;
+  let zipError: Error | null = null;
+  const zipStream = new Zip((err, chunk) => {
+    if (err) {
+      zipError = err;
+      return;
+    }
+    if (chunk.byteLength > 0) {
+      chunks.push(chunk);
+      totalZipBytes += chunk.byteLength;
+    }
+  });
+
+  const addDeflated = (name: string, data: Uint8Array) => {
+    const entry = new ZipDeflate(name, { level: 6 });
+    zipStream.add(entry);
+    entry.push(data, true);
+    if (zipError) throw zipError;
+  };
+
+  const addStored = (name: string, data: Uint8Array) => {
+    const entry = new ZipPassThrough(name);
+    zipStream.add(entry);
+    entry.push(data, true);
+    if (zipError) throw zipError;
+  };
+
+  let lastYieldAt = performance.now();
+  async function maybeYield(): Promise<void> {
+    if (performance.now() - lastYieldAt >= YIELD_SLICE_MS) {
+      await yieldTick();
+      lastYieldAt = performance.now();
+    }
+  }
+
+  let lastProgressAt = -Infinity;
+  let lastProgressDone = -1;
+  function emitProgress(done: number, force = false): void {
+    if (!opts.onProgress || done === lastProgressDone) return;
+    const now = performance.now();
+    if (force || now - lastProgressAt >= PROGRESS_THROTTLE_MS) {
+      lastProgressAt = now;
+      lastProgressDone = done;
+      opts.onProgress(done, total);
+    }
+  }
 
   /* Cache rasterised logo grids by matrix size so multi-hundred-row batches
      at the same QR version only rasterise the logo once. */
@@ -259,8 +326,8 @@ export async function generateBatchZip(
         decoded: "skipped",
         error: resolved.error,
       });
-      opts.onProgress?.(rowIndex, total);
-      await yieldTick();
+      emitProgress(rowIndex, rowIndex === total);
+      await maybeYield();
       continue;
     }
 
@@ -277,8 +344,8 @@ export async function generateBatchZip(
         decoded: "skipped",
         error: `Payload exceeds level ${style.ec} QR capacity`,
       });
-      opts.onProgress?.(rowIndex, total);
-      await yieldTick();
+      emitProgress(rowIndex, rowIndex === total);
+      await maybeYield();
       continue;
     }
 
@@ -292,6 +359,7 @@ export async function generateBatchZip(
 
     try {
       const { grid, n } = await getCachedLogo(matrix);
+      if (opts.signal?.aborted) break;
       const exportOpts = toExportRenderOptions(rowStyle, grid, n);
 
       let decodedStatus: "pass" | "fail" | "error" | "skipped" = "skipped";
@@ -300,6 +368,7 @@ export async function generateBatchZip(
           px: 512,
           fallbackBg: "#ffffff",
         });
+        if (opts.signal?.aborted) break;
         decodedStatus = check.status;
       }
 
@@ -307,28 +376,29 @@ export async function generateBatchZip(
 
       if (opts.format === "svg" || opts.format === "svg+png") {
         const svg = renderSVG(matrix, exportOpts, safeExportPx);
-        files[`${filename}.svg`] = [strToU8(svg), { level: 6 }];
+        addDeflated(`${filename}.svg`, strToU8(svg));
       }
       if (opts.format === "png" || opts.format === "svg+png") {
         const canvas = await renderCanvas(matrix, exportOpts, safeExportPx);
         const blob = await canvasToBlob(canvas);
         const buf = new Uint8Array(await blob.arrayBuffer());
-        // PNG is already zlib-compressed — level 0 avoids wasted CPU
-        files[`${filename}.png`] = [buf, { level: 0 }];
+        if (opts.signal?.aborted) break;
+        // PNG is already zlib-compressed — pass-through (level 0) avoids wasted CPU
+        addStored(`${filename}.png`, buf);
       }
       if (opts.format === "pdf") {
         const pdfBytes = renderPDF(matrix, exportOpts, {
           widthMm: rowStyle.pdfWidthMm,
           cropMarks: rowStyle.pdfCropMarks,
         });
-        files[`${filename}.pdf`] = [pdfBytes, { level: 6 }];
+        addDeflated(`${filename}.pdf`, pdfBytes);
       }
       if (opts.format === "eps") {
         const epsBytes = renderEPS(matrix, exportOpts, {
           widthMm: rowStyle.pdfWidthMm,
           cropMarks: rowStyle.pdfCropMarks,
         });
-        files[`${filename}.eps`] = [epsBytes, { level: 6 }];
+        addDeflated(`${filename}.eps`, epsBytes);
       }
 
       results.push({
@@ -349,8 +419,13 @@ export async function generateBatchZip(
       });
     }
 
-    opts.onProgress?.(rowIndex, total);
-    await yieldTick();
+    emitProgress(rowIndex, rowIndex === total);
+    await maybeYield();
+  }
+
+  if (opts.signal?.aborted) {
+    chunks.length = 0;
+    return { zip: new Uint8Array(0), results };
   }
 
   const manifestLines = [
@@ -366,8 +441,16 @@ export async function generateBatchZip(
       ].join(","),
     ),
   ];
-  files["manifest.csv"] = [strToU8(manifestLines.join("\r\n")), { level: 6 }];
+  addDeflated("manifest.csv", strToU8(manifestLines.join("\r\n")));
+  zipStream.end();
+  if (zipError) throw zipError;
 
-  const zip = zipSync(files);
+  const zip = new Uint8Array(totalZipBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    zip.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  chunks.length = 0;
   return { zip, results };
 }

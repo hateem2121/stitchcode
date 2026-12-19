@@ -309,13 +309,51 @@ test.describe("StitchCode Studio E2E", () => {
     expect(pseudoStyles.dotOpacity).toBe("0");
 
     // Hovering Pill and header theme swatch buttons should not apply a transform under reduced motion
-    const openStudioBtn = page.getByRole("button", { name: /Open the studio/i });
-    await openStudioBtn.hover();
-    expect(await openStudioBtn.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
+    const tipsBtn = page.getByRole("button", { name: /See the tips/i });
+    await tipsBtn.hover();
+    expect(await tipsBtn.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
 
     const randomThemeBtn = page.getByRole("button", { name: "Random theme" });
     await randomThemeBtn.hover();
     expect(await randomThemeBtn.evaluate((el) => getComputedStyle(el).transform)).toBe("none");
+
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
+
+  test("restores keyboard focus to Print QR code trigger after closing PrintSheet via Escape and Close", async ({
+    page,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+    await page.goto("/");
+    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+    const printBtn = page.getByRole("button", { name: "Print QR code" });
+    await expect(printBtn).toHaveAttribute("aria-haspopup", "dialog");
+    await expect(printBtn).toHaveAttribute("aria-expanded", "false");
+
+    // Open PrintSheet and close via Escape
+    await printBtn.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog).toBeVisible();
+    await expect(page.locator('button[aria-label="Print QR code"]')).toHaveAttribute(
+      "aria-expanded",
+      "true",
+    );
+
+    await page.keyboard.press("Escape");
+    await expect(dialog).toBeHidden();
+    await expect(printBtn).toHaveAttribute("aria-expanded", "false");
+    await expect(printBtn).toBeFocused();
+
+    // Reopen PrintSheet and close via Close button
+    await printBtn.click();
+    await expect(dialog).toBeVisible();
+
+    await page.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toBeHidden();
+    await expect(printBtn).toBeFocused();
 
     expect(guards.outbound).toEqual([]);
     expect(guards.consoleErrors).toEqual([]);

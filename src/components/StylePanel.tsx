@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from "react";
-import { ArrowDownUp, Upload, Trash2, TriangleAlert, Palette, Sparkles } from "lucide-react";
+import { ArrowDownUp, Check, Upload, Trash2, TriangleAlert, Palette, Sparkles } from "lucide-react";
 import type { ECLevel, DotStyle, CornerStyle, LogoEdge, FrameStyle } from "../lib/qr";
-import { EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
+import { contrastRatio, EC_INFO, frameCaptionInk, INLAY_AREA_SAFE, INLAY_AREA_WARN, isValidHex } from "../lib/qr";
 import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
 import { sanitizePdfText } from "../lib/pdf";
 import {
@@ -25,6 +25,8 @@ const PRESETS: Array<{ name: string; fg: string; bg: string }> = [
   { name: "Honey", fg: "#7a4a00", bg: "#ffe9b8" },
   { name: "Ocean", fg: "#073042", bg: "#dff3f2" },
 ];
+
+const CTA_PRESETS = ["SCAN ME", "VIEW MENU", "ORDER HERE", "GET APP", "JOIN WI-FI"] as const;
 
 export function StylePanel({
   style,
@@ -261,7 +263,7 @@ export function StylePanel({
               : "border-line bg-surface2/50"
           }`}
         >
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
               Your picture in the code
               <Tip
@@ -274,7 +276,7 @@ export function StylePanel({
                 <Trash2 size={12} /> Remove
               </Pill>
             ) : (
-              <span className="flex items-center gap-1.5">
+              <span className="flex flex-wrap items-center gap-1.5">
                 <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => applyLogo(SAMPLE_LOGO_URL, "Added a sample picture")}>
                   <Sparkles size={12} /> Try a sample
                 </Pill>
@@ -508,23 +510,111 @@ export function StylePanel({
                   { value: "box", label: "Box" },
                 ]}
               />
-              {style.frameStyle !== "none" && (
-                <div className="mt-2.5">
-                  <input
-                    value={style.frameText}
-                    maxLength={32}
-                    onChange={(e) => patch({ frameText: e.target.value })}
-                    aria-label="Frame caption text"
-                    placeholder="SCAN ME"
-                    className="w-full rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-1.5 text-[12.5px] font-bold text-ink shadow-brutal-sm"
-                  />
-                  {sanitizePdfText(style.frameText).hadUnsupportedChars && (
-                    <p className="mt-1.5 text-[10.5px] font-bold text-warn">
-                      PDF/EPS captions use Latin-1 Helvetica — emoji/non-Latin characters appear in PNG/SVG only.
-                    </p>
-                  )}
-                </div>
-              )}
+              {style.frameStyle !== "none" && (() => {
+                const effectiveFrameFill =
+                  style.frameColor && isValidHex(style.frameColor) ? style.frameColor : style.fg;
+                const effectiveBg = style.transparentBg ? "transparent" : style.bg;
+                const autoCaptionInk = frameCaptionInk(effectiveFrameFill, effectiveBg);
+                const isAutoCaption = style.frameTextColor === null;
+                const effectiveCaptionInk =
+                  style.frameTextColor && isValidHex(style.frameTextColor)
+                    ? style.frameTextColor
+                    : autoCaptionInk;
+                const frameContrast = contrastRatio(effectiveFrameFill, effectiveCaptionInk);
+                const lowContrast = frameContrast < 4.5;
+                const normalizedCaption = style.frameText.trim().toUpperCase();
+
+                return (
+                  <div className="mt-2.5 space-y-3">
+                    <div>
+                      <input
+                        value={style.frameText}
+                        maxLength={32}
+                        onChange={(e) => patch({ frameText: e.target.value })}
+                        aria-label="Frame caption text"
+                        placeholder="SCAN ME"
+                        className="w-full rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-1.5 text-[12.5px] font-bold text-ink shadow-brutal-sm"
+                      />
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                        {CTA_PRESETS.map((preset) => {
+                          const active = normalizedCaption === preset;
+                          return (
+                            <button
+                              key={preset}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => patch({ frameText: preset })}
+                              className={`rounded-full border px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.06em] transition-colors ${
+                                active
+                                  ? "border-ink bg-ink text-bg"
+                                  : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
+                              }`}
+                            >
+                              {preset}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {sanitizePdfText(style.frameText).hadUnsupportedChars && (
+                        <p className="mt-1.5 text-[10.5px] font-bold text-warn">
+                          PDF/EPS captions use Latin-1 Helvetica — emoji/non-Latin characters appear in PNG/SVG only.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <ColorField
+                        label="Frame colour"
+                        value={effectiveFrameFill}
+                        onChange={(v) => patch({ frameColor: v })}
+                      />
+                      <ColorField
+                        label="Caption colour"
+                        value={effectiveCaptionInk}
+                        onChange={(v) => patch({ frameTextColor: v })}
+                        headerRight={
+                          <button
+                            type="button"
+                            aria-pressed={isAutoCaption}
+                            onClick={() => patch({ frameTextColor: null })}
+                            title="Automatically pick high-contrast caption ink"
+                            className={`rounded-full px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.08em] transition-colors ${
+                              isAutoCaption
+                                ? "bg-ink text-bg"
+                                : "border border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
+                            }`}
+                          >
+                            Auto
+                          </button>
+                        }
+                      />
+                    </div>
+
+                    {lowContrast ? (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-warn">
+                        <span className="flex items-center gap-1.5">
+                          <TriangleAlert size={12} className="shrink-0" aria-hidden="true" />
+                          Low caption contrast ({frameContrast.toFixed(1)}:1 — aim for 4.5:1+)
+                        </span>
+                        {!isAutoCaption && (
+                          <button
+                            type="button"
+                            onClick={() => patch({ frameTextColor: null })}
+                            className="rounded-full border border-warn/60 bg-surface px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink"
+                          >
+                            Reset to Auto
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="flex items-center gap-1.5 text-[11px] font-bold text-ok">
+                        <Check size={12} className="shrink-0" aria-hidden="true" />
+                        Contrast {frameContrast.toFixed(1)}:1 · Easy to read
+                      </p>
+                    )}
+                  </div>
+                );
+              })()}
             </div>
 
             <div>

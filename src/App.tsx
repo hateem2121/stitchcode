@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, MotionConfig, animate } from "motion/react";
-import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
+import { QrCode, WifiOff, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
 import { sanitizeSvg } from "./lib/sanitizeSvg";
 import {
   THEMES,
@@ -11,16 +11,15 @@ import {
 } from "./lib/themes";
 import type { QRType, FormState } from "./lib/payloads";
 import { DEFAULT_FORMS, buildPayload, summarize, validateFields } from "./lib/payloads";
-import { createMatrix, type QRMatrix, luminance } from "./lib/qr";
-import { SAMPLE_LOGO_URL } from "./lib/sample";
-import { SITE_URL, siteUrl } from "./lib/site";
+import { createMatrix, type QRMatrix, luminance, renderSVG } from "./lib/qr";
 import { PRINT_PRO_CAPABILITIES } from "./data/siteMetadata";
-import { ToastProvider, Reveal, Pill, Seg, Tele, Tip, Decode, useToast } from "./components/ui";
+import { ToastProvider, Reveal, Pill, Seg, Tele, Tip, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
-import { DEFAULT_STYLE, renderStyledSVG, type StyleState } from "./lib/style";
+import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { BatchPanel } from "./components/BatchPanel";
+import { RecentBuilds } from "./components/RecentBuilds";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
 import { usePrefersReducedMotion } from "./lib/usePrefersReducedMotion";
@@ -35,63 +34,26 @@ import {
 } from "./lib/crypto";
 import {
   type HistoryItem,
-  HISTORY_MAX,
+  HISTORY_AUTOSAVE_DEBOUNCE_MS,
+  PINNED_MAX,
+  clearUnpinnedHistory,
   loadHistory,
+  renameHistoryItem,
   saveHistory,
+  sortHistory,
+  togglePinHistory,
+  trimHistoryForQuota,
+  upsertAutosaveHistory,
 } from "./lib/history";
 
 /* ------------------------------------------------------------------ */
 /* History helpers                                                     */
 /* ------------------------------------------------------------------ */
 
-/** Identity of a build for autosave dedupe — includes a logo fingerprint
- *  (length + head/tail) so swapping the picture with identical settings still
- *  saves, without stringifying a multi-megabyte data URL on every keystroke. */
-function historySignature(item: Pick<HistoryItem, "payload" | "style">): string {
-  const { logo, ...rest } = item.style;
-  const logoSig = logo ? `${logo.length}:${logo.slice(0, 64)}:${logo.slice(-32)}` : "";
-  return JSON.stringify({ p: item.payload, s: rest, logo: logoSig });
-}
-
 function newHistoryId(): string {
   return typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
-
-function timeAgo(ts: number): string {
-  const s = Math.max(1, Math.round((Date.now() - ts) / 1000));
-  if (s < 60) return "just now";
-  const m = Math.round(s / 60);
-  if (m < 60) return `${m}m ago`;
-  const h = Math.round(m / 60);
-  if (h < 24) return `${h}h ago`;
-  return `${Math.round(h / 24)}d ago`;
-}
-
-/**
- * Renders a saved build exactly as it was made — including the merged logo —
- * by re-rasterising the stored mark. Keeps thumbnails faithful to the studio.
- */
-function HistoryThumb({ item }: { item: HistoryItem }) {
-  const [thumb, setThumb] = useState("");
-  useEffect(() => {
-    let live = true;
-    (async () => {
-      try {
-        const svg = await renderStyledSVG(item.payload, { ...item.style, margin: 2 }, 96);
-        if (live) setThumb(svg);
-      } catch {
-        if (live) setThumb("");
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [item]);
-  // Sanitize SVG output for defense-in-depth
-  const sanitizedThumb = sanitizeSvg(thumb);
-  return <div className="qr-live" dangerouslySetInnerHTML={{ __html: sanitizedThumb }} />;
 }
 
 export default function App() {
@@ -125,10 +87,10 @@ export default function App() {
           </a>
           <Header theme={theme} onTheme={switchTheme} />
           <main id="main-content" tabIndex={-1} className="focus:outline-none">
-            <Opener />
             <ErrorBoundary>
               <Workbench />
             </ErrorBoundary>
+            <StudioStats />
             <Checklist />
             <Anatomy />
             <FAQ />
@@ -166,22 +128,22 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
   }, []);
   return (
     <header className="relative sticky top-0 z-50 border-b-[1.5px] border-ink bg-bg/85 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-3 sm:px-8">
-        <a href="#top" className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-ink text-bg shadow-brutal-accent">
-            <QrCode size={19} />
+      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-8">
+        <a href="#top" className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-ink text-bg shadow-brutal-accent sm:h-9 sm:w-9">
+            <QrCode size={18} />
           </span>
-          <span className="leading-none">
-            <span className="block font-display text-[16px] font-black tracking-tight">
+          <span className="min-w-0 leading-none">
+            <span className="block truncate font-display text-[14px] font-black tracking-tight sm:text-[16px]">
               RUN <span className="text-accent2">STITCH</span>CODE
             </span>
-            <span className="block font-mono text-micro font-bold uppercase tracking-[0.28em] text-ink-muted">
+            <span className="block truncate font-mono text-micro font-bold uppercase tracking-[0.22em] text-ink-muted sm:tracking-[0.28em]">
               qr code studio
             </span>
           </span>
         </a>
 
-        <nav aria-label="Primary" className="hidden items-center gap-1.5 md:flex">
+        <nav aria-label="Primary" className="hidden shrink-0 items-center gap-1 md:flex lg:gap-1.5">
           {[
             ["Make a code", "#studio"],
             ["Inside a code", "#anatomy"],
@@ -191,18 +153,18 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
             <a
               key={href}
               href={href}
-              className="inline-flex min-h-[36px] items-center rounded-md px-3 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:text-accent2"
+              className="inline-flex min-h-[36px] items-center rounded-md px-2 py-2 text-[11.5px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:text-accent2 lg:px-3 lg:text-[12px] lg:tracking-[0.08em]"
             >
               {label}
             </a>
           ))}
         </nav>
 
-        <div className="flex items-center gap-3">
-          <Tele tone="ok" className="max-sm:hidden">
+        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+          <Tele tone="ok" className="max-lg:hidden">
             <WifiOff size={11} /> 100% offline
           </Tele>
-          <div className="flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface p-1 shadow-brutal-sm">
+          <div className="flex items-center gap-1 rounded-full border-[1.5px] border-ink bg-surface p-0.5 shadow-brutal-sm sm:gap-1.5 sm:p-1">
             {THEMES.map((t) => (
               <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
                 <motion.button
@@ -213,7 +175,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                   whileHover={reduced ? undefined : { scale: 1.12 }}
                   whileTap={reduced ? undefined : { scale: 0.9 }}
                   transition={{ type: "spring", stiffness: 500, damping: 24 }}
-                  className={`relative h-6 w-6 overflow-hidden rounded-full border-[1.5px] ${
+                  className={`relative h-5 w-5 overflow-hidden rounded-full border-[1.5px] sm:h-6 sm:w-6 ${
                     theme === t.id ? "border-ink ring-2 ring-accent ring-offset-1 ring-offset-bg" : "border-ink/40"
                   }`}
                   style={{
@@ -239,7 +201,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                 whileHover={reduced ? undefined : { scale: 1.12, rotate: 12 }}
                 whileTap={reduced ? undefined : { scale: 0.9, rotate: -12 }}
                 transition={{ type: "spring", stiffness: 500, damping: 24 }}
-                className="ml-0.5 flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink"
+                className="ml-0.5 flex h-5 w-5 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink sm:h-6 sm:w-6"
               >
                 <Shuffle size={11} aria-hidden="true" />
               </motion.button>
@@ -257,7 +219,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
 }
 
 /* ------------------------------------------------------------------ */
-/* Opener — characteristic of the subject                              */
+/* Compact intro strip & lower studio stats                            */
 /* ------------------------------------------------------------------ */
 function Stat({ n, label, delay }: { n: number; label: string; delay: number }) {
   const reduced = usePrefersReducedMotion();
@@ -284,245 +246,197 @@ function Stat({ n, label, delay }: { n: number; label: string; delay: number }) 
   );
 }
 
-/*
- * Opener specimens — rendered through the same pipeline as the studio so the
- * hero shows the actual signature effect: a stitched two-colour weave.
- */
-const SPECIMEN_PRESETS = [
-  { id: "plain", label: "Plain", payload: SITE_URL, scale: 0, on: false },
-  { id: "woven", label: "Woven", payload: SITE_URL, scale: 0.5, on: true },
-  { id: "full", label: "Full", payload: SITE_URL, scale: 1, on: true },
-];
-
-/**
- * Renders a specimen through the real pipeline — optionally with the bundled
- * mark stitched in — so the opener demonstrates the product's signature look.
- */
-function useStitchedSVG(
-  payload: string,
-  scale: number,
-  stitched: boolean,
-  px = 420,
-  bg = "#ffffff",
-): string {
-  const [svg, setSvg] = useState("");
-  // Reset during render (not in the effect) when any input changes, so the
-  // stale specimen never flashes while the new one rasterises.
-  const key = `${payload}|${scale}|${stitched}|${px}|${bg}`;
-  const [prevKey, setPrevKey] = useState(key);
-  if (prevKey !== key) {
-    setPrevKey(key);
-    setSvg("");
-  }
-  useEffect(() => {
-    let live = true;
-    (async () => {
-      try {
-        const style: StyleState = {
-          ...DEFAULT_STYLE,
-          ec: "H",
-          logo: stitched ? SAMPLE_LOGO_URL : null,
-          logoScale: scale,
-          logoBrightness: 1.6,
-          logoFade: 0.15,
-        };
-        const rendered = await renderStyledSVG(payload, style, px, bg);
-        if (live) setSvg(rendered);
-      } catch {
-        /* specimen stays empty on failure */
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [payload, scale, stitched, px, bg]);
-  return svg;
+function StudioStats() {
+  return (
+    <section aria-label="Studio highlights" className="mx-auto max-w-6xl px-5 pb-6 sm:px-8">
+      <Reveal>
+        <div className="grid max-w-xl grid-cols-3 gap-3">
+          <Stat n={8} label="ways to share" delay={0.1} />
+          <Stat n={5} label="paper tests" delay={0.2} />
+          <Stat n={0} label="data sent out" delay={0.3} />
+        </div>
+      </Reveal>
+    </section>
+  );
 }
 
-function Opener() {
-  const [spec, setSpec] = useState<string>("woven");
-  const cardRef = useRef<HTMLDivElement>(null);
+function CompactIntro({
+  studioMode,
+  onStudioModeChange,
+  workspace,
+  onWorkspaceChange,
+}: {
+  studioMode: StudioMode;
+  onStudioModeChange: (next: StudioMode) => void;
+  workspace: WorkspaceView;
+  onWorkspaceChange: (next: WorkspaceView) => void;
+}) {
   const reduced = usePrefersReducedMotion();
-  const preset = SPECIMEN_PRESETS.find((p) => p.id === spec) ?? SPECIMEN_PRESETS[1];
-
-  const sampleSVG = useStitchedSVG(preset.payload, preset.scale, preset.on, 420, "#ffffff");
-  const watermarkSVG = useStitchedSVG(
-    siteUrl("field-manual?batch=2026&press=offset&substrate=kraft"),
-    0.8,
-    true,
-    560,
-    "transparent",
-  );
-
-  // Sanitize SVG outputs for defense-in-depth
-  const sample = sanitizeSvg(sampleSVG);
-  const watermark = sanitizeSvg(watermarkSVG);
-
-  /* tactile pointer-tilt on the specimen card — listener scoped to the card
-     itself (a window-wide handler forced layout work on every mouse move,
-     even on viewports where the card is hidden); the rect is cached on
-     pointerenter instead of re-measured per event */
-  useEffect(() => {
-    const card = cardRef.current;
-    if (!card) return;
-    if (reduced) {
-      card.style.transform = "";
-      return;
-    }
-    let raf = 0;
-    let r: DOMRect | null = null;
-    const onEnter = () => {
-      r = card.getBoundingClientRect();
-    };
-    const onMove = (e: PointerEvent) => {
-      if (!r) r = card.getBoundingClientRect();
-      const px = (e.clientX - r.left) / r.width - 0.5;
-      const py = (e.clientY - r.top) / r.height - 0.5;
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(() => {
-        card.style.transform = `perspective(900px) rotateY(${(px * 9).toFixed(2)}deg) rotateX(${(
-          -py * 9
-        ).toFixed(2)}deg)`;
-      });
-    };
-    const onLeave = () => {
-      r = null;
-      card.style.transform = "";
-    };
-    card.addEventListener("pointerenter", onEnter);
-    card.addEventListener("pointermove", onMove);
-    card.addEventListener("pointerleave", onLeave);
-    return () => {
-      card.removeEventListener("pointerenter", onEnter);
-      card.removeEventListener("pointermove", onMove);
-      card.removeEventListener("pointerleave", onLeave);
-      cancelAnimationFrame(raf);
-      card.style.transform = "";
-    };
-  }, [reduced]);
+  const proMode = studioMode === "pro";
 
   return (
-    <section id="top" className="relative overflow-hidden">
-      <div
-        aria-hidden
-        className="pointer-events-none absolute -right-28 -top-16 hidden w-[460px] opacity-[0.055] lg:block"
-      >
-        <div className="qr-live animate-drift" dangerouslySetInnerHTML={{ __html: watermark }} />
-      </div>
-      <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 pb-16 pt-14 sm:px-8 lg:grid-cols-[1.15fr_0.85fr] lg:pt-20">
-        <div>
-          <div className="mb-5 flex flex-wrap items-center gap-2">
+    <section id="top" className="mx-auto max-w-6xl px-5 pt-5 pb-4 sm:px-8">
+      <div className="flex flex-col justify-between gap-4 border-b-[1.5px] border-line pb-5 lg:flex-row lg:items-end">
+        <div className="min-w-0 space-y-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Tele tone="accent">QR code studio</Tele>
             <Tele tone="ok">no signup</Tele>
             <Tele tone="ok">works offline</Tele>
           </div>
-          <h1 className="font-display text-[clamp(42px,7vw,84px)] font-black leading-[0.95] tracking-[-0.025em] text-ink">
-            Codes that scan
-            <br />
+          <h1 className="font-display text-[clamp(26px,3.2vw,38px)] font-black leading-[1.08] tracking-[-0.025em] text-ink">
+            Codes that scan{" "}
             <span className="relative inline-block">
               <span className="relative z-10">first try,</span>
-              <span className="pointer-events-none absolute inset-x-0 bottom-[0.08em] z-0 h-[0.28em] -skew-x-[8deg]">
+              <span className="pointer-events-none absolute inset-x-0 bottom-[0.06em] z-0 h-[0.26em] -skew-x-[8deg]">
                 <motion.span
                   initial={{ scaleX: 0 }}
                   animate={{ scaleX: 1 }}
-                  transition={{ delay: 0.45, type: "spring", stiffness: 120, damping: 20 }}
+                  transition={{ delay: 0.2, type: "spring", stiffness: 140, damping: 22 }}
                   className="block h-full w-full origin-left bg-accent"
                 />
               </span>
-            </span>
-            <br />
+            </span>{" "}
             every time.
           </h1>
-          <p className="mt-6 max-w-[440px] text-[15px] font-semibold leading-relaxed text-ink-dim">
-            Stitchcode builds your QR codes right on this page — no servers, no waiting. You can
-            even stitch your own picture inside the code, and it checks every single one with a
-            real scanner before you print it.
+          <p className="max-w-2xl text-[14px] font-semibold leading-snug text-ink-dim">
+            Stitchcode builds your QR codes right on this page — no servers, no waiting.
           </p>
-          <div className="mt-8 flex flex-wrap items-center gap-3.5">
-            <Pill
-              onClick={() =>
-                document.getElementById("studio")?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth" })
-              }
-            >
-              Open the studio <ArrowDown size={14} />
-            </Pill>
-            <Pill
-              variant="ghost"
-              onClick={() =>
-                document.getElementById("checklist")?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth" })
-              }
-            >
-              <ScanLine size={14} /> See the tips
-            </Pill>
-          </div>
-          <div className="mt-10 grid max-w-[440px] grid-cols-3 gap-3">
-            <Stat n={8} label="ways to share" delay={0.5} />
-            <Stat n={5} label="paper tests" delay={0.65} />
-            <Stat n={0} label="data sent out" delay={0.8} />
-          </div>
         </div>
 
-        {/* floating specimen - hidden on lg to avoid layout issues */}
-        <Reveal className="relative hidden xl:flex">
-          <motion.div
-            initial={{ opacity: 0, y: 30, rotate: -8 }}
-            animate={{ opacity: 1, y: 0, rotate: -4 }}
-            transition={{ type: "spring", stiffness: 90, damping: 16 }}
-            className="relative w-[330px]"
+        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+          <Pill
+            variant="ghost"
+            className="px-4! py-2! text-[11.5px]!"
+            onClick={() =>
+              document
+                .getElementById("checklist")
+                ?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth" })
+            }
           >
-            <div className="animate-floaty relative">
-            <div className="absolute -left-8 top-10 h-full w-full rounded-[16px] border-[1.5px] border-ink bg-accent2" />
-            <div
-              ref={cardRef}
-              className="relative overflow-hidden rounded-[16px] border-[1.5px] border-ink bg-surface p-7 shadow-brutal will-change-transform"
-            >
-              <div className="mb-4 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-mono text-micro font-bold uppercase tracking-[0.2em] text-ink-dim">
-                  <span className="pulse-dot h-1.5 w-1.5 rounded-full bg-ok" />
-                  encoding ·{" "}
-                  {SPECIMEN_PRESETS.find((p) => p.id === spec)?.label.toLowerCase() ?? "link"}
-                </span>
-                <span className="h-2.5 w-2.5 rotate-45 bg-accent" />
-              </div>
-              <div
-                key={spec}
-                className="qr-live qr-pop overflow-hidden rounded-[10px] border border-line-soft"
-                dangerouslySetInnerHTML={{ __html: sample }}
+            <ScanLine size={13} aria-hidden="true" /> See the tips
+          </Pill>
+          <div className="w-[216px]">
+            <span id="studio-mode-label" className="sr-only">
+              Studio mode
+            </span>
+            <Seg<StudioMode>
+              aria-labelledby="studio-mode-label"
+              value={studioMode}
+              onChange={onStudioModeChange}
+              options={[
+                { value: "studio", label: "Studio" },
+                { value: "pro", label: "Print Pro" },
+              ]}
+            />
+          </div>
+          {proMode && (
+            <div className="w-[216px]">
+              <span id="workspace-view-label" className="sr-only">
+                Workspace view
+              </span>
+              <Seg<WorkspaceView>
+                aria-labelledby="workspace-view-label"
+                value={workspace}
+                onChange={onWorkspaceChange}
+                options={[
+                  { value: "single", label: "Single code" },
+                  { value: "batch", label: "Batch CSV" },
+                ]}
               />
-              <div className="mt-4 flex items-center justify-center gap-1.5">
-                {SPECIMEN_PRESETS.map((p) => (
-                  <button
-                    key={p.id}
-                    type="button"
-                    onClick={() => setSpec(p.id)}
-                    aria-pressed={spec === p.id}
-                    className={`min-h-[28px] rounded-full border-[1.5px] px-3 py-1 font-mono text-micro font-bold uppercase tracking-[0.12em] transition-[color,background-color,border-color,box-shadow] ${
-                      spec === p.id
-                        ? "border-ink bg-ink text-bg shadow-brutal-accent"
-                        : "border-line text-ink-muted hover:border-ink hover:text-ink"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-              </div>
-              <div className="mt-3.5 flex items-center justify-between border-t border-dashed border-line pt-3">
-                <span className="font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-muted">
-                  clear margins
-                </span>
-                <span className="font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-muted">
-                  strong contrast
-                </span>
-              </div>
             </div>
-            <div className="absolute -right-6 -top-5 rotate-6 rounded-full border-[1.5px] border-ink bg-accent px-3.5 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-accent-ink shadow-brutal-sm">
-              scans ✓
-            </div>
-            </div>
-          </motion.div>
-        </Reveal>
+          )}
+        </div>
       </div>
     </section>
+  );
+}
+
+function MobilePreviewBar({
+  matrix,
+  style,
+  logoGrid,
+  logoN,
+  hasValidationErrors,
+}: {
+  matrix: QRMatrix | null;
+  style: StyleState;
+  logoGrid: Uint8Array | null;
+  logoN: number;
+  hasValidationErrors: boolean;
+}) {
+  const reduced = usePrefersReducedMotion();
+  const effectiveMatrix = hasValidationErrors ? null : matrix;
+
+  const thumbSvg = useMemo(() => {
+    if (!effectiveMatrix) return "";
+    const opts = toRenderOptions(
+      style,
+      logoGrid,
+      logoN,
+      style.transparentBg ? "#ffffff" : style.bg,
+    );
+    return sanitizeSvg(renderSVG(effectiveMatrix, opts, 96));
+  }, [effectiveMatrix, style, logoGrid, logoN]);
+
+  const jumpToPreview = () => {
+    document
+      .getElementById("preview")
+      ?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  };
+
+  return (
+    <div
+      role="region"
+      aria-label="Live QR preview bar"
+      data-testid="mobile-preview-bar"
+      className="sticky top-[61px] z-30 mb-4 flex h-[56px] items-center justify-between gap-2.5 rounded-[12px] border-[1.5px] border-ink bg-surface/95 px-3 shadow-brutal-sm backdrop-blur-md lg:hidden"
+    >
+      <div className="flex min-w-0 items-center gap-2.5">
+        <div
+          className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[6px] border border-ink bg-white p-0.5"
+          style={effectiveMatrix && !style.transparentBg ? { background: style.bg } : undefined}
+        >
+          {effectiveMatrix && thumbSvg ? (
+            <div
+              className="qr-live h-full w-full"
+              aria-hidden="true"
+              dangerouslySetInnerHTML={{ __html: thumbSvg }}
+            />
+          ) : (
+            <ScanLine size={16} className="text-danger" aria-hidden="true" />
+          )}
+        </div>
+        <div className="min-w-0">
+          <span className="block truncate font-display text-[12px] font-black leading-tight text-ink">
+            Live QR preview
+          </span>
+          <span
+            className={`mt-0.5 flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.08em] ${
+              hasValidationErrors || !effectiveMatrix ? "text-danger" : "text-ok"
+            }`}
+          >
+            <span
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                hasValidationErrors || !effectiveMatrix ? "bg-danger" : "bg-ok"
+              }`}
+              aria-hidden="true"
+            />
+            <span className="truncate">
+              {hasValidationErrors || !effectiveMatrix ? "fix errors" : "ready to scan"}
+            </span>
+          </span>
+        </div>
+      </div>
+
+      <button
+        type="button"
+        onClick={jumpToPreview}
+        aria-label="Jump to QR preview and export"
+        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-ink px-3 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-bg shadow-brutal-accent transition-transform active:scale-95"
+      >
+        Export <ArrowDown size={12} aria-hidden="true" />
+      </button>
+    </div>
   );
 }
 
@@ -586,7 +500,7 @@ function Workbench() {
       }
       const items = await loadHistory();
       if (cancelled) return;
-      setHistory(items);
+      setHistory(sortHistory(items));
       setHistoryLoaded(true);
     })().catch(() => {
       if (!cancelled) setHistoryLoaded(true);
@@ -604,7 +518,7 @@ function Workbench() {
     }
     setVaultLocked(false);
     const items = await loadHistory();
-    setHistory(items);
+    setHistory(sortHistory(items));
     setHistoryLoaded(true);
     toast("success", "History unlocked");
   };
@@ -699,19 +613,15 @@ function Workbench() {
         style,
         payload,
       };
-      const sig = historySignature(item);
-      setHistory((h) => {
-        if (h[0] && historySignature(h[0]) === sig) return h;
-        return [item, ...h].slice(0, HISTORY_MAX);
-      });
-    }, 600);
+      setHistory((h) => upsertAutosaveHistory(h, item));
+    }, HISTORY_AUTOSAVE_DEBOUNCE_MS);
     return () => {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
     };
   }, [payload, matrix, validationErrors.length, type, forms, style, historyLoaded]);
 
-  /* single persistence point: every history change (autosave, remove, clear)
-     flows through here — debounced, with quota rescue */
+  /* single persistence point: every history change (autosave, pin, rename,
+     remove, clear) flows through here — debounced, with pinned-safe quota rescue */
   const persistTimer = useRef<number | null>(null);
   useEffect(() => {
     if (!historyLoaded) return;
@@ -720,10 +630,20 @@ function Workbench() {
       try {
         await saveHistory(history);
       } catch {
-        /* quota exceeded — keep the newest half and retry once */
+        /* quota exceeded — shed unpinned entries first to protect pinned builds */
+        const trimmed = trimHistoryForQuota(history);
         try {
-          await saveHistory(history.slice(0, Math.ceil(HISTORY_MAX / 2)));
+          await saveHistory(trimmed);
         } catch {
+          const pinnedOnly = history.filter((item) => item.pinned);
+          if (pinnedOnly.length > 0 && pinnedOnly.length < trimmed.length) {
+            try {
+              await saveHistory(pinnedOnly);
+              return;
+            } catch {
+              /* fall through to error toast */
+            }
+          }
           toast("error", "Couldn't save history — browser storage is full");
         }
       }
@@ -760,14 +680,42 @@ function Workbench() {
     document.getElementById("studio")?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth" });
   };
 
+  const togglePin = (id: string) => {
+    const result = togglePinHistory(history, id);
+    if (result.limitReached) {
+      toast("info", `Pin limit reached (max ${PINNED_MAX}) — unpin a build to pin another`);
+      return;
+    }
+    setHistory(result.items);
+  };
+
+  const renameItem = (id: string, nextLabel: string) => {
+    setHistory((h) => renameHistoryItem(h, id, nextLabel));
+  };
+
   const removeItem = (id: string) => {
     /* pure update — the persistence effect writes it through */
     setHistory((h) => h.filter((x) => x.id !== id));
   };
 
   const clearAll = () => {
-    setHistory([]);
-    toast("info", "History cleared");
+    const { items, removedCount, keptCount } = clearUnpinnedHistory(history);
+    setHistory(items);
+    if (keptCount > 0) {
+      if (removedCount === 0) {
+        toast(
+          "info",
+          `No unpinned builds to clear — ${keptCount} pinned ${keptCount === 1 ? "build" : "builds"} kept`,
+        );
+      } else {
+        toast(
+          "info",
+          `Cleared ${removedCount} unpinned ${removedCount === 1 ? "build" : "builds"} — ${keptCount} pinned kept`,
+        );
+      }
+    } else {
+      toast("info", "History cleared");
+    }
   };
 
   const filenameBase = `stitchcode-${type}-${summarize(type, forms).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24) || "code"}`;
@@ -816,80 +764,20 @@ function Workbench() {
   };
 
   return (
-    <section id="studio" className="mx-auto max-w-6xl scroll-mt-24 px-5 py-16 sm:px-8">
-      <Reveal className="mb-8 flex flex-wrap items-end justify-between gap-4">
-        <div>
-          <Tele tone="accent" className="mb-3">the studio</Tele>
-          <h2 className="font-display text-[clamp(26px,3.6vw,40px)] font-black leading-[1.02] tracking-tight text-ink">
-            <Decode text="Pick, style, print." />
-          </h2>
-        </div>
-        <div className="flex flex-col items-start gap-2.5 sm:items-end">
-          <div className="w-[240px]">
-            <span id="studio-mode-label" className="sr-only">
-              Studio mode
-            </span>
-            <Seg<StudioMode>
-              aria-labelledby="studio-mode-label"
-              value={studioMode}
-              onChange={switchStudioMode}
-              options={[
-                { value: "studio", label: "Studio" },
-                { value: "pro", label: "Print Pro" },
-              ]}
-            />
-          </div>
-          {proMode && (
-            <div className="w-[240px]">
-              <span id="workspace-view-label" className="sr-only">
-                Workspace view
-              </span>
-              <Seg<WorkspaceView>
-                aria-labelledby="workspace-view-label"
-                value={workspace}
-                onChange={setWorkspace}
-                options={[
-                  { value: "single", label: "Single code" },
-                  { value: "batch", label: "Batch CSV" },
-                ]}
-              />
-            </div>
-          )}
-        </div>
-      </Reveal>
-
-      <div className="space-y-6">
-        {proMode && workspace === "batch" ? (
-          <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-            <div className="min-w-0">
-              <BatchPanel style={style} />
-            </div>
-            <div className="min-w-0">
-              <StylePanel
-                style={style}
-                setStyle={setStyle}
-                mergePct={mergePct}
-                logoWarning={logoWarning}
-                inlaySafety={inlaySafety}
-                inlayClamped={inlayClamped}
-                proMode={proMode}
-              />
-            </div>
-          </div>
-        ) : (
-          <>
-            <div>
-              <ContentForms
-                type={type}
-                setType={setType}
-                forms={forms}
-                patch={setForms}
-                validation={validation}
-                proMode={proMode}
-              />
-            </div>
-            {/* on desktop the live proof sits side-by-side with the style settings */}
-            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+    <>
+      <CompactIntro
+        studioMode={studioMode}
+        onStudioModeChange={switchStudioMode}
+        workspace={workspace}
+        onWorkspaceChange={setWorkspace}
+      />
+      <section id="studio" className="mx-auto max-w-6xl scroll-mt-24 px-5 pt-2 pb-12 sm:px-8">
+        <div className="space-y-6">
+          {proMode && workspace === "batch" ? (
+            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
+              <div className="min-w-0">
+                <BatchPanel style={style} />
+              </div>
               <div className="min-w-0">
                 <StylePanel
                   style={style}
@@ -901,26 +789,57 @@ function Workbench() {
                   proMode={proMode}
                 />
               </div>
-              <div className="min-w-0">
-                <PreviewPanel
-                  payload={payload}
-                  matrix={matrix}
-                  style={style}
-                  setStyle={setStyle}
-                  filenameBase={filenameBase}
-                  logoGrid={logoGrid}
-                  logoN={logoN}
-                  inlaySafety={inlaySafety}
-                  inlayClamped={inlayClamped}
-                  validationErrors={validationErrors}
-                  onAutoFix={autoFix}
-                  proMode={proMode}
-                />
+            </div>
+          ) : (
+            <div>
+              <MobilePreviewBar
+                matrix={matrix}
+                style={style}
+                logoGrid={logoGrid}
+                logoN={logoN}
+                hasValidationErrors={validationErrors.length > 0}
+              />
+              {/* on desktop the live proof sits side-by-side with content & style controls */}
+              <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+                <div className="min-w-0 space-y-6">
+                  <ContentForms
+                    type={type}
+                    setType={setType}
+                    forms={forms}
+                    patch={setForms}
+                    validation={validation}
+                    proMode={proMode}
+                  />
+                  <StylePanel
+                    style={style}
+                    setStyle={setStyle}
+                    mergePct={mergePct}
+                    logoWarning={logoWarning}
+                    inlaySafety={inlaySafety}
+                    inlayClamped={inlayClamped}
+                    proMode={proMode}
+                  />
+                </div>
+                <div className="min-w-0">
+                  <PreviewPanel
+                    payload={payload}
+                    matrix={matrix}
+                    style={style}
+                    setStyle={setStyle}
+                    filenameBase={filenameBase}
+                    logoGrid={logoGrid}
+                    logoN={logoN}
+                    inlaySafety={inlaySafety}
+                    inlayClamped={inlayClamped}
+                    validationErrors={validationErrors}
+                    onAutoFix={autoFix}
+                    proMode={proMode}
+                  />
+                </div>
               </div>
             </div>
-          </>
-        )}
-      </div>
+          )}
+        </div>
 
       {/* Concise crawlable Print Pro summary in default Studio view */}
       {!proMode && (
@@ -1011,69 +930,15 @@ function Workbench() {
       )}
 
       {/* history */}
-      {!vaultLocked && history.length > 0 && (
-        <Reveal className="mt-10">
-          <div className="mb-4 flex items-center justify-between gap-3">
-            <h3 className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink">
-              <History size={16} className="text-accent2" /> Recent builds
-              <span className="rounded-full border border-line bg-surface2 px-2 py-0.5 font-mono text-[10px] font-bold text-ink-dim">
-                {history.length}
-              </span>
-            </h3>
-            <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={clearAll}>
-              <Trash2 size={12} /> Clear all
-            </Pill>
-          </div>
-          <div className="flex gap-3 overflow-x-auto pb-2">
-            {history.map((item) => {
-              return (
-                <div
-                  key={item.id}
-                  className="group relative w-[124px] shrink-0 overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform hover:-translate-y-1"
-                >
-                  <button
-                    type="button"
-                    onClick={() => restore(item)}
-                    title="Restore this build"
-                    aria-label="Restore this build"
-                    className={`block w-full p-2.5 text-left ${item.style.transparentBg ? "bg-checkerboard-sm" : ""}`}
-                    style={item.style.transparentBg ? undefined : { background: item.style.bg }}
-                  >
-                    <HistoryThumb item={item} />
-                  </button>
-                  <div className="flex items-center justify-between gap-1 border-t-[1.5px] border-line bg-surface2/70 py-1 pl-2.5 pr-1">
-                    <span className="truncate font-mono text-micro font-bold uppercase tracking-[0.08em] text-ink-dim">
-                      {item.type} · {timeAgo(item.ts)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => removeItem(item.id)}
-                      aria-label="Delete from history"
-                      className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-danger/10 hover:text-danger"
-                    >
-                      <Trash2 size={13} aria-hidden="true" />
-                    </button>
-                  </div>
-                  <span className="pointer-events-none absolute inset-x-0 bottom-8 flex justify-center opacity-0 transition-opacity group-hover:opacity-100">
-                    <span className="flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 font-mono text-micro font-bold uppercase text-bg">
-                      <RotateCcw size={9} /> restore
-                    </span>
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </Reveal>
-      )}
-      {!vaultLocked && history.length === 0 && (
-        <Reveal className="mt-10">
-          <div className="flex items-center gap-3 rounded-[12px] border-[1.5px] border-dashed border-line bg-surface2/40 px-5 py-4">
-            <History size={16} className="shrink-0 text-accent2" />
-            <p className="font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
-              Your builds will land here — autosaved on this device only
-            </p>
-          </div>
-        </Reveal>
+      {!vaultLocked && (
+        <RecentBuilds
+          history={history}
+          onRestore={restore}
+          onTogglePin={togglePin}
+          onRename={renameItem}
+          onRemove={removeItem}
+          onClearAll={clearAll}
+        />
       )}
 
       {/* history privacy controls — honest about what protection means */}
@@ -1139,6 +1004,7 @@ function Workbench() {
         </details>
       )}
     </section>
+    </>
   );
 }
 

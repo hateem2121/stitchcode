@@ -6,17 +6,28 @@ import { DEFAULT_STYLE, type StyleState } from "../lib/style";
 import { ToastProvider } from "./ui";
 
 function Harness({
-  initial = DEFAULT_STYLE,
+  initial,
   proMode = false,
 }: {
-  initial?: StyleState;
+  initial?: Partial<StyleState>;
   proMode?: boolean;
 }) {
-  const [style, setStyle] = useState<StyleState>(initial);
+  const [style, setStyle] = useState<StyleState>({
+    ...DEFAULT_STYLE,
+    ...initial,
+  });
   return (
     <ToastProvider>
       <StylePanel style={style} setStyle={setStyle} mergePct={null} proMode={proMode} />
       <output data-testid="export-px">{style.exportPx}</output>
+      <output data-testid="state">
+        {JSON.stringify({
+          fg: style.fg,
+          frameText: style.frameText,
+          frameColor: style.frameColor,
+          frameTextColor: style.frameTextColor,
+        })}
+      </output>
     </ToastProvider>
   );
 }
@@ -65,10 +76,57 @@ describe("StylePanel component", () => {
   it("shows the PDF/EPS Latin-1 warning when frame caption contains non-Latin characters", () => {
     render(
       <Harness
-        initial={{ ...DEFAULT_STYLE, frameStyle: "bottom", frameText: "SCAN 🧵" }}
+        initial={{ frameStyle: "bottom", frameText: "SCAN 🧵" }}
         proMode
       />,
     );
     expect(screen.getByText(/PDF\/EPS captions use Latin-1 Helvetica/i)).toBeInTheDocument();
+  });
+});
+
+describe("StylePanel — Frame & caption colors, presets, and contrast", () => {
+  it("populates frameText when clicking any CTA preset chip", () => {
+    render(<Harness initial={{ frameStyle: "bottom" }} proMode />);
+    const input = screen.getByLabelText("Frame caption text");
+    expect(input).toHaveValue("SCAN ME");
+
+    for (const preset of ["VIEW MENU", "ORDER HERE", "GET APP", "JOIN WI-FI", "SCAN ME"]) {
+      fireEvent.click(screen.getByRole("button", { name: preset }));
+      expect(input).toHaveValue(preset);
+    }
+  });
+
+  it("updates Frame colour independently of QR foreground colour and defaults Caption colour to Auto", () => {
+    render(<Harness initial={{ frameStyle: "bottom" }} proMode />);
+    const frameHex = screen.getByLabelText("Frame colour hex value");
+    fireEvent.change(frameHex, { target: { value: "#c22e12" } });
+
+    const state = JSON.parse(screen.getByTestId("state").textContent ?? "{}");
+    expect(state.fg).toBe("#1c1c1a");
+    expect(state.frameColor).toBe("#c22e12");
+    expect(state.frameTextColor).toBeNull();
+    expect(screen.getByRole("button", { name: /^Auto$/i })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText(/Easy to read/i)).toBeInTheDocument();
+  });
+
+  it("warns when caption-to-frame contrast drops below 4.5:1 and restores Auto ink on reset", () => {
+    render(
+      <Harness
+        initial={{ frameStyle: "bottom", frameColor: "#fef08a", frameTextColor: "#d1d5db" }}
+        proMode
+      />,
+    );
+
+    expect(screen.getByText(/Low caption contrast/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Auto$/i })).toHaveAttribute("aria-pressed", "false");
+
+    const resetBtn = screen.getByRole("button", { name: /Reset to Auto/i });
+    fireEvent.click(resetBtn);
+
+    const state = JSON.parse(screen.getByTestId("state").textContent ?? "{}");
+    expect(state.frameTextColor).toBeNull();
+    expect(screen.queryByText(/Low caption contrast/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/Easy to read/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Auto$/i })).toHaveAttribute("aria-pressed", "true");
   });
 });

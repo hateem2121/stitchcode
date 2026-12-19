@@ -301,7 +301,8 @@ describe("App component & progressive disclosure", () => {
     const h2Texts = Array.from(container.querySelectorAll("h2")).map((el) =>
       el.textContent?.trim(),
     );
-    expect(h2Texts).toContain("Pick, style, print.");
+    expect(h2Texts).toContain("01 · What it says");
+    expect(h2Texts).toContain("03 · Your QR code");
     expect(h2Texts).toContain("What's inside a code?");
     expect(h2Texts).toContain("Before you ask the internet.");
     for (const text of h2Texts) {
@@ -381,7 +382,7 @@ describe("App component & progressive disclosure", () => {
     render(<App />);
     const restoreBtn = await screen.findByTitle("Restore this build");
 
-    fireEvent.click(screen.getByRole("button", { name: /Open the studio/i }));
+    fireEvent.click(screen.getByRole("button", { name: /See the tips/i }));
     expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "smooth" });
 
     act(() => {
@@ -389,11 +390,11 @@ describe("App component & progressive disclosure", () => {
       listeners.forEach((cb) => cb({ matches: true } as MediaQueryListEvent));
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /Open the studio/i }));
-    expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto" });
-
     fireEvent.click(screen.getByRole("button", { name: /See the tips/i }));
     expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto" });
+
+    fireEvent.click(screen.getByRole("button", { name: /jump to qr preview and export/i }));
+    expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto", block: "start" });
 
     fireEvent.click(restoreBtn);
     expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto" });
@@ -414,12 +415,12 @@ describe("App component & progressive disclosure", () => {
     render(<App />);
     await act(async () => {});
 
-    const openStudioBtn = screen.getByRole("button", { name: /Open the studio/i });
+    const tipsBtn = screen.getByRole("button", { name: /See the tips/i });
     const randomThemeBtn = screen.getByRole("button", { name: "Random theme" });
     const themeBtn = document.querySelector('header button[aria-label^="Switch to "]') as HTMLElement;
     expect(themeBtn).not.toBeNull();
 
-    for (const btn of [openStudioBtn, randomThemeBtn, themeBtn]) {
+    for (const btn of [tipsBtn, randomThemeBtn, themeBtn]) {
       fireEvent.mouseEnter(btn);
       fireEvent.pointerEnter(btn);
       fireEvent.pointerDown(btn);
@@ -427,6 +428,34 @@ describe("App component & progressive disclosure", () => {
       fireEvent.pointerUp(btn);
       fireEvent.mouseLeave(btn);
     }
+  }, 15_000);
+
+  it("renders compact mobile preview bar with live status updates and jump-to-preview action", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    const bar = screen.getByTestId("mobile-preview-bar");
+    expect(bar).toBeInTheDocument();
+    expect(bar).toHaveTextContent(/ready to scan/i);
+    expect(bar.querySelector("svg")).not.toBeNull();
+
+    // Clicking jump button scrolls smoothly to #preview
+    const previewEl = document.getElementById("preview");
+    expect(previewEl).not.toBeNull();
+    const scrollIntoView = vi.fn();
+    previewEl!.scrollIntoView = scrollIntoView;
+    await user.click(screen.getByRole("button", { name: /jump to qr preview and export/i }));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+    // Switching to invalid Wi-Fi updates mobile bar status to "fix errors"
+    await user.click(screen.getByRole("tab", { name: /wi-fi/i }));
+    expect(bar).toHaveTextContent(/fix errors/i);
+
+    // Switching to Batch CSV hides the single-code mobile preview bar
+    await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
+    await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
+    expect(screen.queryByTestId("mobile-preview-bar")).not.toBeInTheDocument();
   }, 15_000);
 
   it("switches between Single code and Batch CSV without .reveal wrappers and positions loupe with translate3d", async () => {
@@ -463,4 +492,118 @@ describe("App component & progressive disclosure", () => {
     expect(innerQr?.style.left).toBe("");
     expect(innerQr?.style.top).toBe("");
   }, 15_000);
+
+  it("displays summarize() labels, unique aria-labels, inline rename (Enter/blur/Escape), pin sorting, Clear unpinned, and reload persistence with deduplicated logos", async () => {
+    const user = userEvent.setup();
+    const sharedLogo = "data:image/png;base64," + "R".repeat(512);
+    await openVault();
+    await vaultSet("history", {
+      v: 2,
+      logos: { deadbeef: sharedLogo },
+      items: [
+        {
+          id: "h-url",
+          ts: Date.now() - 10_000,
+          type: "url",
+          forms: { ...DEFAULT_FORMS, url: "https://acme.coffee/menu" },
+          style: { ...DEFAULT_STYLE, logoRef: "deadbeef" },
+          payload: "https://acme.coffee/menu",
+        },
+        {
+          id: "h-wifi",
+          ts: Date.now() - 20_000,
+          type: "wifi",
+          forms: {
+            ...DEFAULT_FORMS,
+            wifi: { ssid: "Acme Guest Wi-Fi", password: "secret", enc: "WPA", hidden: false },
+          },
+          style: { ...DEFAULT_STYLE, logoRef: "deadbeef" },
+          payload: "WIFI:T:WPA;S:Acme Guest Wi-Fi;P:secret;;",
+        },
+        {
+          id: "h-vcard",
+          ts: Date.now() - 30_000,
+          type: "vcard",
+          forms: {
+            ...DEFAULT_FORMS,
+            vcard: { ...DEFAULT_FORMS.vcard, firstName: "Alex", lastName: "Rivera" },
+          },
+          style: { ...DEFAULT_STYLE, logoRef: null },
+          payload: "BEGIN:VCARD\nVERSION:3.0\nN:Rivera;Alex;;;\nFN:Alex Rivera\nEND:VCARD",
+        },
+      ],
+    });
+
+    const { unmount } = render(<App />);
+
+    // Default summaries appear on every card
+    expect(await screen.findByText("https://acme.coffee/menu")).toBeInTheDocument();
+    expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
+    expect(screen.getByText("Alex Rivera")).toBeInTheDocument();
+
+    // Every restore, pin, rename, and delete button has a distinct accessible name
+    const restoreButtons = screen.getAllByRole("button", { name: /^Restore / });
+    const pinButtons = screen.getAllByRole("button", { name: /^Pin / });
+    const renameButtons = screen.getAllByRole("button", { name: /^Rename / });
+    const deleteButtons = screen.getAllByRole("button", { name: /^Delete / });
+    for (const group of [restoreButtons, pinButtons, renameButtons, deleteButtons]) {
+      expect(group).toHaveLength(3);
+      const labels = group.map((el) => el.getAttribute("aria-label"));
+      expect(new Set(labels).size).toBe(3);
+    }
+
+    // Inline rename with Escape cancels without saving
+    await user.click(screen.getByRole("button", { name: "Rename https://acme.coffee/menu (URL)" }));
+    const escapeInput = screen.getByRole("textbox", {
+      name: "Edit name for https://acme.coffee/menu (URL)",
+    });
+    await user.clear(escapeInput);
+    await user.type(escapeInput, "Cancelled Name{Escape}");
+    expect(screen.getByText("https://acme.coffee/menu")).toBeInTheDocument();
+    expect(screen.queryByText("Cancelled Name")).not.toBeInTheDocument();
+
+    // Inline rename with Enter commits immediately
+    await user.click(screen.getByRole("button", { name: "Rename https://acme.coffee/menu (URL)" }));
+    const renameInput = screen.getByRole("textbox", {
+      name: "Edit name for https://acme.coffee/menu (URL)",
+    });
+    await user.clear(renameInput);
+    await user.type(renameInput, "Table Menu QR{Enter}");
+    expect(screen.getByText("Table Menu QR")).toBeInTheDocument();
+
+    // Pin the older Wi-Fi card — it sorts ahead of unpinned cards
+    await user.click(screen.getByRole("button", { name: "Pin Acme Guest Wi-Fi (WI-FI)" }));
+    expect(screen.getByText("1 pinned")).toBeInTheDocument();
+    const cardsAfterPin = Array.from(document.querySelectorAll("article[data-pinned]"));
+    expect(cardsAfterPin[0]).toHaveAttribute("data-pinned", "true");
+    expect(cardsAfterPin[0]).toHaveTextContent("Acme Guest Wi-Fi");
+
+    // Also pin the renamed Table Menu QR card, then Clear unpinned — Alex Rivera is removed, 2 pinned stay
+    await user.click(screen.getByRole("button", { name: "Pin Table Menu QR (URL)" }));
+    expect(screen.getByText("2 pinned")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /Clear unpinned/i }));
+    expect(screen.getByText("Table Menu QR")).toBeInTheDocument();
+    expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
+    expect(screen.queryByText("Alex Rivera")).not.toBeInTheDocument();
+    expect(screen.getByText(/Cleared 1 unpinned build — 2 pinned kept/i)).toBeInTheDocument();
+
+    // Wait for debounced persistence (300ms) to flush to IndexedDB
+    await new Promise((r) => setTimeout(r, 450));
+
+    // Simulate reload: unmount and render a fresh App instance
+    unmount();
+    render(<App />);
+
+    expect(await screen.findByText("Table Menu QR")).toBeInTheDocument();
+    expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
+    expect(screen.getByText("2 pinned")).toBeInTheDocument();
+    expect(screen.queryByText("Alex Rivera")).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Unpin Table Menu QR (URL)" }),
+    ).toHaveAttribute("aria-pressed", "true");
+    expect(
+      screen.getByRole("button", { name: "Unpin Acme Guest Wi-Fi (WI-FI)" }),
+    ).toHaveAttribute("aria-pressed", "true");
+  }, 20_000);
 });

@@ -1,7 +1,8 @@
 import { describe, it, expect, vi } from "vitest";
-import { unzipSync, strFromU8 } from "fflate";
+import { Zip, unzipSync, strFromU8 } from "fflate";
 import { DEFAULT_STYLE } from "./style";
 import * as decodeMod from "./decode";
+import * as qrMod from "./qr";
 import {
   BATCH_MAX_ROWS,
   parseBatchTable,
@@ -127,6 +128,42 @@ describe("batch.ts", () => {
     expect(results[1].error).toContain("2");
   });
 
+  it("maps GS1 Variant and Expiry columns, formats valid leap-year dates, and reports per-row expiry errors", async () => {
+    const rows = [
+      ["9506000134352", "AW26", "LOT42", "SN001", "2028-02-29"],
+      ["9506000134352", "AW26", "LOT42", "SN002", "280229"],
+      ["9506000134352", "AW26", "LOT42", "SN003", "2027-02-30"],
+      ["9506000134352", "AW26", "LOT42", "SN004", "2027-99-99"],
+      ["9506000134352", "AW26", "LOT42", "SN005", "271399"],
+    ];
+    const mapping: BatchMapping = {
+      mode: "gs1",
+      payloadCol: 0,
+      filenameCol: 3,
+      captionCol: null,
+      gs1Domain: "id.example.com",
+      gs1GtinCol: 0,
+      gs1CpvCol: 1,
+      gs1LotCol: 2,
+      gs1SerialCol: 3,
+      gs1ExpiryCol: 4,
+    };
+    const { results } = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+      format: "svg",
+      verifyDecode: false,
+    });
+    expect(results[0].status).toBe("ok");
+    expect(results[0].payload).toBe("https://id.example.com/01/09506000134352/22/AW26/10/LOT42/21/SN001?17=280229");
+    expect(results[1].status).toBe("ok");
+    expect(results[1].payload).toBe("https://id.example.com/01/09506000134352/22/AW26/10/LOT42/21/SN002?17=280229");
+    expect(results[2].status).toBe("error");
+    expect(results[2].error).toMatch(/valid calendar date/i);
+    expect(results[3].status).toBe("error");
+    expect(results[3].error).toMatch(/valid calendar date/i);
+    expect(results[4].status).toBe("error");
+    expect(results[4].error).toMatch(/valid calendar date/i);
+  });
+
   it("classifies DecodeUnavailableError as decoded='error' rather than false 'fail'", async () => {
     const spy = vi
       .spyOn(decodeMod, "decodeQR")
@@ -145,7 +182,8 @@ describe("batch.ts", () => {
     }
   });
 
-  it("aborts cleanly when AbortSignal fires mid-batch", async () => {
+  it("aborts cleanly when AbortSignal fires mid-batch and skips ZIP finalization", async () => {
+    const endSpy = vi.spyOn(Zip.prototype, "end");
     const ac = new AbortController();
     const rows = Array.from({ length: 10 }, (_, i) => [`item-${i}`, `https://example.com/${i}`]);
     const mapping: BatchMapping = {
@@ -154,16 +192,128 @@ describe("batch.ts", () => {
       filenameCol: 0,
       captionCol: null,
     };
-    const { results } = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+    try {
+      const { zip, results } = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+        format: "svg",
+        verifyDecode: false,
+        signal: ac.signal,
+        onProgress: (done) => {
+          if (done >= 1) ac.abort();
+        },
+      });
+      expect(results.length).toBeLessThan(10);
+      expect(results.length).toBeGreaterThanOrEqual(1);
+      expect(zip.byteLength).toBe(0);
+      expect(endSpy).not.toHaveBeenCalled();
+    } finally {
+      endSpy.mockRestore();
+    }
+  });
+
+  it("throttles onProgress callbacks while always emitting the final count", async () => {
+    const rows = Array.from({ length: 80 }, (_, i) => [`item-${i}`, `https://stitchcode.run/${i}`]);
+    const mapping: BatchMapping = {
+      mode: "raw",
+      payloadCol: 1,
+      filenameCol: 0,
+      captionCol: null,
+    };
+    const progressCalls: Array<[number, number]> = [];
+    const { zip, results } = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
       format: "svg",
       verifyDecode: false,
-      signal: ac.signal,
-      onProgress: (done) => {
-        if (done === 2) ac.abort();
+      onProgress: (done, total) => {
+        progressCalls.push([done, total]);
       },
     });
-    expect(results.length).toBeLessThan(10);
-    expect(results.length).toBeGreaterThanOrEqual(2);
+    expect(results).toHaveLength(80);
+    expect(progressCalls.length).toBeGreaterThanOrEqual(2);
+    expect(progressCalls.length).toBeLessThan(rows.length);
+    expect(progressCalls[progressCalls.length - 1]).toEqual([80, 80]);
+    const entries = unzipSync(zip);
+    expect(Object.keys(entries)).toHaveLength(81);
+  });
+
+  it("streams svg+png entries using ZipDeflate and ZipPassThrough into a valid ZIP", async () => {
+    const pngSignature = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const blobSpy = vi
+      .spyOn(qrMod, "canvasToBlob")
+      .mockResolvedValue(new Blob([pngSignature], { type: "image/png" }));
+    try {
+      const rows = [
+        ["tag-1", "https://stitchcode.run/1"],
+        ["tag-2", "https://stitchcode.run/2"],
+      ];
+      const mapping: BatchMapping = {
+        mode: "raw",
+        payloadCol: 1,
+        filenameCol: 0,
+        captionCol: null,
+      };
+      const { zip, results } = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+        format: "svg+png",
+        verifyDecode: false,
+      });
+      expect(results).toHaveLength(2);
+      expect(results.every((r) => r.status === "ok")).toBe(true);
+      const entries = unzipSync(zip);
+      expect(Object.keys(entries).sort()).toEqual([
+        "manifest.csv",
+        "tag-1.png",
+        "tag-1.svg",
+        "tag-2.png",
+        "tag-2.svg",
+      ]);
+      expect(Array.from(entries["tag-1.png"])).toEqual(Array.from(pngSignature));
+      expect(strFromU8(entries["tag-1.svg"])).toContain("<svg");
+    } finally {
+      blobSpy.mockRestore();
+    }
+  });
+
+  it("propagates custom frameColor and frameTextColor into batch SVG and PDF exports alongside per-row caption overrides", async () => {
+    const rows = [
+      ["tag-1", "https://example.com/1", "VIEW MENU"],
+      ["tag-2", "https://example.com/2", ""],
+    ];
+    const mapping: BatchMapping = {
+      mode: "raw",
+      payloadCol: 1,
+      filenameCol: 0,
+      captionCol: 2,
+    };
+    const framedStyle = {
+      ...DEFAULT_STYLE,
+      fg: "#000000",
+      bg: "#ffffff",
+      frameStyle: "bottom" as const,
+      frameText: "SCAN ME",
+      frameColor: "#ff0000",
+      frameTextColor: "#ffffff",
+    };
+
+    const svgBatch = await generateBatchZip(rows, mapping, framedStyle, {
+      format: "svg",
+      verifyDecode: false,
+    });
+    const svgEntries = unzipSync(svgBatch.zip);
+    const svg1 = strFromU8(svgEntries["tag-1.svg"]);
+    const svg2 = strFromU8(svgEntries["tag-2.svg"]);
+    expect(svg1).toContain('fill="#ff0000"');
+    expect(svg1).toContain('fill="#ffffff" text-anchor="middle"');
+    expect(svg1).toContain(">VIEW MENU</text>");
+    expect(svg2).toContain('fill="#ff0000"');
+    expect(svg2).toContain(">SCAN ME</text>");
+
+    const pdfBatch = await generateBatchZip(rows, mapping, framedStyle, {
+      format: "pdf",
+      verifyDecode: false,
+    });
+    const pdfEntries = unzipSync(pdfBatch.zip);
+    const pdf1 = strFromU8(pdfEntries["tag-1.pdf"]);
+    expect(pdf1).toContain("1 0 0 rg\n");
+    expect(pdf1).toContain("BT\n1 1 1 rg\n");
+    expect(pdf1).toContain("(VIEW MENU) Tj");
   });
 
   it("generates valid EPS files + manifest.csv in ZIP using pdfWidthMm and pdfCropMarks", async () => {

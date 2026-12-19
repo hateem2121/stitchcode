@@ -133,23 +133,29 @@ describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
     const grid = new Uint8Array(N * N);
     for (let i = 0; i < grid.length; i++) grid[i] = i % 2;
 
-    const bytes = renderPDF(
-      m,
-      {
-        ...baseOpts,
-        bg: "transparent",
-        logoGrid: grid,
-        logoN,
-        logoRes: 3,
-        logoMode: "stitch",
-        dotGain: 0.06,
-      },
-      { widthMm: 45, cropMarks: false },
-    );
+    const opts: QRRenderOptions = {
+      ...baseOpts,
+      bg: "transparent",
+      logoGrid: grid,
+      logoN,
+      logoRes: 3,
+      logoMode: "stitch",
+      dotGain: 0.06,
+    };
+    const plan = buildDrawPlan(m, opts);
+    const bytes = renderPDF(m, opts, { widthMm: 45, cropMarks: false });
     const text = decodeLatin1(bytes);
+    const stream = text.match(/stream\n([\s\S]*?)\nendstream/)?.[1] ?? "";
     expect(text).toContain("f*\n");
     // Should NOT paint an opaque white background fill ("1 1 1 rg")
     expect(text).not.toContain("1 1 1 rg");
+    // Transparent subtractRect punch-out geometry maps 1:1 to PDF `re` operators
+    const rectCmds = plan.commands.filter((c) => c.kind === "rect");
+    const finderCmds = plan.commands.filter((c) => c.kind === "evenOddFinder");
+    const pdfRects = stream.match(/ re\b/g) ?? [];
+    expect(pdfRects.length).toBe(rectCmds.length + finderCmds.length * 3);
+    const startxref = Number(text.match(/startxref\n(\d+)\n%%EOF/)?.[1]);
+    expect(decodeLatin1(bytes.subarray(startxref, startxref + 4))).toBe("xref");
   });
 
   it("matches buildDrawPlan command parity in opaque stitch mode with halftone overlap and no redundant htBg", () => {
@@ -181,6 +187,15 @@ describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
     // Opaque stitch emits white (`1 1 1 rg`) only for page background + pass-2 light lattice/functional batch (no redundant htBg)
     const bgFills = stream.match(/^1 1 1 rg$/gm) ?? [];
     expect(bgFills.length).toBe(2);
+    const firstBgIdx = stream.indexOf("1 1 1 rg");
+    const lastBgIdx = stream.lastIndexOf("1 1 1 rg");
+    const fgIdx = stream.indexOf("0.11 0.11 0.102 rg");
+    expect(firstBgIdx).toBeLessThan(fgIdx);
+    expect(lastBgIdx).toBeGreaterThan(fgIdx);
+
+    // Byte-accurate xref
+    const startxref = Number(text.match(/startxref\n(\d+)\n%%EOF/)?.[1]);
+    expect(decodeLatin1(bytes.subarray(startxref, startxref + 4))).toBe("xref");
 
     // Halftone rects include SVG_HALFTONE_OVERLAP in PDF coordinates
     const halftoneCmd = plan.commands.find((c) => c.kind === "rect" && c.seam === "halftone");
@@ -292,5 +307,30 @@ describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
       expect(Number(fontMatch![1])).toBeCloseTo(expectedFontPt, 3);
       expect(stream).toContain("(ORDER NOW) Tj");
     }
+  });
+
+  it("renders independent frameColor and frameTextColor in vector PDF while keeping QR modules fg", () => {
+    const m = createMatrix("https://stitchcode.run/hangtag", "M");
+    const bytes = renderPDF(
+      m,
+      {
+        ...baseOpts,
+        fg: "#000000",
+        bg: "#ffffff",
+        frameStyle: "bottom",
+        frameText: "ORDER HERE",
+        frameColor: "#ff0000",
+        frameTextColor: "#00ff00",
+      },
+      { widthMm: 50, cropMarks: false },
+    );
+    const text = decodeLatin1(bytes);
+    const stream = text.match(/stream\n([\s\S]*?)\nendstream/)?.[1] ?? "";
+
+    // QR modules stay black (0 0 0 rg), frame banner is pure red (1 0 0 rg), caption text is pure green (0 1 0 rg)
+    expect(stream).toContain("0 0 0 rg\n");
+    expect(stream).toContain("1 0 0 rg\n");
+    expect(stream).toContain("BT\n0 1 0 rg\n");
+    expect(stream).toContain("(ORDER HERE) Tj");
   });
 });

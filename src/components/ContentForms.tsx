@@ -1,4 +1,4 @@
-import { useId, useState, type HTMLInputTypeAttribute } from "react";
+import { useEffect, useId, useRef, useState, type HTMLInputTypeAttribute } from "react";
 import { Tabs } from "radix-ui";
 import {
   Link as LinkIcon,
@@ -15,9 +15,17 @@ import {
   BookOpen,
   Globe,
   Tag,
+  Copy,
+  Check,
 } from "lucide-react";
 import type { QRType, FormState, ValidationField, ValidationResult } from "../lib/payloads";
-import { QR_TYPE_META, buildGs1DigitalLink, normalizeGtin14 } from "../lib/payloads";
+import {
+  QR_TYPE_META,
+  buildGs1DigitalLink,
+  formatGs1Expiry,
+  normalizeGtin14,
+  validateGs1Domain,
+} from "../lib/payloads";
 import { IndustrialCard, Seg, Tele, Tip, useToast } from "./ui";
 
 const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
@@ -149,10 +157,47 @@ export function ContentForms({
   const toast = useToast();
   const wifiSecurityLabelId = useId();
   const [touched, setTouched] = useState<Partial<Record<ValidationField, boolean>>>({});
+  const [copiedUri, setCopiedUri] = useState<string | null>(null);
+  const copyTimerRef = useRef<number | null>(null);
   const order = proMode ? PRO_ORDER : BASE_ORDER;
   const ideas = proMode ? [...IDEAS, PRO_IDEA] : IDEAS;
   const gs1Check = type === "gs1" && forms.gs1.gtin.trim() ? normalizeGtin14(forms.gs1.gtin) : null;
-  const gs1Preview = type === "gs1" ? buildGs1DigitalLink(forms.gs1) : "";
+  const gs1HasError =
+    type === "gs1" &&
+    (Boolean(validateGs1Domain(forms.gs1.domain)) ||
+      !normalizeGtin14(forms.gs1.gtin).ok ||
+      forms.gs1.cpv.trim().length > 20 ||
+      forms.gs1.lot.trim().length > 20 ||
+      forms.gs1.serial.trim().length > 20 ||
+      (Boolean(forms.gs1.expiry.trim()) && !formatGs1Expiry(forms.gs1.expiry)));
+  const gs1Preview = type === "gs1" && !gs1HasError ? buildGs1DigitalLink(forms.gs1) : "";
+  const isGs1Copied = copiedUri !== null && copiedUri === gs1Preview;
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+    };
+  }, []);
+
+  const copyGs1Link = async () => {
+    if (!gs1Preview) return;
+    try {
+      await navigator.clipboard.writeText(gs1Preview);
+      setCopiedUri(gs1Preview);
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+      }
+      copyTimerRef.current = window.setTimeout(() => {
+        setCopiedUri(null);
+        copyTimerRef.current = null;
+      }, 2000);
+      toast("success", "Product link copied to clipboard");
+    } catch {
+      toast("error", "Couldn't copy link — copy it from the box instead");
+    }
+  };
 
   const touch = (field: ValidationField) =>
     setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
@@ -497,9 +542,13 @@ export function ContentForms({
 
             {type === "gs1" && proMode && (
               <>
+                <p className="text-[12.5px] font-medium text-ink-dim">
+                  Create a retail product link that works with both store scanners and smartphone cameras.
+                </p>
                 <div className="grid gap-3 sm:grid-cols-2">
                   <TextInput
-                    label="Resolver domain"
+                    label="Brand website domain"
+                    required
                     value={forms.gs1.domain}
                     onChange={(v) => {
                       touch("gs1.domain");
@@ -508,10 +557,11 @@ export function ContentForms({
                     onBlur={() => touch("gs1.domain")}
                     error={fieldError("gs1.domain")}
                     placeholder="id.example.com"
-                    tip="Your GS1 Digital Link resolver host (Sunrise 2027). We prepend https:// automatically."
+                    tip="Your brand's GS1 Digital Link resolver domain. We add https:// automatically."
                   />
                   <TextInput
-                    label="GTIN (8, 12, 13, or 14 digits)"
+                    label="Product barcode number (GTIN)"
+                    required
                     value={forms.gs1.gtin}
                     onChange={(v) => {
                       touch("gs1.gtin");
@@ -520,7 +570,7 @@ export function ContentForms({
                     onBlur={() => touch("gs1.gtin")}
                     error={fieldError("gs1.gtin")}
                     placeholder="9506000134352"
-                    tip="Zero-padded to 14 digits under AI (01) with live Mod-10 check-digit verification."
+                    tip="8, 12, 13, or 14-digit Global Trade Item Number (AI 01). We check the last digit automatically."
                   />
                 </div>
                 {gs1Check && !gs1Check.ok && !fieldError("gs1.gtin") && (
@@ -528,7 +578,7 @@ export function ContentForms({
                 )}
                 <div className="grid gap-3 sm:grid-cols-3">
                   <TextInput
-                    label="Batch / Lot (AI 10)"
+                    label="Batch or lot number"
                     value={forms.gs1.lot}
                     onChange={(v) => {
                       touch("gs1.lot");
@@ -539,7 +589,7 @@ export function ContentForms({
                     placeholder="LOT42"
                   />
                   <TextInput
-                    label="Serial (AI 21)"
+                    label="Serial number"
                     value={forms.gs1.serial}
                     onChange={(v) => {
                       touch("gs1.serial");
@@ -550,7 +600,7 @@ export function ContentForms({
                     placeholder="SN0001"
                   />
                   <TextInput
-                    label="Variant (AI 22)"
+                    label="Product variant"
                     value={forms.gs1.cpv}
                     onChange={(v) => {
                       touch("gs1.cpv");
@@ -562,7 +612,7 @@ export function ContentForms({
                   />
                 </div>
                 <TextInput
-                  label="Expiry date (AI 17 — optional)"
+                  label="Expiry date (optional)"
                   value={forms.gs1.expiry}
                   onChange={(v) => {
                     touch("gs1.expiry");
@@ -571,12 +621,23 @@ export function ContentForms({
                   onBlur={() => touch("gs1.expiry")}
                   error={fieldError("gs1.expiry")}
                   placeholder="2027-12-31 or 271231"
-                  tip="Formatted as YYMMDD in the ?17= query parameter."
+                  tip="Optional product expiration date encoded as YYMMDD in the link query (GS1 AI 17)."
+                  helper="Use a valid calendar date (YYYY-MM-DD or YYMMDD)."
                 />
                 {gs1Preview && (
-                  <p className="truncate rounded-[10px] border border-line bg-surface2/60 px-3 py-2 font-mono text-[11px] font-bold text-ink-dim">
-                    {gs1Preview}
-                  </p>
+                  <div className="flex flex-col gap-2.5 rounded-[10px] border border-line bg-surface2/60 px-3.5 py-2.5 sm:flex-row sm:items-center sm:justify-between">
+                    <code className="min-w-0 flex-1 break-all font-mono text-[11.5px] font-bold leading-relaxed text-ink-dim">
+                      {gs1Preview}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => void copyGs1Link()}
+                      className="inline-flex shrink-0 items-center justify-center gap-1.5 self-start rounded-full border-[1.5px] border-ink bg-ink px-3.5 py-1.5 text-[11px] font-extrabold text-bg transition-colors hover:bg-ink/90 active:scale-95 sm:self-center"
+                    >
+                      {isGs1Copied ? <Check size={12} /> : <Copy size={12} />}
+                      {isGs1Copied ? "Copied" : "Copy link"}
+                    </button>
+                  </div>
                 )}
               </>
             )}
@@ -604,6 +665,8 @@ function TextInput({
   error,
   placeholder,
   tip,
+  helper,
+  required,
   disabled,
 }: {
   label: string;
@@ -614,16 +677,26 @@ function TextInput({
   error?: string;
   placeholder?: string;
   tip?: string;
+  helper?: string;
+  required?: boolean;
   disabled?: boolean;
 }) {
   const id = useId();
   const errorId = `${id}-error`;
+  const helperId = `${id}-helper`;
   const hasError = Boolean(error) && !disabled;
+  const describedBy = hasError ? errorId : helper ? helperId : undefined;
   return (
     <div className={disabled ? "opacity-45" : ""}>
       <div className="mb-1.5 flex items-center gap-1.5">
         <label htmlFor={id} className="text-[12px] font-bold text-ink-dim">
           {label}
+          {required && (
+            <span aria-hidden="true" className="text-danger">
+              {" "}
+              *
+            </span>
+          )}
         </label>
         {tip && <Tip text={tip} label={label} />}
       </div>
@@ -632,8 +705,9 @@ function TextInput({
         type={type}
         value={value}
         disabled={disabled}
+        aria-required={required || undefined}
         aria-invalid={hasError ? "true" : undefined}
-        aria-describedby={hasError ? errorId : undefined}
+        aria-describedby={describedBy}
         onChange={(e) => onChange(e.target.value)}
         onBlur={onBlur}
         placeholder={placeholder}
@@ -643,10 +717,16 @@ function TextInput({
             : "border-ink"
         }`}
       />
-      {hasError && (
+      {hasError ? (
         <p id={errorId} role="alert" className="mt-1.5 px-1 text-[11.5px] font-bold text-danger">
           {error}
         </p>
+      ) : (
+        helper && (
+          <p id={helperId} className="mt-1.5 px-1 text-[11.5px] font-medium text-ink-muted">
+            {helper}
+          </p>
+        )
       )}
     </div>
   );

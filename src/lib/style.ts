@@ -59,6 +59,10 @@ export interface StyleState {
   frameStyle: FrameStyle;
   /** Print Pro caption inside the frame bar (max 32 chars) */
   frameText: string;
+  /** optional independent frame fill hex colour (null = match code foreground) */
+  frameColor: string | null;
+  /** optional independent caption ink hex colour (null = automatic high-contrast ink) */
+  frameTextColor: string | null;
   /** ISO/IEC 15415:2024 Print Growth compensation: module inset fraction (0–0.12) */
   dotGain: number;
   /** target physical width in mm for Print Pro vector PDF exports (20–300) */
@@ -86,6 +90,8 @@ export const DEFAULT_STYLE: StyleState = {
   logoEdge: "dither",
   frameStyle: "none",
   frameText: "SCAN ME",
+  frameColor: null,
+  frameTextColor: null,
   dotGain: 0,
   pdfWidthMm: 50,
   pdfCropMarks: true,
@@ -206,6 +212,8 @@ export function toRenderOptions(
     dotGain: s.dotGain,
     frameStyle: s.frameStyle,
     frameText: s.frameText,
+    ...(s.frameColor ? { frameColor: s.frameColor } : {}),
+    ...(s.frameTextColor ? { frameTextColor: s.frameTextColor } : {}),
   };
 }
 

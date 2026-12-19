@@ -2,12 +2,14 @@ import { describe, it, expect } from "vitest";
 import {
   buildPayload,
   buildGs1DigitalLink,
+  formatGs1Expiry,
   gs1CheckDigit,
   normalizeGtin14,
   normalizeUrl,
   sanitizeText,
   validate,
   validateFields,
+  validateGs1Domain,
   summarize,
   DEFAULT_FORMS,
   type FormState,
@@ -488,6 +490,64 @@ describe("payloads.ts", () => {
           },
         }),
       ).toBe("https://id.example.com/01/09506000134352/10/BATCH-A");
+    });
+
+    it("enforces strict calendar validation in formatGs1Expiry including leap years", () => {
+      expect(formatGs1Expiry("2027-12-31")).toBe("271231");
+      expect(formatGs1Expiry("271231")).toBe("271231");
+      expect(formatGs1Expiry("2028-02-29")).toBe("280229");
+      expect(formatGs1Expiry("280229")).toBe("280229");
+      expect(formatGs1Expiry("2000-02-29")).toBe("000229");
+
+      // Impossible calendar dates must be rejected
+      expect(formatGs1Expiry("2027-99-99")).toBe("");
+      expect(formatGs1Expiry("2027-02-30")).toBe("");
+      expect(formatGs1Expiry("271399")).toBe("");
+      expect(formatGs1Expiry("2027-02-29")).toBe("");
+      expect(formatGs1Expiry("270229")).toBe("");
+      expect(formatGs1Expiry("2027-04-31")).toBe("");
+      expect(formatGs1Expiry("1900-02-29")).toBe("");
+      expect(formatGs1Expiry("2027-00-15")).toBe("");
+      expect(formatGs1Expiry("2027-01-00")).toBe("");
+
+      // validateFields flags impossible dates with a plain-language error
+      for (const badDate of ["2027-99-99", "2027-02-30", "271399"]) {
+        const res = validateFields("gs1", {
+          ...DEFAULT_FORMS,
+          gs1: {
+            domain: "id.example.com",
+            gtin: "9506000134352",
+            cpv: "",
+            lot: "",
+            serial: "",
+            expiry: badDate,
+          },
+        });
+        expect(res.fields["gs1.expiry"]).toMatch(/valid calendar date/i);
+      }
+
+      // Leap-year dates pass validation and format as ?17=280229
+      for (const goodDate of ["2028-02-29", "280229"]) {
+        const gs1 = {
+          domain: "id.example.com",
+          gtin: "9506000134352",
+          cpv: "",
+          lot: "",
+          serial: "",
+          expiry: goodDate,
+        };
+        expect(validateFields("gs1", { ...DEFAULT_FORMS, gs1 }).errors).toEqual([]);
+        expect(buildGs1DigitalLink(gs1)).toBe("https://id.example.com/01/09506000134352?17=280229");
+      }
+    });
+
+    it("validates GS1 brand website domains with plain-language messages", () => {
+      expect(validateGs1Domain("id.example.com")).toBeNull();
+      expect(validateGs1Domain("https://id.runapparel.com")).toBeNull();
+      expect(validateGs1Domain("")).toMatch(/brand website domain/i);
+      expect(validateGs1Domain("   ")).toMatch(/brand website domain/i);
+      expect(validateGs1Domain("not a domain")).toMatch(/valid website domain/i);
+      expect(validateGs1Domain("javascript:alert(1)")).toMatch(/valid website domain/i);
     });
   });
 });
