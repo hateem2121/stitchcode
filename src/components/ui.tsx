@@ -36,7 +36,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
   }, []);
   return (
-    <ToastCtx.Provider value={push}>
+    <ToastCtx value={push}>
       {children}
       <div
         role="status"
@@ -61,7 +61,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
           ))}
         </AnimatePresence>
       </div>
-    </ToastCtx.Provider>
+    </ToastCtx>
   );
 }
 
