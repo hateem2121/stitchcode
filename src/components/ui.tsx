@@ -472,10 +472,12 @@ export function ColorField({
   label,
   value,
   onChange,
+  headerRight,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
+  headerRight?: ReactNode;
 }) {
   const [text, setText] = useState(value);
   // Mirror external value changes during render (no effect round-trip).
@@ -486,7 +488,10 @@ export function ColorField({
   }
   return (
     <div>
-      <span className="mb-1.5 block text-[12px] font-bold text-ink-dim">{label}</span>
+      <div className="mb-1.5 flex items-center justify-between gap-2">
+        <span className="block text-[12px] font-bold text-ink-dim">{label}</span>
+        {headerRight}
+      </div>
       <div className="flex min-h-[44px] items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface px-2 py-1 focus-within:shadow-brutal-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink has-[:focus-visible]:outline-offset-2">
         <label
           className="relative h-7 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full border border-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink has-[:focus-visible]:outline-offset-2"

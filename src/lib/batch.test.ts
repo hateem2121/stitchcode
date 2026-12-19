@@ -165,4 +165,49 @@ describe("batch.ts", () => {
     expect(results.length).toBeLessThan(10);
     expect(results.length).toBeGreaterThanOrEqual(2);
   });
+
+  it("propagates custom frameColor and frameTextColor into batch SVG and PDF exports alongside per-row caption overrides", async () => {
+    const rows = [
+      ["tag-1", "https://example.com/1", "VIEW MENU"],
+      ["tag-2", "https://example.com/2", ""],
+    ];
+    const mapping: BatchMapping = {
+      mode: "raw",
+      payloadCol: 1,
+      filenameCol: 0,
+      captionCol: 2,
+    };
+    const framedStyle = {
+      ...DEFAULT_STYLE,
+      fg: "#000000",
+      bg: "#ffffff",
+      frameStyle: "bottom" as const,
+      frameText: "SCAN ME",
+      frameColor: "#ff0000",
+      frameTextColor: "#ffffff",
+    };
+
+    const svgBatch = await generateBatchZip(rows, mapping, framedStyle, {
+      format: "svg",
+      verifyDecode: false,
+    });
+    const svgEntries = unzipSync(svgBatch.zip);
+    const svg1 = strFromU8(svgEntries["tag-1.svg"]);
+    const svg2 = strFromU8(svgEntries["tag-2.svg"]);
+    expect(svg1).toContain('fill="#ff0000"');
+    expect(svg1).toContain('fill="#ffffff" text-anchor="middle"');
+    expect(svg1).toContain(">VIEW MENU</text>");
+    expect(svg2).toContain('fill="#ff0000"');
+    expect(svg2).toContain(">SCAN ME</text>");
+
+    const pdfBatch = await generateBatchZip(rows, mapping, framedStyle, {
+      format: "pdf",
+      verifyDecode: false,
+    });
+    const pdfEntries = unzipSync(pdfBatch.zip);
+    const pdf1 = strFromU8(pdfEntries["tag-1.pdf"]);
+    expect(pdf1).toContain("1 0 0 rg\n");
+    expect(pdf1).toContain("BT\n1 1 1 rg\n");
+    expect(pdf1).toContain("(VIEW MENU) Tj");
+  });
 });

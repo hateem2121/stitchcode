@@ -293,4 +293,29 @@ describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
       expect(stream).toContain("(ORDER NOW) Tj");
     }
   });
+
+  it("renders independent frameColor and frameTextColor in vector PDF while keeping QR modules fg", () => {
+    const m = createMatrix("https://stitchcode.run/hangtag", "M");
+    const bytes = renderPDF(
+      m,
+      {
+        ...baseOpts,
+        fg: "#000000",
+        bg: "#ffffff",
+        frameStyle: "bottom",
+        frameText: "ORDER HERE",
+        frameColor: "#ff0000",
+        frameTextColor: "#00ff00",
+      },
+      { widthMm: 50, cropMarks: false },
+    );
+    const text = decodeLatin1(bytes);
+    const stream = text.match(/stream\n([\s\S]*?)\nendstream/)?.[1] ?? "";
+
+    // QR modules stay black (0 0 0 rg), frame banner is pure red (1 0 0 rg), caption text is pure green (0 1 0 rg)
+    expect(stream).toContain("0 0 0 rg\n");
+    expect(stream).toContain("1 0 0 rg\n");
+    expect(stream).toContain("BT\n0 1 0 rg\n");
+    expect(stream).toContain("(ORDER HERE) Tj");
+  });
 });
