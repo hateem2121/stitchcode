@@ -1,6 +1,19 @@
 import "@testing-library/jest-dom/vitest";
 import { webcrypto } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
+import { configureZXingBinary } from "../lib/decode";
+
+// Load local zxing_reader.wasm bytes directly in Vitest so decode tests run
+// 100% offline with zero network calls.
+{
+  const require = createRequire(import.meta.url);
+  const wasmPath = require.resolve("zxing-wasm/reader/zxing_reader.wasm");
+  const buf = readFileSync(wasmPath);
+  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  configureZXingBinary(ab);
+}
 
 // jsdom has no IndexedDB implementation — tests use fake-indexeddb.
 if (typeof window !== "undefined" && !("indexedDB" in window)) {
