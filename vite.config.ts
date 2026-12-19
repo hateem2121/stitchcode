@@ -6,6 +6,9 @@ import tailwindcss from "@tailwindcss/vite";
 import {
   DEFAULT_SITE_URL,
   buildJsonLdGraph,
+  buildLlmsFullTxt,
+  buildLlmsTxt,
+  buildRobotsTxt,
   buildSitemapXml,
   normalizeSiteUrl,
   serializeJsonLd,
@@ -55,20 +58,34 @@ function serviceWorkerVersionPlugin(): Plugin {
 
 /**
  * Resolves the canonical site URL from process and Vite environment variables
- * in a single precedence order and normalizes it with a single trailing slash.
+ * in a single precedence order and normalizes it with a single trailing slash:
+ *   1. process.env.VITE_SITE_URL
+ *   2. config.env.VITE_SITE_URL
+ *   3. process.env.SITE_URL
+ *   4. config.env.SITE_URL
+ *   5. DEFAULT_SITE_URL
  */
-function resolveConfiguredSiteUrl(config: ResolvedConfig): string {
-  const raw =
-    process.env.VITE_SITE_URL?.trim() ||
-    (typeof config.env?.VITE_SITE_URL === "string" ? config.env.VITE_SITE_URL.trim() : "") ||
-    process.env.SITE_URL?.trim();
-  return normalizeSiteUrl(raw);
+export function resolveCanonicalSiteUrl(config: Pick<ResolvedConfig, "env">): string {
+  const candidates = [
+    process.env.VITE_SITE_URL,
+    typeof config.env?.VITE_SITE_URL === "string" ? config.env.VITE_SITE_URL : undefined,
+    process.env.SITE_URL,
+    typeof config.env?.SITE_URL === "string" ? config.env.SITE_URL : undefined,
+  ];
+  for (const candidate of candidates) {
+    const trimmed = typeof candidate === "string" ? candidate.trim() : "";
+    if (trimmed) {
+      return normalizeSiteUrl(trimmed);
+    }
+  }
+  return DEFAULT_SITE_URL;
 }
 
 /**
  * Injects the single-source schema.org JSON-LD @graph into index.html and
- * emits sitemap.xml using the canonical site URL (while keeping `base: "./"`
- * intact for Electron and portable builds).
+ * emits sitemap.xml, robots.txt, llms.txt, and llms-full.txt using the
+ * canonical site URL (while keeping `base: "./"` intact for Electron and
+ * portable builds).
  */
 function seoMetadataPlugin(): Plugin {
   let version = "0.0.0";
@@ -77,7 +94,7 @@ function seoMetadataPlugin(): Plugin {
     name: "stitchcode-seo-metadata",
     apply: "build",
     configResolved(config) {
-      siteUrl = resolveConfiguredSiteUrl(config);
+      siteUrl = resolveCanonicalSiteUrl(config);
     },
     buildStart() {
       version = JSON.parse(readFileSync("./package.json", "utf8")).version;
@@ -94,11 +111,19 @@ function seoMetadataPlugin(): Plugin {
       ];
     },
     generateBundle() {
-      this.emitFile({
-        type: "asset",
-        fileName: "sitemap.xml",
-        source: buildSitemapXml(siteUrl),
-      });
+      const manifests: ReadonlyArray<{ fileName: string; source: string }> = [
+        { fileName: "sitemap.xml", source: buildSitemapXml(siteUrl) },
+        { fileName: "robots.txt", source: buildRobotsTxt(siteUrl) },
+        { fileName: "llms.txt", source: buildLlmsTxt(siteUrl) },
+        { fileName: "llms-full.txt", source: buildLlmsFullTxt(siteUrl) },
+      ];
+      for (const manifest of manifests) {
+        this.emitFile({
+          type: "asset",
+          fileName: manifest.fileName,
+          source: manifest.source,
+        });
+      }
     },
   };
 }
@@ -130,7 +155,7 @@ function siteMetaPlugin(): Plugin {
   return {
     name: "stitchcode-site-meta",
     configResolved(config) {
-      siteUrl = resolveConfiguredSiteUrl(config);
+      siteUrl = resolveCanonicalSiteUrl(config);
     },
     transformIndexHtml(html) {
       const ogImageUrl = `${siteUrl}og-image.png`;

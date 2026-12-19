@@ -64,6 +64,12 @@ One switch turns it on:
 | Updates itself on every push | `RUN-APPAREL.github.io/stitchcode` URL |
 | No servers to babysit | (custom domains supported) |
 
+Using a fork or a custom domain? Set the **`VITE_SITE_URL`** repository
+variable (**Settings → Secrets and variables → Actions → Variables**, e.g.
+`https://qr.your-domain.com`) so `index.html`, `sitemap.xml`, `robots.txt`,
+`llms.txt`, and `llms-full.txt` all publish your canonical URL instead of the
+default GitHub Pages origin.
+
 ---
 
 ## Path 2 · Docker (one command)
@@ -81,7 +87,15 @@ Or build it from source (recipe included as `Dockerfile` + `nginx.conf`):
 
 ```bash
 docker compose up --build      # → http://localhost:8080
+
+# Or bake a custom canonical domain into index.html, sitemap.xml, robots.txt,
+# llms.txt, and llms-full.txt at image build time:
+docker build --build-arg VITE_SITE_URL=https://qr.your-domain.com -t stitchcode:local .
 ```
+
+If you publish images from a fork with `.github/workflows/docker.yml`, set the
+`VITE_SITE_URL` repository variable under **Settings → Secrets and variables →
+Actions → Variables** and the workflow forwards it as a Docker build argument.
 
 The image is a two-layer sandwich: the studio baked with Node, served by a
 tiny hardened nginx (read-only filesystem, gzip, long-lived asset caches,
@@ -95,15 +109,17 @@ Build once, drop the `dist/` folder anywhere:
 
 ```bash
 npm install
-npm run build -- --base=./     # the ./ keeps paths relative
+# Optional: set VITE_SITE_URL so canonical tags, sitemap.xml, robots.txt,
+# llms.txt, and llms-full.txt match your deployed domain:
+VITE_SITE_URL=https://qr.your-domain.com npm run build -- --base=./     # the ./ keeps paths relative
 ```
 
 | Host | How |
 |---|---|
-| **Netlify** | drag the `dist/` folder onto app.netlify.com/drop |
-| **Vercel** | import the repo; build `npm run build`, output `dist` |
-| **Cloudflare Pages** | same as Vercel; framework preset "Vite" |
-| **Any web server** | upload the contents of `dist/` to the web root |
+| **Netlify** | drag the `dist/` folder onto app.netlify.com/drop (or set `VITE_SITE_URL` in Site configuration → Environment variables for Git builds) |
+| **Vercel** | import the repo; set `VITE_SITE_URL` in Project Settings → Environment Variables; build `npm run build`, output `dist` |
+| **Cloudflare Pages** | same as Vercel; set `VITE_SITE_URL` in Build environment variables; framework preset "Vite" |
+| **Any web server** | build with `VITE_SITE_URL=https://your-domain.com npm run build -- --base=./` and upload `dist/` to the web root |
 
 > The `--base=./` flag matters on hosts that serve the site from a sub-folder.
 

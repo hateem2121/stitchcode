@@ -67,6 +67,8 @@ jobs:
 
       # Relative asset paths so the site works on any Pages URL or domain.
       - name: Build (relative base)
+        env:
+          VITE_SITE_URL: ${{ vars.VITE_SITE_URL }}
         run: npm run build -- --base=./
 
       - name: Prepare Pages

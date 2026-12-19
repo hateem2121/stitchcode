@@ -79,12 +79,27 @@ const SITEMAP_ENTRIES: readonly SitemapEntry[] = [
 
 /**
  * Normalize a configured canonical site origin so it always ends with a single
- * trailing slash. Empty, whitespace-only, or slash-only values fall back to
- * {@link DEFAULT_SITE_URL}.
+ * trailing slash. Empty, whitespace-only, slash-only, malformed, or non-HTTP(S)
+ * values fall back safely to {@link DEFAULT_SITE_URL}.
  */
 export function normalizeSiteUrl(raw?: string | null): string {
   const trimmed = typeof raw === "string" ? raw.trim().replace(/\/+$/, "") : "";
-  return trimmed ? `${trimmed}/` : DEFAULT_SITE_URL;
+  if (!trimmed) {
+    return DEFAULT_SITE_URL;
+  }
+
+  try {
+    const parsed = new URL(`${trimmed}/`);
+    if (
+      (parsed.protocol !== "http:" && parsed.protocol !== "https:") ||
+      !parsed.hostname
+    ) {
+      return DEFAULT_SITE_URL;
+    }
+    return `${trimmed}/`;
+  } catch {
+    return DEFAULT_SITE_URL;
+  }
 }
 
 /**
@@ -218,6 +233,187 @@ export function buildSitemapXml(
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
     urls,
     "</urlset>",
+    "",
+  ].join("\n");
+}
+
+/**
+ * Generates robots.txt pointing crawlers to the canonical sitemap.xml URL.
+ */
+export function buildRobotsTxt(rawSiteUrl?: string): string {
+  const siteUrl = normalizeSiteUrl(rawSiteUrl);
+  return [
+    `# ${SITE_INFO.shortName} — everything here is friendly to crawlers`,
+    "User-agent: *",
+    "Allow: /",
+    "",
+    `Sitemap: ${siteUrl}sitemap.xml`,
+    "",
+  ].join("\n");
+}
+
+/**
+ * Generates the concise llms.txt discovery manifest using the canonical origin
+ * and shared site metadata definitions.
+ */
+export function buildLlmsTxt(rawSiteUrl?: string): string {
+  const siteUrl = normalizeSiteUrl(rawSiteUrl);
+  return [
+    `# ${SITE_INFO.shortName}`,
+    "",
+    `> ${SOFTWARE_INFO.name} is a 100% offline, client-side QR code studio built by ${ORGANIZATION.name} for sportswear, apparel manufacturing, and print production teams. It weaves logos into QR matrices, verifies ISO 18004 scan safety with a real decoder, proofs codes on textile and print substrates, and exports true vector SVG and high-DPI PNG files without uploading any data to a server.`,
+    "",
+    `- Canonical URL: ${siteUrl}`,
+    `- Publisher: ${ORGANIZATION.name}`,
+    `- Source Code: ${SITE_INFO.repositoryUrl}`,
+    "- License: MIT",
+    `- Full Technical Manifest: ${siteUrl}llms-full.txt`,
+    `- Sitemap: ${siteUrl}sitemap.xml`,
+    "",
+    "## Core Capabilities",
+    "",
+    '- **Logo Stitching & Inlay**: Embed brand marks either behind the QR lattice ("Behind the code" 3x fine dithered/halftone pattern) or inlaid into data modules ("Into the code") while strictly protecting ISO 18004 functional patterns (finder squares, timing lines, alignment targets, format/version bits).',
+    "- **ISO 18004 Verification & Live Decode**: Evaluates Reed-Solomon error correction capacity (L/M/Q/H), codeword damage budget, quiet-zone width (>= 4 modules), foreground/background polarity and contrast, and decodes the rendered code live using a real barcode decoder before export.",
+    "- **Textile & Print Substrate Proofing**: Preview QR codes directly on White paper, Kraft (brown paper), Knit (soft fabric), Cotton (t-shirt fabric), and Nylon (jacket fabric), with a print-shop loupe magnifier, 300-DPI physical size readout, and crop-marked print proof sheet enforcing a 2 cm minimum print size.",
+    `- **100% Offline & Privacy-First Architecture**: Zero server requests, zero accounts, zero telemetry. Runs in the browser as an installable PWA, self-hosted via Docker/nginx with strict CSP (\`script-src 'self' blob:\`), or packaged as a cross-platform Electron desktop app (${SOFTWARE_INFO.operatingSystem}).`,
+    "- **Production Exports & Payload Types**: Export true vector SVG, up to 2048px PNG, or print proof sheets for 7 payload types: URL/Link, Text, Wi-Fi, vCard/Contact, Email, SMS, and Phone.",
+    "",
+    "## B2B Apparel & Sportswear Use Cases",
+    "",
+    "- Garment hangtags, woven or heat-transfer care labels, and neck-label branding with embedded team or brand marks.",
+    "- Digital Product Passports (DPP), batch traceability, and factory-floor carton/polybag labeling without internet dependency.",
+    "- Sportswear authentication, fan engagement, and event teamwear QR proofs tested on knit, cotton, and nylon substrates before press runs.",
+    "",
+    "## Documentation & Resources",
+    "",
+    `- [Live Studio](${siteUrl})`,
+    `- [Full Technical Specification (llms-full.txt)](${siteUrl}llms-full.txt)`,
+    `- [GitHub Repository & README](${SITE_INFO.repositoryUrl})`,
+    `- [How It Works](${SITE_INFO.repositoryUrl}/blob/main/docs/HOW_IT_WORKS.md)`,
+    `- [Scan Safety Guide](${SITE_INFO.repositoryUrl}/blob/main/docs/SCAN_SAFETY.md)`,
+    `- [Self-Hosting Guide](${SITE_INFO.repositoryUrl}/blob/main/docs/SELF_HOSTING.md)`,
+    "",
+  ].join("\n");
+}
+
+/**
+ * Generates the comprehensive llms-full.txt technical specification using the
+ * canonical origin and shared metadata/FAQ definitions.
+ */
+export function buildLlmsFullTxt(rawSiteUrl?: string): string {
+  const siteUrl = normalizeSiteUrl(rawSiteUrl);
+  const faqLines = FAQS.flatMap((item, index) => [
+    `### ${item.q}`,
+    item.a,
+    ...(index < FAQS.length - 1 ? [""] : []),
+  ]);
+
+  return [
+    `# ${SITE_INFO.shortName} — Full Technical & Manufacturing Specification`,
+    "",
+    `> ${SOFTWARE_INFO.name} is a 100% offline, client-side QR Code Studio developed by ${ORGANIZATION.name}. It enables sportswear brands, apparel manufacturers, print shops, and makers to stitch brand logos directly into QR matrices, validate ISO 18004 scan safety with a real decoder, proof legibility on textile and packaging substrates, and export production-ready vector SVG, high-resolution PNG, and crop-marked print proof sheets.`,
+    "",
+    `- Canonical Site URL: ${siteUrl}`,
+    `- Concise Manifest: ${siteUrl}llms.txt`,
+    `- Sitemap: ${siteUrl}sitemap.xml`,
+    `- Organization: ${ORGANIZATION.name}`,
+    `- Contact: ${ORGANIZATION.email}`,
+    `- Source Repository: ${SITE_INFO.repositoryUrl}`,
+    `- License: MIT (${SITE_INFO.licenseUrl})`,
+    "",
+    "---",
+    "",
+    "## 1. Architecture & Privacy Guarantees",
+    "",
+    "- **100% Client-Side Execution**: QR encoding, image rasterization/dithering, SVG/PNG rendering, live barcode decoding, and build history storage happen entirely in the user's browser or desktop container.",
+    "- **Zero Data Transmission**: No payload text, logos, or generated codes are ever uploaded to a remote server. Fonts (`Inter`, `JetBrains Mono`) and the barcode decoder (`barcode-detector` / `zxing-wasm`) are bundled locally.",
+    "- **Deployment Targets**:",
+    "  - **Web / PWA**: Installable Progressive Web App with offline service worker caching.",
+    "  - **Docker / nginx**: Static SPA container with OWASP security headers and strict Content-Security-Policy (`script-src 'self' blob:`, no `'unsafe-inline'` scripts).",
+    `  - **Desktop (Electron)**: Cross-platform packages for ${SOFTWARE_INFO.operatingSystem} (NSIS, DMG/ZIP, AppImage/DEB).`,
+    "",
+    "---",
+    "",
+    "## 2. Logo Stitching & ISO 18004 Matrix Protection",
+    "",
+    `${SOFTWARE_INFO.name} never pastes an opaque image blindly on top of a QR code. It implements two spec-aware integration modes while treating all ISO 18004 functional patterns as immutable:`,
+    "",
+    "### Protected Structural Regions",
+    "- **Finder Patterns (Corner Squares)**: Three 7×7 corner squares and their light separator rings remain untouched so camera detectors lock on immediately.",
+    "- **Timing Patterns (Counting Lines)**: Alternating dark/light rows and columns remain untouched so decoders measure module pitch accurately.",
+    "- **Alignment Patterns (Straighten Dots)**: 5×5 targets on Version 2+ symbols remain untouched to correct perspective distortion on curved bottles, garments, or angled scans.",
+    "- **Format & Version Information**: Error-correction level, mask pattern, and symbol version bits remain intact.",
+    "",
+    "### Logo Integration Modes",
+    "1. **Behind the Code (Stitch Mode)**:",
+    "   - Converts the uploaded logo or photo into a 3× finer binary lattice using one of three art styles: photo-soft dithering, comic-screen halftone, or razor-crisp threshold.",
+    "   - Draws the artwork into the background lattice and repaints every dark and light QR module on top so the image peeks through the gaps without occluding critical data.",
+    "   - Safe at any logo scale, including full-bleed across the entire code.",
+    "2. **Into the Code (Inlay Mode)**:",
+    "   - Replaces selected data modules with logo artwork for a bolder visual mark.",
+    "   - Automatically tracks Reed-Solomon codeword occupancy so logo coverage stays within safe error-correction budgets (recommended under ~25% of the symbol).",
+    "",
+    "---",
+    "",
+    "## 3. ISO 18004 Verification & Real-Decoder Proofing",
+    "",
+    "Every change triggers live compliance and scannability diagnostics:",
+    "",
+    "- **ISO 18004 Codeword Analysis**: Reconstructs ISO 18004 zig-zag codeword placement to verify how many Reed-Solomon blocks are affected by styling or inlay.",
+    "- **Error Correction Levels**: Supports L (7%), M (15%), Q (25%), and H (30%), recommending High/Max (Q/H) for printed apparel and packaging.",
+    "- **Quiet Zone (Clear Border)**: Measures the blank border around the matrix and warns whenever it drops below the ISO 18004 minimum of 4 modules.",
+    "- **Contrast & Polarity**: Checks dark-on-light contrast ratios and warns against inverted (light-on-dark) codes that fail on mobile cameras.",
+    '- **Live Real-Decoder Roundtrip**: Renders the current styled QR code and runs an actual barcode decoder against it in real time, reporting a verified pass or fail status plus a one-click "Fix it for me" recovery action.',
+    "",
+    "---",
+    "",
+    "## 4. Textile & Print Substrate Proofing",
+    "",
+    "Before sending artwork to screen printing, heat transfer, embroidery, sublimation, or offset presses, users can proof their QR code directly on simulated physical substrates:",
+    "",
+    "- **White** (coated paper / standard label stock)",
+    "- **Kraft** (brown paper / eco hangtags and shipping cartons)",
+    "- **Knit** (soft fabric / athletic jerseys and performance knitwear)",
+    "- **Cotton** (t-shirt fabric / screen-printed or DTG garments)",
+    "- **Nylon** (jacket fabric / outerwear shells and technical bags)",
+    "",
+    "Additional prepress tools include:",
+    "- **Print-Shop Magnifier (Loupe)**: Hover inspection of individual QR modules and dithered sub-dots.",
+    "- **300-DPI Physical Size Readout**: Displays exact printed dimensions and enforces a 2 cm minimum print-width guideline.",
+    "- **Print Proof Sheet**: Generates a crop-marked, true-size proof sheet for physical test scans across multiple phones and lighting conditions.",
+    "",
+    "---",
+    "",
+    "## 5. B2B Sportswear & Apparel Manufacturing Use Cases",
+    "",
+    "- **Garment Hangtags & Packaging**: Generate branded, scannable hangtag QR codes on white or kraft stock linking to product pages, sizing guides, or sustainability stories.",
+    "- **Woven, Printed & Heat-Transfer Care Labels**: Proof high-error-correction QR codes on cotton, knit, and nylon substrates to ensure wash-resistant scannability.",
+    "- **Digital Product Passports (DPP) & Traceability**: Create serialized or batch-level QR artwork offline on factory-floor workstations without exposing proprietary SKUs or URLs to third-party SaaS generators.",
+    "- **Teamwear & Merchandise Authentication**: Stitch club crests or sportswear brand marks directly into high-contrast QR matrices while preserving instant smartphone decode reliability.",
+    "",
+    "---",
+    "",
+    "## 6. Supported Payloads & Export Formats",
+    "",
+    "### Seven Payload Builders",
+    "1. **Link (URL)**",
+    "2. **Text (Plain message)**",
+    "3. **Wi-Fi (SSID, security, password)**",
+    "4. **Contact Card (vCard)**",
+    "5. **Email (mailto with subject and body)**",
+    "6. **SMS / Message**",
+    "7. **Phone Number (tel)**",
+    "",
+    "### Export Outputs",
+    "- **Vector SVG**: Resolution-independent vector output suitable from tiny garment labels to large-format banners and billboards.",
+    "- **High-Resolution PNG**: Crisp raster exports up to 2048×2048 px with 300-DPI size guidance.",
+    "- **Print Proof Sheet**: Crop-marked proof sheet for physical scanner sign-off.",
+    "",
+    "---",
+    "",
+    "## 7. Frequently Asked Questions",
+    "",
+    ...faqLines,
     "",
   ].join("\n");
 }

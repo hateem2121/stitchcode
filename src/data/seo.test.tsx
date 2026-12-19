@@ -1,13 +1,19 @@
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { render, screen } from "@testing-library/react";
+import { resolveCanonicalSiteUrl } from "../../vite.config";
 import { FAQ } from "../components/Sections";
 import {
   DEFAULT_SITE_URL,
   FAQS,
   ORGANIZATION,
   buildJsonLdGraph,
+  buildLlmsFullTxt,
+  buildLlmsTxt,
+  buildRobotsTxt,
   buildSitemapXml,
   normalizeSiteUrl,
   serializeJsonLd,
@@ -99,6 +105,11 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(normalizeSiteUrl("///")).toBe(DEFAULT_SITE_URL);
     expect(normalizeSiteUrl(null)).toBe(DEFAULT_SITE_URL);
     expect(normalizeSiteUrl(undefined)).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("http://localhost:8080")).toBe("http://localhost:8080/");
+    expect(normalizeSiteUrl("javascript:alert(1)")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("ftp://example.com/stitchcode")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("file:///etc/passwd")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("not-a-valid-url")).toBe(DEFAULT_SITE_URL);
   });
 
   it("escapes closing script sequences when serializing JSON-LD", () => {
@@ -132,26 +143,54 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(xml).toContain("</urlset>");
   });
 
-  it("keeps robots.txt, llms.txt, and llms-full.txt consistent with canonical URLs", () => {
-    const robots = readFileSync(path.join(ROOT, "public/robots.txt"), "utf8");
-    const llms = readFileSync(path.join(ROOT, "public/llms.txt"), "utf8");
-    const llmsFull = readFileSync(path.join(ROOT, "public/llms-full.txt"), "utf8");
+  it("generates robots.txt, llms.txt, and llms-full.txt consistently for default and custom origins", () => {
+    // Static hardcoded copies in public/ must not exist; manifests are generated at build time.
+    expect(existsSync(path.join(ROOT, "public/robots.txt"))).toBe(false);
+    expect(existsSync(path.join(ROOT, "public/llms.txt"))).toBe(false);
+    expect(existsSync(path.join(ROOT, "public/llms-full.txt"))).toBe(false);
 
-    expect(robots).toMatch(/^User-agent:\s*\*/m);
-    expect(robots).toMatch(/^Allow:\s*\//m);
-    expect(robots).toContain(`Sitemap: ${DEFAULT_SITE_URL}sitemap.xml`);
+    const defaultRobots = buildRobotsTxt();
+    const defaultLlms = buildLlmsTxt();
+    const defaultLlmsFull = buildLlmsFullTxt();
 
-    expect(llms).toContain("# RUN STITCHCODE");
-    expect(llms).toContain(DEFAULT_SITE_URL);
-    expect(llms).toContain("ISO 18004");
-    expect(llms).toContain("llms-full.txt");
+    expect(defaultRobots).toMatch(/^User-agent:\s*\*/m);
+    expect(defaultRobots).toMatch(/^Allow:\s*\//m);
+    expect(defaultRobots).toContain(`Sitemap: ${DEFAULT_SITE_URL}sitemap.xml`);
 
-    expect(llmsFull).toContain("# RUN STITCHCODE");
-    expect(llmsFull).toContain(DEFAULT_SITE_URL);
-    expect(llmsFull).toContain("ISO 18004");
+    expect(defaultLlms).toContain("# RUN STITCHCODE");
+    expect(defaultLlms).toContain(DEFAULT_SITE_URL);
+    expect(defaultLlms).toContain("ISO 18004");
+    expect(defaultLlms).toContain(`${DEFAULT_SITE_URL}llms-full.txt`);
+
+    expect(defaultLlmsFull).toContain("# RUN STITCHCODE");
+    expect(defaultLlmsFull).toContain(DEFAULT_SITE_URL);
+    expect(defaultLlmsFull).toContain("ISO 18004");
     for (const item of FAQS) {
-      expect(llmsFull).toContain(item.q);
+      expect(defaultLlmsFull).toContain(item.q);
+      expect(defaultLlmsFull).toContain(item.a);
     }
+
+    const customOrigin = "https://stitchcode.run/";
+    const customRobots = buildRobotsTxt("https://stitchcode.run");
+    const customLlms = buildLlmsTxt("https://stitchcode.run");
+    const customLlmsFull = buildLlmsFullTxt("https://stitchcode.run");
+
+    expect(customRobots).toContain(`Sitemap: ${customOrigin}sitemap.xml`);
+    expect(customRobots).not.toContain(DEFAULT_SITE_URL);
+
+    expect(customLlms).toContain(`Canonical URL: ${customOrigin}`);
+    expect(customLlms).toContain(`Full Technical Manifest: ${customOrigin}llms-full.txt`);
+    expect(customLlms).toContain(`Sitemap: ${customOrigin}sitemap.xml`);
+    expect(customLlms).toContain(`[Live Studio](${customOrigin})`);
+    expect(customLlms).toContain(
+      `[Full Technical Specification (llms-full.txt)](${customOrigin}llms-full.txt)`,
+    );
+    expect(customLlms).not.toContain(DEFAULT_SITE_URL);
+
+    expect(customLlmsFull).toContain(`Canonical Site URL: ${customOrigin}`);
+    expect(customLlmsFull).toContain(`Concise Manifest: ${customOrigin}llms.txt`);
+    expect(customLlmsFull).toContain(`Sitemap: ${customOrigin}sitemap.xml`);
+    expect(customLlmsFull).not.toContain(DEFAULT_SITE_URL);
   });
 
   it("preserves strict script-src CSP without unsafe-inline in index.html and nginx.conf", () => {
@@ -203,4 +242,162 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(existsSync(path.join(ROOT, "dist/llms.txt"))).toBe(true);
     expect(existsSync(path.join(ROOT, "dist/llms-full.txt"))).toBe(true);
   });
+});
+
+function assertBuiltArtifactsOrigin(outDir: string, expectedOrigin: string) {
+  const html = readFileSync(path.join(outDir, "index.html"), "utf8");
+  const sitemap = readFileSync(path.join(outDir, "sitemap.xml"), "utf8");
+  const robots = readFileSync(path.join(outDir, "robots.txt"), "utf8");
+  const llms = readFileSync(path.join(outDir, "llms.txt"), "utf8");
+  const llmsFull = readFileSync(path.join(outDir, "llms-full.txt"), "utf8");
+
+  expect(html).toContain(`<link rel="canonical" href="${expectedOrigin}" />`);
+  expect(html).toContain(`<meta property="og:url" content="${expectedOrigin}" />`);
+  expect(html).toContain(`<meta property="og:image" content="${expectedOrigin}og-image.png" />`);
+  expect(html).toContain(`<meta name="twitter:image" content="${expectedOrigin}og-image.png" />`);
+
+  const jsonLdMatches = [
+    ...html.matchAll(/<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/gi),
+  ];
+  expect(jsonLdMatches).toHaveLength(1);
+  const parsed = JSON.parse(jsonLdMatches[0][1]) as JsonLdGraph;
+  assertValidJsonLdGraph(parsed, PACKAGE_JSON.version, expectedOrigin);
+
+  expect(sitemap).toContain(`<loc>${expectedOrigin}</loc>`);
+  expect(robots).toContain(`Sitemap: ${expectedOrigin}sitemap.xml`);
+  expect(llms).toContain(`Canonical URL: ${expectedOrigin}`);
+  expect(llms).toContain(`Full Technical Manifest: ${expectedOrigin}llms-full.txt`);
+  expect(llms).toContain(`Sitemap: ${expectedOrigin}sitemap.xml`);
+  expect(llmsFull).toContain(`Canonical Site URL: ${expectedOrigin}`);
+  expect(llmsFull).toContain(`Concise Manifest: ${expectedOrigin}llms.txt`);
+  expect(llmsFull).toContain(`Sitemap: ${expectedOrigin}sitemap.xml`);
+
+  if (expectedOrigin !== DEFAULT_SITE_URL) {
+    for (const content of [html, sitemap, robots, llms, llmsFull]) {
+      expect(content).not.toContain(DEFAULT_SITE_URL);
+    }
+  }
+}
+
+function runViteBuildWithEnv(envOverrides: Record<string, string | undefined>): string {
+  const outDir = mkdtempSync(path.join(tmpdir(), "stitchcode-seo-build-"));
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  delete env.VITE_SITE_URL;
+  delete env.SITE_URL;
+  for (const [key, value] of Object.entries(envOverrides)) {
+    if (value !== undefined) {
+      env[key] = value;
+    }
+  }
+  const viteBin = path.join(ROOT, "node_modules/vite/bin/vite.js");
+  execFileSync(process.execPath, [viteBin, "build", "--outDir", outDir, "--logLevel", "error"], {
+    cwd: ROOT,
+    env,
+    stdio: "pipe",
+  });
+  return outDir;
+}
+
+describe("Vite build canonical origin parity", () => {
+  it("resolves canonical origin in the exact precedence order across process.env and config.env", () => {
+    const prevVite = process.env.VITE_SITE_URL;
+    const prevSite = process.env.SITE_URL;
+    try {
+      delete process.env.VITE_SITE_URL;
+      delete process.env.SITE_URL;
+
+      // 5. Fallback to DEFAULT_SITE_URL
+      expect(resolveCanonicalSiteUrl({ env: {} })).toBe(DEFAULT_SITE_URL);
+
+      // 4. config.env.SITE_URL
+      expect(
+        resolveCanonicalSiteUrl({ env: { SITE_URL: "https://config-site.stitchcode.run" } }),
+      ).toBe("https://config-site.stitchcode.run/");
+
+      // 3. process.env.SITE_URL overrides config.env.SITE_URL
+      process.env.SITE_URL = "https://env-site.stitchcode.run";
+      expect(
+        resolveCanonicalSiteUrl({ env: { SITE_URL: "https://config-site.stitchcode.run" } }),
+      ).toBe("https://env-site.stitchcode.run/");
+
+      // 2. config.env.VITE_SITE_URL overrides process.env.SITE_URL
+      expect(
+        resolveCanonicalSiteUrl({
+          env: {
+            VITE_SITE_URL: "https://config-vite.stitchcode.run",
+            SITE_URL: "https://config-site.stitchcode.run",
+          },
+        }),
+      ).toBe("https://config-vite.stitchcode.run/");
+
+      // 1. process.env.VITE_SITE_URL overrides everything
+      process.env.VITE_SITE_URL = "https://env-vite.stitchcode.run";
+      expect(
+        resolveCanonicalSiteUrl({
+          env: {
+            VITE_SITE_URL: "https://config-vite.stitchcode.run",
+            SITE_URL: "https://config-site.stitchcode.run",
+          },
+        }),
+      ).toBe("https://env-vite.stitchcode.run/");
+
+      // Whitespace-only higher-precedence value falls through to next candidate
+      process.env.VITE_SITE_URL = "   ";
+      expect(
+        resolveCanonicalSiteUrl({
+          env: { VITE_SITE_URL: "https://config-vite.stitchcode.run" },
+        }),
+      ).toBe("https://config-vite.stitchcode.run/");
+    } finally {
+      if (prevVite === undefined) {
+        delete process.env.VITE_SITE_URL;
+      } else {
+        process.env.VITE_SITE_URL = prevVite;
+      }
+      if (prevSite === undefined) {
+        delete process.env.SITE_URL;
+      } else {
+        process.env.SITE_URL = prevSite;
+      }
+    }
+  });
+
+  it("falls back to DEFAULT_SITE_URL across all emitted files when no origin env var is set", () => {
+    const outDir = runViteBuildWithEnv({});
+    try {
+      assertBuiltArtifactsOrigin(outDir, DEFAULT_SITE_URL);
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("emits identical custom canonical origin across all files when VITE_SITE_URL is set", () => {
+    const outDir = runViteBuildWithEnv({ VITE_SITE_URL: "https://stitchcode.run" });
+    try {
+      assertBuiltArtifactsOrigin(outDir, "https://stitchcode.run/");
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("emits identical custom canonical origin across all files when SITE_URL is set", () => {
+    const outDir = runViteBuildWithEnv({ SITE_URL: "https://stitchcode.run" });
+    try {
+      assertBuiltArtifactsOrigin(outDir, "https://stitchcode.run/");
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  }, 60_000);
+
+  it("gives VITE_SITE_URL precedence over SITE_URL across all emitted files", () => {
+    const outDir = runViteBuildWithEnv({
+      VITE_SITE_URL: "https://primary.stitchcode.run",
+      SITE_URL: "https://fallback.stitchcode.run",
+    });
+    try {
+      assertBuiltArtifactsOrigin(outDir, "https://primary.stitchcode.run/");
+    } finally {
+      rmSync(outDir, { recursive: true, force: true });
+    }
+  }, 60_000);
 });

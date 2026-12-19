@@ -1,5 +1,0 @@
-# RUN STITCHCODE — everything here is friendly to crawlers
-User-agent: *
-Allow: /
-
-Sitemap: https://run-apparel.github.io/stitchcode/sitemap.xml
