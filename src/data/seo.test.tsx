@@ -88,7 +88,17 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(normalizeSiteUrl("https://example.com/stitchcode/")).toBe(
       "https://example.com/stitchcode/",
     );
+    expect(normalizeSiteUrl("https://example.com/stitchcode///")).toBe(
+      "https://example.com/stitchcode/",
+    );
+    expect(normalizeSiteUrl("  https://example.com/stitchcode  ")).toBe(
+      "https://example.com/stitchcode/",
+    );
     expect(normalizeSiteUrl("")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("   \t\n  ")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl("///")).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl(null)).toBe(DEFAULT_SITE_URL);
+    expect(normalizeSiteUrl(undefined)).toBe(DEFAULT_SITE_URL);
   });
 
   it("escapes closing script sequences when serializing JSON-LD", () => {

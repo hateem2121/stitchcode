@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { defineConfig, type Plugin } from "vite";
+import { defineConfig, type Plugin, type ResolvedConfig } from "vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
@@ -7,6 +7,7 @@ import {
   DEFAULT_SITE_URL,
   buildJsonLdGraph,
   buildSitemapXml,
+  normalizeSiteUrl,
   serializeJsonLd,
 } from "./src/data/siteMetadata.ts";
 
@@ -53,6 +54,18 @@ function serviceWorkerVersionPlugin(): Plugin {
 }
 
 /**
+ * Resolves the canonical site URL from process and Vite environment variables
+ * in a single precedence order and normalizes it with a single trailing slash.
+ */
+function resolveConfiguredSiteUrl(config: ResolvedConfig): string {
+  const raw =
+    process.env.VITE_SITE_URL?.trim() ||
+    (typeof config.env?.VITE_SITE_URL === "string" ? config.env.VITE_SITE_URL.trim() : "") ||
+    process.env.SITE_URL?.trim();
+  return normalizeSiteUrl(raw);
+}
+
+/**
  * Injects the single-source schema.org JSON-LD @graph into index.html and
  * emits sitemap.xml using the canonical site URL (while keeping `base: "./"`
  * intact for Electron and portable builds).
@@ -63,9 +76,11 @@ function seoMetadataPlugin(): Plugin {
   return {
     name: "stitchcode-seo-metadata",
     apply: "build",
+    configResolved(config) {
+      siteUrl = resolveConfiguredSiteUrl(config);
+    },
     buildStart() {
       version = JSON.parse(readFileSync("./package.json", "utf8")).version;
-      siteUrl = process.env.VITE_SITE_URL || process.env.SITE_URL || DEFAULT_SITE_URL;
     },
     transformIndexHtml() {
       const jsonLd = serializeJsonLd(buildJsonLdGraph(version, siteUrl));
@@ -107,15 +122,6 @@ function devCspPlugin(): Plugin {
 }
 
 /**
- * Normalize VITE_SITE_URL to always end with a single trailing slash, falling
- * back to the default GitHub Pages origin when unset, blank, or slash-only.
- */
-function resolveSiteUrl(raw: unknown): string {
-  const trimmed = typeof raw === "string" ? raw.trim().replace(/\/+$/, "") : "";
-  return trimmed ? `${trimmed}/` : DEFAULT_SITE_URL;
-}
-
-/**
  * Injects the canonical site origin and same-host og-image.png URL into
  * index.html during both serve and build.
  */
@@ -124,7 +130,7 @@ function siteMetaPlugin(): Plugin {
   return {
     name: "stitchcode-site-meta",
     configResolved(config) {
-      siteUrl = resolveSiteUrl(process.env.VITE_SITE_URL ?? config.env?.VITE_SITE_URL);
+      siteUrl = resolveConfiguredSiteUrl(config);
     },
     transformIndexHtml(html) {
       const ogImageUrl = `${siteUrl}og-image.png`;
