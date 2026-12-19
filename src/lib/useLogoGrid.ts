@@ -1,14 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import {
   gridDarkFraction,
-  logoRegionModules,
-  logoToGrid,
   type ECLevel,
   type LogoEdge,
   type QRMatrix,
 } from "./qr";
-import { assessInlaySafety, maxSafeInlayN, type InlaySafety } from "./qrSafety";
-import { logoResolution } from "./style";
+import { assessInlaySafety, type InlaySafety } from "./qrSafety";
+import { rasterizeLogoGrid, resolveLogoRegion } from "./style";
 
 export interface LogoGridState {
   grid: Uint8Array | null;
@@ -91,15 +89,14 @@ export function useLogoGrid(
       /* Inlay erases data modules, so the region is clamped to what the worst
          Reed-Solomon block can still correct at this EC level. Stitch erases
          nothing and keeps the full range. */
-      const unclampedN = logoRegionModules(m.size, scale);
-      const safeMax = mode === "inlay" ? maxSafeInlayN(m, ec) : undefined;
-      const n = mode === "inlay" ? logoRegionModules(m.size, scale, safeMax) : unclampedN;
-      const clamped = mode === "inlay" && n < unclampedN;
+      const { n, clamped, res } = resolveLogoRegion(m, mode, scale, ec);
       const inlaySafety = mode === "inlay" ? assessInlaySafety(m, ec, n) : null;
-      const res = logoResolution(mode);
 
-      logoToGrid(logoUrl, n, threshold, bg, edge, {
-        res,
+      rasterizeLogoGrid(logoUrl, n, {
+        mode,
+        threshold,
+        bg,
+        edge,
         brightness,
         contrast,
         fade,

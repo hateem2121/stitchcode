@@ -7,17 +7,19 @@ import { strToU8, zipSync, type Zippable } from "fflate";
 import {
   canvasToBlob,
   createMatrix,
-  logoRegionModules,
-  logoToGrid,
   renderCanvas,
   renderSVG,
   type QRMatrix,
 } from "./qr";
-import { maxSafeInlayN } from "./qrSafety";
 import { renderPDF } from "./pdf";
-import { decodeQR } from "./decode";
 import { buildGs1DigitalLink, normalizeGtin14, sanitizeText } from "./payloads";
-import { toRenderOptions, type StyleState } from "./style";
+import {
+  rasterizeLogoGrid,
+  resolveLogoRegion,
+  toExportRenderOptions,
+  verifyQRCanvasDecode,
+  type StyleState,
+} from "./style";
 
 export const BATCH_MAX_ROWS = 500;
 
@@ -206,18 +208,16 @@ export async function generateBatchZip(
 
   async function getCachedLogo(matrix: QRMatrix): Promise<{ grid: Uint8Array | null; n: number }> {
     if (!style.logo) return { grid: null, n: 0 };
-    const safeMax = style.logoMode === "inlay" ? maxSafeInlayN(matrix, style.ec) : undefined;
-    const n =
-      style.logoMode === "inlay"
-        ? logoRegionModules(matrix.size, style.logoScale, safeMax)
-        : logoRegionModules(matrix.size, style.logoScale);
+    const { n } = resolveLogoRegion(matrix, style.logoMode, style.logoScale, style.ec);
     const key = `${matrix.size}:${n}:${style.logoMode}`;
     const hit = logoCache.get(key);
     if (hit) return hit;
-    const res = style.logoMode === "stitch" ? 3 : 1;
-    const logoBg = style.transparentBg ? "transparent" : style.bg;
-    const grid = await logoToGrid(style.logo, n, style.logoThreshold, logoBg, style.logoEdge, {
-      res,
+    const grid = await rasterizeLogoGrid(style.logo, n, {
+      mode: style.logoMode,
+      threshold: style.logoThreshold,
+      bg: style.bg,
+      transparentBg: style.transparentBg,
+      edge: style.logoEdge,
       brightness: style.logoBrightness,
       contrast: style.logoContrast,
       fade: style.logoFade,
@@ -290,29 +290,15 @@ export async function generateBatchZip(
 
     try {
       const { grid, n } = await getCachedLogo(matrix);
-      const exportOpts = {
-        ...toRenderOptions(rowStyle, grid, n),
-        margin: Math.max(4, rowStyle.margin),
-      };
+      const exportOpts = toExportRenderOptions(rowStyle, grid, n);
 
       let decodedStatus: "pass" | "fail" | "error" | "skipped" = "skipped";
       if (opts.verifyDecode) {
-        try {
-          const checkOpts =
-            exportOpts.bg === "transparent" ? { ...exportOpts, bg: "#ffffff" } : exportOpts;
-          const checkCanvas = await renderCanvas(matrix, checkOpts, 512);
-          const ctx = checkCanvas.getContext("2d");
-          if (ctx) {
-            const img = ctx.getImageData(0, 0, checkCanvas.width, checkCanvas.height);
-            const read = await decodeQR(img);
-            decodedStatus = read === payload ? "pass" : "fail";
-          } else {
-            decodedStatus = "error";
-          }
-        } catch {
-          // DecodeUnavailableError or canvas/decoder error surfaces honestly as "error"
-          decodedStatus = "error";
-        }
+        const check = await verifyQRCanvasDecode(matrix, exportOpts, payload, {
+          px: 512,
+          fallbackBg: "#ffffff",
+        });
+        decodedStatus = check.status;
       }
 
       if (opts.format === "svg" || opts.format === "svg+png") {
