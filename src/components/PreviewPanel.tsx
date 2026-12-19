@@ -420,7 +420,7 @@ export function PreviewPanel({
 
   return (
     <div className="sticky top-0 z-40 sm:top-[76px] lg:top-[92px] space-y-4">
-      <IndustrialCard id="preview" stripe={verified ? "var(--t-ok)" : "var(--t-accent)"}>
+      <IndustrialCard id="preview" className="scroll-mt-32 lg:scroll-mt-24" stripe={verified ? "var(--t-ok)" : "var(--t-accent)"}>
         {/* header strip */}
         <div className="flex items-center justify-between gap-2 border-b-[1.5px] border-line bg-surface2/60 px-5 py-3">
           <div className="flex items-center gap-2">
@@ -437,24 +437,24 @@ export function PreviewPanel({
         </div>
 
         {/* substrate selector */}
-        <div className="px-5 pt-4">
+        <div className="px-5 pt-3">
           <span className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink-muted">
             <Layers size={12} /> See it on…
           </span>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1">
             {SUBSTRATES.map((s) => (
               <button
                 key={s.id}
                 type="button"
                 aria-pressed={substrate === s.id}
                 onClick={() => setSubstrate(s.id)}
-                className={`flex min-h-[28px] items-center gap-1.5 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
+                className={`flex min-h-[26px] items-center gap-1 rounded-full border-[1.5px] py-0.5 pl-1 pr-2 text-[10px] font-extrabold transition-all ${
                   substrate === s.id
                     ? "border-ink bg-ink text-bg shadow-brutal-accent"
                     : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
                 }`}
               >
-                <span className={`h-4 w-4 rounded-full border border-ink/40 ${s.cls}`} />
+                <span className={`h-3.5 w-3.5 rounded-full border border-ink/40 ${s.cls}`} />
                 {s.label}
               </button>
             ))}
@@ -463,9 +463,9 @@ export function PreviewPanel({
 
         {/* QR viewport on substrate */}
         <div
-          className={`scan-sweep relative mx-5 mt-3.5 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-5 pb-6 pt-3.5 ${sub.cls}`}
+          className={`scan-sweep relative mx-5 mt-3 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-5 pb-4 pt-2.5 ${sub.cls}`}
         >
-          <div className="relative z-[2] mb-3 flex w-full items-center justify-between gap-2">
+          <div className="relative z-[2] mb-2 flex w-full items-center justify-between gap-2">
             <span className="-rotate-1 border border-ink/25 bg-surface/90 px-2 py-[3px] font-mono text-[8.5px] font-bold uppercase tracking-[0.16em] text-ink-dim">
               on {sub.label.toLowerCase()} · {sub.finish}
             </span>
@@ -487,7 +487,7 @@ export function PreviewPanel({
             )}
           </div>
           {effectiveMatrix ? (
-            <div className="relative w-full max-w-[300px]">
+            <div className="relative w-full max-w-[220px]">
               <div
                 ref={scopeRef}
                 role="img"
@@ -528,7 +528,7 @@ export function PreviewPanel({
               )}
             </div>
           ) : (
-            <div className="flex aspect-square w-full max-w-[300px] flex-col items-center justify-center gap-3 rounded-[10px] border-[1.5px] border-dashed border-ink/30 bg-surface/70 px-6 text-center backdrop-blur-[1px]">
+            <div className="flex aspect-square w-full max-w-[220px] flex-col items-center justify-center gap-3 rounded-[10px] border-[1.5px] border-dashed border-ink/30 bg-surface/70 px-6 text-center backdrop-blur-[1px]">
               <span className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-line bg-surface2/80 text-accent2">
                 <ScanLine size={20} />
               </span>
@@ -556,7 +556,7 @@ export function PreviewPanel({
 
         {/* 2×2 spec grid */}
         {effectiveMatrix && (
-          <div className="grid grid-cols-2 gap-2 px-5 pt-4">
+          <div className="grid grid-cols-2 gap-2 px-5 pt-3">
             <SpecCell
               label="Size when saved"
               value={`${style.exportPx} px`}
@@ -582,75 +582,103 @@ export function PreviewPanel({
         {effectiveMatrix && (
           <div
             aria-live="polite"
-            className="mx-5 mt-4 overflow-hidden rounded-[12px] border-[1.5px] border-line"
+            className="mx-5 mt-3.5 overflow-hidden rounded-[12px] border-[1.5px] border-line"
           >
             <div className="flex items-center justify-between border-b-[1.5px] border-line bg-surface2/60 px-4 py-2">
               <span className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-ink-muted">
                 <Gauge size={12} /> Scan checks
               </span>
-              <span
-                className={`font-mono text-[11.5px] font-bold ${
-                  totalPassed === totalChecks
-                    ? "text-ok"
-                    : totalPassed >= totalChecks / 2
-                      ? "text-warn"
-                      : "text-danger"
-                }`}
-              >
-                {totalPassed}/{totalChecks}
-              </span>
+              <div className="flex items-center gap-2">
+                <span
+                  className={`font-mono text-[11.5px] font-bold ${
+                    totalPassed === totalChecks
+                      ? "text-ok"
+                      : totalPassed >= totalChecks / 2
+                        ? "text-warn"
+                        : "text-danger"
+                  }`}
+                >
+                  {totalPassed}/{totalChecks}
+                </span>
+                <span aria-hidden="true" className="flex items-center gap-1">
+                  {decode && (
+                    <span
+                      className={`h-2 w-2 rounded-full ${
+                        decode.status === "pass"
+                          ? "bg-ok"
+                          : decode.status === "testing"
+                            ? "bg-warn"
+                            : "bg-danger"
+                      }`}
+                    />
+                  )}
+                  {checks.map((c) => (
+                    <span
+                      key={c.label}
+                      className={`h-2 w-2 rounded-full ${c.pass ? "bg-ok" : "bg-danger"}`}
+                    />
+                  ))}
+                </span>
+              </div>
             </div>
-            <ul className="divide-y divide-line-soft bg-surface">
-              {/* real decode test — we actually scan the rendered code back */}
-              {decode && (
-                <li className="flex items-center gap-3 bg-surface2/40 px-4 py-2">
-                  {decode.status === "testing" ? (
-                    <span className="pulse-dot h-2 w-2 shrink-0 rounded-full bg-warn" />
-                  ) : (
-                    <PassFail pass={decode.status === "pass"}>
-                      {decode.status === "pass" ? "pass" : decode.status === "error" ? "n/a" : "risk"}
-                    </PassFail>
-                  )}
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1.5 text-[12px] font-bold text-ink">
-                      <ScanLine size={12} className="text-accent2" /> We scanned it for you
-                    </p>
-                    <p className="truncate text-[11px] font-medium text-ink-muted">
-                      {decode.status === "testing"
-                        ? "Scanning your code…"
-                        : decode.status === "pass"
-                          ? `It works! A phone camera can read it ✓${decode.ms ? ` (${decode.ms}ms)` : ""}`
-                          : decode.status === "error"
-                            ? "Couldn't run the scan test in this browser"
-                            : "It won't scan — try more Fade, or make the picture smaller"}
-                    </p>
-                  </div>
-                  {decode.status === "fail" && onAutoFix && (
-                    <button
-                      type="button"
-                      onClick={onAutoFix}
-                      className="ml-auto flex min-h-[28px] shrink-0 items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.04] active:scale-95"
-                    >
-                      <Sparkles size={11} /> Fix it for me
-                    </button>
-                  )}
-                </li>
-              )}
-              {checks.map((c) => (
-                <li key={c.label} className="flex items-center gap-3 px-4 py-2">
-                  <PassFail pass={c.pass}>{c.pass ? "pass" : "risk"}</PassFail>
-                  <div className="min-w-0">
-                    <p className="text-[12px] font-bold text-ink">{c.label}</p>
-                    <p className="truncate text-[11px] font-medium text-ink-muted">{c.detail}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            {/* real decode test — always visible so users see live scanner proof immediately */}
+            {decode && (
+              <div className="flex items-center gap-3 border-b border-line-soft bg-surface2/40 px-4 py-2">
+                {decode.status === "testing" ? (
+                  <span className="pulse-dot h-2 w-2 shrink-0 rounded-full bg-warn" />
+                ) : (
+                  <PassFail pass={decode.status === "pass"}>
+                    {decode.status === "pass" ? "pass" : decode.status === "error" ? "n/a" : "risk"}
+                  </PassFail>
+                )}
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-[12px] font-bold text-ink">
+                    <ScanLine size={12} className="text-accent2" /> We scanned it for you
+                  </p>
+                  <p className="truncate text-[11px] font-medium text-ink-muted">
+                    {decode.status === "testing"
+                      ? "Scanning your code…"
+                      : decode.status === "pass"
+                        ? `It works! A phone camera can read it ✓${decode.ms ? ` (${decode.ms}ms)` : ""}`
+                        : decode.status === "error"
+                          ? "Couldn't run the scan test in this browser"
+                          : "It won't scan — try more Fade, or make the picture smaller"}
+                  </p>
+                </div>
+                {decode.status === "fail" && onAutoFix && (
+                  <button
+                    type="button"
+                    onClick={onAutoFix}
+                    className="ml-auto flex min-h-[28px] shrink-0 items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.04] active:scale-95"
+                  >
+                    <Sparkles size={11} /> Fix it for me
+                  </button>
+                )}
+              </div>
+            )}
+            <details open={passed < checks.length || undefined} className="bg-surface">
+              <summary className="cursor-pointer select-none px-4 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.1em] text-ink-muted hover:text-ink">
+                {passed === checks.length
+                  ? `All ${checks.length} print checks passed — details`
+                  : `${checks.length - passed} print ${checks.length - passed === 1 ? "check needs" : "checks need"} attention`}
+              </summary>
+              <ul className="divide-y divide-line-soft border-t border-line-soft bg-surface">
+                {checks.map((c) => (
+                  <li key={c.label} className="flex items-center gap-3 px-4 py-2">
+                    <PassFail pass={c.pass}>{c.pass ? "pass" : "risk"}</PassFail>
+                    <div className="min-w-0">
+                      <p className="text-[12px] font-bold text-ink">{c.label}</p>
+                      <p className="truncate text-[11px] font-medium text-ink-muted">{c.detail}</p>
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            </details>
           </div>
         )}
 
         {/* export */}
-        <div className="p-5">
+        <div className="px-5 py-4">
           <div className="flex flex-col gap-2.5 sm:flex-row">
             <Pill onClick={onDownloadPng} disabled={!effectiveMatrix} className="flex-1">
               <Download size={15} aria-hidden="true" /> Save image

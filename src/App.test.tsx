@@ -289,4 +289,32 @@ describe("App component & progressive disclosure", () => {
     expect(screen.getByRole("button", { name: "Theme control" })).toBeInTheDocument();
     consoleError.mockRestore();
   });
+
+  it("renders compact mobile preview bar with live status updates and jump-to-preview action", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    const bar = screen.getByTestId("mobile-preview-bar");
+    expect(bar).toBeInTheDocument();
+    expect(bar).toHaveTextContent(/ready to scan/i);
+    expect(bar.querySelector("svg")).not.toBeNull();
+
+    // Clicking jump button scrolls smoothly to #preview
+    const previewEl = document.getElementById("preview");
+    expect(previewEl).not.toBeNull();
+    const scrollIntoView = vi.fn();
+    previewEl!.scrollIntoView = scrollIntoView;
+    await user.click(screen.getByRole("button", { name: /jump to qr preview and export/i }));
+    expect(scrollIntoView).toHaveBeenCalledTimes(1);
+
+    // Switching to invalid Wi-Fi updates mobile bar status to "fix errors"
+    await user.click(screen.getByRole("tab", { name: /wi-fi/i }));
+    expect(bar).toHaveTextContent(/fix errors/i);
+
+    // Switching to Batch CSV hides the single-code mobile preview bar
+    await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
+    await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
+    expect(screen.queryByTestId("mobile-preview-bar")).not.toBeInTheDocument();
+  }, 15_000);
 });
