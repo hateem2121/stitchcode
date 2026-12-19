@@ -151,9 +151,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
       const okCount = rowResults.filter((r) => r.status === "ok").length;
       if (!ac.signal.aborted && okCount > 0) {
         const day = new Date().toISOString().slice(0, 10);
-        const copy = new Uint8Array(zip.byteLength);
-        copy.set(zip);
-        downloadBlob(new Blob([copy], { type: "application/zip" }), `stitchcode-batch-${day}.zip`);
+        downloadBlob(new Blob([zip], { type: "application/zip" }), `stitchcode-batch-${day}.zip`);
         toast("success", `ZIP ready — ${okCount} QR code${okCount === 1 ? "" : "s"} + manifest.csv`);
       } else if (ac.signal.aborted) {
         toast("info", "Batch cancelled");
