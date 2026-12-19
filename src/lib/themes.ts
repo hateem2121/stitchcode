@@ -3,6 +3,7 @@ export type ThemeId = "alpine" | "teal" | "mint" | "chartreuse" | "cinnabar";
 interface ThemeMeta {
   id: ThemeId;
   name: string;
+  shortName: string;
   tag: string;
   /** swatch preview colours */
   bg: string;
@@ -14,6 +15,7 @@ export const THEMES: ThemeMeta[] = [
   {
     id: "alpine",
     name: "Comelea Alpine",
+    shortName: "Alpine",
     tag: "MP-01",
     bg: "#F0EEDF",
     ink: "#1C1C1A",
@@ -22,6 +24,7 @@ export const THEMES: ThemeMeta[] = [
   {
     id: "teal",
     name: "Teal Wave & Lagoon",
+    shortName: "Teal",
     tag: "MP-02",
     bg: "#D9FAF4",
     ink: "#0F2A2A",
@@ -30,6 +33,7 @@ export const THEMES: ThemeMeta[] = [
   {
     id: "mint",
     name: "Fresh Mint & Pine",
+    shortName: "Mint",
     tag: "MP-03",
     bg: "#DFF8EB",
     ink: "#132A22",
@@ -38,6 +42,7 @@ export const THEMES: ThemeMeta[] = [
   {
     id: "chartreuse",
     name: "Spring Chartreuse",
+    shortName: "Chartreuse",
     tag: "MP-076",
     bg: "#F6F7ED",
     ink: "#001F3F",
@@ -46,6 +51,7 @@ export const THEMES: ThemeMeta[] = [
   {
     id: "cinnabar",
     name: "Midnight Cinnabar",
+    shortName: "Cinnabar",
     tag: "MP-05",
     bg: "#FAF5F5",
     ink: "#191815",

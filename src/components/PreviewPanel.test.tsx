@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PreviewPanel } from "./PreviewPanel";
 import { DEFAULT_STYLE } from "../lib/style";
@@ -239,5 +239,117 @@ describe("PreviewPanel component", () => {
     expect(screen.getByText(/Transparent export/i)).toBeInTheDocument();
     expect(screen.getByText(/Save PDF/i)).toBeInTheDocument();
     expect(screen.getByText(/Crop marks/i)).toBeInTheDocument();
+  });
+
+  it("orders compact Scan checks strip and primary exports above collapsed diagnostics and auto-expands on failure", () => {
+    const { rerender } = render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    const scanToggle = screen.getByRole("button", { name: /Scan checks/i });
+    const saveImageBtn = screen.getByRole("button", { name: /Save image/i });
+    const detailsId = scanToggle.getAttribute("aria-controls")!;
+    const detailsRegion = document.getElementById(detailsId)!;
+
+    // Collapsed by default when checks pass
+    expect(scanToggle).toHaveAttribute("aria-expanded", "false");
+    expect(detailsRegion).toHaveAttribute("hidden");
+
+    // Export-first DOM order: summary strip -> Save image -> collapsed diagnostics
+    expect(
+      scanToggle.compareDocumentPosition(saveImageBtn) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(
+      saveImageBtn.compareDocumentPosition(detailsRegion) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    // Auto-expands when a scan check fails (e.g. margin < 4)
+    rerender(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={{ ...DEFAULT_STYLE, margin: 1 }}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    expect(scanToggle).toHaveAttribute("aria-expanded", "true");
+    expect(detailsRegion).not.toHaveAttribute("hidden");
+  });
+
+  it("reacts to live matchMedia('(pointer: fine)') change events for hybrid devices", () => {
+    const originalMatchMedia = window.matchMedia;
+    let fine = false;
+    const listeners = new Set<(e: MediaQueryListEvent) => void>();
+    window.matchMedia = vi.fn((query: string) => ({
+      get matches() {
+        return query === "(pointer: fine)" ? fine : false;
+      },
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
+        if (query === "(pointer: fine)" && typeof cb === "function") {
+          listeners.add(cb as (e: MediaQueryListEvent) => void);
+        }
+      },
+      removeEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
+        if (typeof cb === "function") listeners.delete(cb as (e: MediaQueryListEvent) => void);
+      },
+      dispatchEvent: () => true,
+    })) as unknown as typeof window.matchMedia;
+
+    try {
+      const { unmount } = render(
+        <ToastProvider>
+          <PreviewPanel
+            payload="https://stitchcode.run"
+            matrix={matrix}
+            style={DEFAULT_STYLE}
+            filenameBase="stitchcode-test"
+            logoGrid={null}
+            logoN={0}
+            onAutoFix={onAutoFix}
+          />
+        </ToastProvider>,
+      );
+
+      expect(screen.queryByText(/hover to magnify/i)).not.toBeInTheDocument();
+
+      // Simulate attaching a mouse on a hybrid tablet
+      act(() => {
+        fine = true;
+        listeners.forEach((cb) => cb({ matches: true } as MediaQueryListEvent));
+      });
+      expect(screen.getByText(/hover to magnify/i)).toBeInTheDocument();
+
+      // Simulate detaching the mouse
+      act(() => {
+        fine = false;
+        listeners.forEach((cb) => cb({ matches: false } as MediaQueryListEvent));
+      });
+      expect(screen.queryByText(/hover to magnify/i)).not.toBeInTheDocument();
+
+      unmount();
+      expect(listeners.size).toBe(0);
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
   });
 });

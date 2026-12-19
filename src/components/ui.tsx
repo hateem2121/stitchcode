@@ -13,6 +13,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { Select as RadixSelect, Tooltip as RadixTooltip } from "radix-ui";
 import { Check, ChevronDown, Info, TriangleAlert, CircleCheck, X } from "lucide-react";
 import { isValidHex } from "../lib/qr";
+import { useMediaQuery } from "../lib/useMediaQuery";
 import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
 
 /* ------------------------------------------------------------------ */
@@ -129,8 +130,9 @@ export function Pill({
   "aria-label"?: string;
   "aria-pressed"?: boolean;
 }) {
+  const canHover = useMediaQuery("(hover: hover)");
   const base =
-    "inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[13px] font-extrabold uppercase tracking-[0.08em] border-[1.5px] border-ink transition-colors select-none";
+    "inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[13px] font-extrabold uppercase tracking-[0.08em] border-[1.5px] border-ink transition-colors select-none";
   const variants = {
     primary: "bg-accent text-accent-ink shadow-brutal",
     dark: "bg-ink text-bg shadow-brutal-accent",
@@ -144,7 +146,7 @@ export function Pill({
       aria-pressed={ariaPressed}
       disabled={disabled}
       onClick={onClick}
-      whileHover={disabled ? undefined : { scale: 1.03, y: -1 }}
+      whileHover={disabled || !canHover ? undefined : { scale: 1.03, y: -1 }}
       whileTap={disabled ? undefined : { scale: 0.96 }}
       transition={{ type: "spring", stiffness: 400, damping: 25 }}
       className={`${base} ${variants} ${
@@ -344,7 +346,7 @@ export function Seg<T extends string>({
             tabIndex={active ? 0 : -1}
             title={o.title}
             onClick={() => onChange(o.value)}
-            className={`relative flex-1 rounded-full px-2 py-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.05em] transition-colors ${
+            className={`relative flex-1 min-h-[44px] rounded-full px-2 py-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.05em] transition-colors ${
               active ? "text-bg" : "text-ink-dim hover:text-ink"
             }`}
           >
@@ -404,7 +406,7 @@ export function SliderRow({
         step={step}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="qr-slider h-7 w-full cursor-pointer appearance-none rounded-full bg-transparent"
+        className="qr-slider min-h-[44px] w-full cursor-pointer appearance-none rounded-full bg-transparent"
       />
     </div>
   );
@@ -615,13 +617,17 @@ function HelpPopover({ text, label }: { text: string; label?: string }) {
         onClick={onTriggerClick}
         onPointerEnter={onTriggerPointerEnter}
         onPointerLeave={onTriggerPointerLeave}
-        className={`inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] transition-colors ${
-          open
-            ? "border-ink bg-ink text-bg"
-            : "border-ink/40 bg-surface text-ink-dim hover:border-ink hover:bg-ink hover:text-bg"
-        }`}
+        className="group -m-2.5 inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-full"
       >
-        <Info size={13} aria-hidden="true" />
+        <span
+          className={`inline-flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] transition-colors ${
+            open
+              ? "border-ink bg-ink text-bg"
+              : "border-ink/40 bg-surface text-ink-dim group-hover:border-ink group-hover:bg-ink group-hover:text-bg"
+          }`}
+        >
+          <Info size={13} aria-hidden="true" />
+        </span>
       </button>
       {open &&
         typeof document !== "undefined" &&
@@ -654,7 +660,7 @@ function HelpPopover({ text, label }: { text: string; label?: string }) {
               type="button"
               aria-label="Close help"
               onClick={() => close(true)}
-              className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-bg/80 transition-colors hover:bg-bg/15 hover:text-bg"
+              className="absolute right-0.5 top-0.5 inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full text-bg/80 transition-colors hover:bg-bg/15 hover:text-bg"
             >
               <X size={13} aria-hidden="true" />
             </button>
@@ -718,7 +724,7 @@ export function SelectField<T extends string>({
         {tip && <Tip text={tip} label={label} />}
       </span>
       <RadixSelect.Root value={value} onValueChange={(v) => onChange(v as T)}>
-        <RadixSelect.Trigger aria-label={label} className="flex w-full items-center justify-between gap-2 rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-2 text-[12.5px] font-bold text-ink shadow-brutal-sm transition-shadow hover:shadow-brutal data-[state=open]:shadow-brutal">
+        <RadixSelect.Trigger aria-label={label} className="flex min-h-[44px] w-full items-center justify-between gap-2 rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-2 text-[12.5px] font-bold text-ink shadow-brutal-sm transition-shadow hover:shadow-brutal data-[state=open]:shadow-brutal">
           <RadixSelect.Value />
           <RadixSelect.Icon>
             <ChevronDown size={14} className="text-ink-dim" />

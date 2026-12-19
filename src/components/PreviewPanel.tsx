@@ -1,7 +1,22 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog as RadixDialog } from "radix-ui";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
-import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2, Search, FileText } from "lucide-react";
+import {
+  ChevronDown,
+  Download,
+  Image as ImageIcon,
+  Copy,
+  ScanLine,
+  Layers,
+  Gauge,
+  Printer,
+  Sparkles,
+  Share2,
+  Search,
+  FileText,
+  CircleCheck,
+  TriangleAlert,
+} from "lucide-react";
 import type { QRMatrix } from "../lib/qr";
 import {
   canvasToBlob,
@@ -21,6 +36,7 @@ import {
 } from "../lib/style";
 import { INLAY_AREA_SAFE, INLAY_AREA_WARN } from "../lib/qr";
 import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
+import { useMediaQuery } from "../lib/useMediaQuery";
 import { IndustrialCard, PassFail, Pill, SpecCell, Tele, useToast } from "./ui";
 
 const SUBSTRATES = [
@@ -53,6 +69,7 @@ export function PreviewPanel({
   onAutoFix,
   validationErrors,
   proMode = false,
+  focusPdfSeq = 0,
 }: {
   payload: string;
   matrix: QRMatrix | null;
@@ -71,12 +88,19 @@ export function PreviewPanel({
   onAutoFix?: () => void;
   /** shows Print Pro vector PDF export controls */
   proMode?: boolean;
+  /** increments when Print Pro feature bar requests focus on Vector PDF */
+  focusPdfSeq?: number;
 }) {
   const toast = useToast();
+  const scanToggleId = useId();
+  const scanDetailsId = useId();
+  const pdfBoxRef = useRef<HTMLDivElement>(null);
+  const savePdfBtnRef = useRef<HTMLDivElement>(null);
   const hasValidationErrors = Boolean(validationErrors && validationErrors.length > 0);
   const effectiveMatrix = hasValidationErrors ? null : matrix;
   const [substrate, setSubstrate] = useState<SubstrateId>("white");
   const [sheet, setSheet] = useState(false);
+  const [manualChecksOpen, setManualChecksOpen] = useState<boolean | null>(null);
   /* Real decode test state: results are tagged with the epoch (input set)
      they were produced for; "testing" is derived by comparing epochs, so no
      state needs to be written when a new scan starts. */
@@ -93,10 +117,13 @@ export function PreviewPanel({
   const [lens, setLens] = useState<{ x: number; y: number; w: number } | null>(null);
   const scopeRef = useRef<HTMLDivElement>(null);
   const lensRaf = useRef(0);
-  const finePointer = useMemo(
-    () => typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches,
-    [],
-  );
+  const finePointer = useMediaQuery("(pointer: fine)");
+
+  useEffect(() => {
+    if (!focusPdfSeq || !proMode) return;
+    pdfBoxRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+    savePdfBtnRef.current?.querySelector<HTMLButtonElement>("button")?.focus?.({ preventScroll: true });
+  }, [focusPdfSeq, proMode]);
   const positionLens = (el: HTMLDivElement, clientX: number, clientY: number) => {
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return;
@@ -331,8 +358,22 @@ export function PreviewPanel({
   /* fold the real decode test into the headline pass count */
   const totalChecks = checks.length + (decode ? 1 : 0);
   const totalPassed = passed + (decode?.status === "pass" ? 1 : 0);
+  const hasFailedCheck =
+    effectiveMatrix !== null &&
+    (checks.some((c) => !c.pass) || decode?.status === "fail");
   const verified =
     effectiveMatrix !== null && totalChecks > 0 && totalPassed === totalChecks;
+
+  /* Auto-expand diagnostics whenever a new failure appears, while still letting
+     users toggle the disclosure manually. */
+  const [prevHasFailedCheck, setPrevHasFailedCheck] = useState(hasFailedCheck);
+  if (prevHasFailedCheck !== hasFailedCheck) {
+    setPrevHasFailedCheck(hasFailedCheck);
+    if (hasFailedCheck) {
+      setManualChecksOpen(null);
+    }
+  }
+  const detailsOpen = manualChecksOpen ?? hasFailedCheck;
 
   const modulePx = effectiveMatrix ? style.exportPx / (effectiveMatrix.size + style.margin * 2) : 0;
   const printCm = ((style.exportPx / 300) * 2.54).toFixed(1);
@@ -448,7 +489,7 @@ export function PreviewPanel({
                 type="button"
                 aria-pressed={substrate === s.id}
                 onClick={() => setSubstrate(s.id)}
-                className={`flex min-h-[28px] items-center gap-1.5 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-all ${
+                className={`flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] py-1.5 pl-2 pr-3 text-[11px] font-extrabold transition-all ${
                   substrate === s.id
                     ? "border-ink bg-ink text-bg shadow-brutal-accent"
                     : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
@@ -475,7 +516,7 @@ export function PreviewPanel({
                 aria-pressed={loupeOn}
                 aria-label={loupeOn ? "Turn off QR magnifier" : "Magnify QR code"}
                 onClick={onToggleLoupe}
-                className={`inline-flex min-h-[28px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] px-2.5 py-1 font-mono text-[10.5px] font-bold transition-colors ${
+                className={`inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] px-3 py-1.5 font-mono text-[10.5px] font-bold transition-colors ${
                   loupeOn
                     ? "border-ink bg-ink text-bg shadow-brutal-accent"
                     : "border-ink bg-surface/95 text-ink hover:bg-ink hover:text-bg"
@@ -554,108 +595,75 @@ export function PreviewPanel({
           )}
         </div>
 
-        {/* 2×2 spec grid */}
+        {/* compact scan checks summary strip — directly below the QR proof */}
         {effectiveMatrix && (
-          <div className="grid grid-cols-2 gap-2 px-5 pt-4">
-            <SpecCell
-              label="Size when saved"
-              value={`${style.exportPx} px`}
-              hint={`prints about ${printCm} cm wide`}
-            />
-            <SpecCell label="Each tiny square" value={`${modulePx.toFixed(1)} px`} hint="this small on a screen" />
-            <SpecCell
-              label="Stands out on"
-              value={`${subContrast.toFixed(0)}:1`}
-              tone={subContrast >= 4.5 ? "ok" : subContrast >= 3 ? "warn" : "danger"}
-              hint={subContrast >= 4.5 ? `${sub.label.toLowerCase()} ✓` : `${sub.label.toLowerCase()} — a bit faint`}
-            />
-            <SpecCell
-              label="Blank border"
-              value={`${style.margin} squares`}
-              tone={style.margin >= 4 ? "ok" : "danger"}
-              hint={style.margin >= 4 ? "plenty of space ✓" : "needs at least 4"}
-            />
-          </div>
-        )}
-
-        {/* scan-safety report */}
-        {effectiveMatrix && (
-          <div
-            aria-live="polite"
-            className="mx-5 mt-4 overflow-hidden rounded-[12px] border-[1.5px] border-line"
-          >
-            <div className="flex items-center justify-between border-b-[1.5px] border-line bg-surface2/60 px-4 py-2">
-              <span className="flex items-center gap-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.12em] text-ink-muted">
-                <Gauge size={12} /> Scan checks
-              </span>
-              <span
-                className={`font-mono text-[11.5px] font-bold ${
-                  totalPassed === totalChecks
-                    ? "text-ok"
-                    : totalPassed >= totalChecks / 2
-                      ? "text-warn"
-                      : "text-danger"
-                }`}
+          <div aria-live="polite" className="mx-5 mt-3.5">
+            <div
+              className={`flex items-center gap-2 rounded-[12px] border-[1.5px] transition-colors ${
+                hasFailedCheck
+                  ? "border-danger/60 bg-danger/10 text-danger"
+                  : verified
+                    ? "border-ok/50 bg-ok/10 text-ok"
+                    : "border-warn/50 bg-warn/10 text-warn"
+              }`}
+            >
+              <button
+                id={scanToggleId}
+                type="button"
+                aria-expanded={detailsOpen}
+                aria-controls={scanDetailsId}
+                onClick={() => setManualChecksOpen(!detailsOpen)}
+                className="flex min-h-[44px] min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 px-3.5 py-2 text-left"
               >
-                {totalPassed}/{totalChecks}
-              </span>
-            </div>
-            <ul className="divide-y divide-line-soft bg-surface">
-              {/* real decode test — we actually scan the rendered code back */}
-              {decode && (
-                <li className="flex items-center gap-3 bg-surface2/40 px-4 py-2">
-                  {decode.status === "testing" ? (
-                    <span className="pulse-dot h-2 w-2 shrink-0 rounded-full bg-warn" />
+                <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 font-mono text-[11px] font-bold">
+                  {hasFailedCheck ? (
+                    <TriangleAlert size={14} aria-hidden="true" className="shrink-0" />
+                  ) : verified ? (
+                    <CircleCheck size={14} aria-hidden="true" className="shrink-0" />
                   ) : (
-                    <PassFail pass={decode.status === "pass"}>
-                      {decode.status === "pass" ? "pass" : decode.status === "error" ? "n/a" : "risk"}
-                    </PassFail>
+                    <Gauge size={14} aria-hidden="true" className="shrink-0" />
                   )}
-                  <div className="min-w-0">
-                    <p className="flex items-center gap-1.5 text-[12px] font-bold text-ink">
-                      <ScanLine size={12} className="text-accent2" /> We scanned it for you
-                    </p>
-                    <p className="truncate text-[11px] font-medium text-ink-muted">
-                      {decode.status === "testing"
-                        ? "Scanning your code…"
-                        : decode.status === "pass"
-                          ? `It works! A phone camera can read it ✓${decode.ms ? ` (${decode.ms}ms)` : ""}`
-                          : decode.status === "error"
-                            ? "Couldn't run the scan test in this browser"
-                            : "It won't scan — try more Fade, or make the picture smaller"}
-                    </p>
-                  </div>
-                  {decode.status === "fail" && onAutoFix && (
-                    <button
-                      type="button"
-                      onClick={onAutoFix}
-                      className="ml-auto flex min-h-[28px] shrink-0 items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.04] active:scale-95"
-                    >
-                      <Sparkles size={11} /> Fix it for me
-                    </button>
+                  <span>Scan checks</span>
+                  <span aria-hidden="true">·</span>
+                  <span>
+                    {decode?.status === "testing"
+                      ? `${passed}/${checks.length} · Scanning…`
+                      : `${totalPassed}/${totalChecks} passed`}
+                  </span>
+                  {decode?.status === "pass" && (
+                    <span className="font-sans text-[11px] font-extrabold">
+                      · It works!
+                    </span>
                   )}
-                </li>
+                </span>
+                <ChevronDown
+                  size={16}
+                  aria-hidden="true"
+                  className={`shrink-0 transition-transform duration-200 ${
+                    detailsOpen ? "rotate-180" : ""
+                  }`}
+                />
+              </button>
+              {decode?.status === "fail" && onAutoFix && (
+                <button
+                  type="button"
+                  onClick={onAutoFix}
+                  className="mr-2 flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform active:scale-95"
+                >
+                  <Sparkles size={11} aria-hidden="true" /> Fix it for me
+                </button>
               )}
-              {checks.map((c) => (
-                <li key={c.label} className="flex items-center gap-3 px-4 py-2">
-                  <PassFail pass={c.pass}>{c.pass ? "pass" : "risk"}</PassFail>
-                  <div className="min-w-0">
-                    <p className="text-[12px] font-bold text-ink">{c.label}</p>
-                    <p className="truncate text-[11px] font-medium text-ink-muted">{c.detail}</p>
-                  </div>
-                </li>
-              ))}
-            </ul>
+            </div>
           </div>
         )}
 
-        {/* export */}
-        <div className="p-5">
-          <div className="flex flex-col gap-2.5 sm:flex-row">
-            <Pill onClick={onDownloadPng} disabled={!effectiveMatrix} className="flex-1">
+        {/* primary export actions — elevated above collapsed diagnostics */}
+        <div className="px-5 pb-5 pt-3.5">
+          <div className="flex flex-wrap gap-2">
+            <Pill onClick={onDownloadPng} disabled={!effectiveMatrix} className="min-w-[132px] flex-1 whitespace-nowrap px-4!">
               <Download size={15} aria-hidden="true" /> Save image
             </Pill>
-            <Pill variant="dark" onClick={onDownloadSvg} disabled={!effectiveMatrix} className="flex-1">
+            <Pill variant="dark" onClick={onDownloadSvg} disabled={!effectiveMatrix} className="min-w-[126px] flex-1 whitespace-nowrap px-4!">
               <ImageIcon size={15} aria-hidden="true" /> Save SVG
             </Pill>
             <Pill
@@ -691,19 +699,25 @@ export function PreviewPanel({
             </Pill>
           </div>
           {proMode && (
-            <div className="mt-3 rounded-[12px] border-[1.5px] border-ink/25 bg-surface2/55 p-3">
+            <div
+              id="vector-pdf-box"
+              ref={pdfBoxRef}
+              className="mt-3 rounded-[12px] border-[1.5px] border-ink/25 bg-surface2/55 p-3"
+            >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-ink-dim">
                   Vector PDF · exact mm
                 </span>
-                <Pill
-                  variant="dark"
-                  onClick={onDownloadPdf}
-                  disabled={!effectiveMatrix}
-                  className="px-3.5! py-1.5! text-[10.5px]!"
-                >
-                  <FileText size={13} aria-hidden="true" /> Save PDF
-                </Pill>
+                <div ref={savePdfBtnRef}>
+                  <Pill
+                    variant="dark"
+                    onClick={onDownloadPdf}
+                    disabled={!effectiveMatrix}
+                    className="px-3.5! py-1.5! text-[10.5px]!"
+                  >
+                    <FileText size={13} aria-hidden="true" /> Save PDF
+                  </Pill>
+                </div>
               </div>
               {setStyle && (
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
@@ -713,7 +727,7 @@ export function PreviewPanel({
                       type="button"
                       onClick={() => setStyle((s) => ({ ...s, pdfWidthMm: mm }))}
                       aria-pressed={style.pdfWidthMm === mm}
-                      className={`min-h-[28px] rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-[9.5px] font-bold transition-all ${
+                      className={`min-h-[44px] min-w-[44px] cursor-pointer rounded-full border-[1.5px] px-2.5 py-1 font-mono text-[10px] font-bold transition-all ${
                         style.pdfWidthMm === mm
                           ? "border-ink bg-ink text-bg"
                           : "border-line text-ink-muted hover:border-ink hover:text-ink"
@@ -722,14 +736,14 @@ export function PreviewPanel({
                       {mm}mm
                     </button>
                   ))}
-                  <label className="ml-auto flex cursor-pointer items-center gap-1.5 text-[11px] font-bold text-ink-dim">
+                  <label className="ml-auto flex min-h-[44px] cursor-pointer items-center gap-2 text-[11px] font-bold text-ink-dim">
                     <input
                       type="checkbox"
                       checked={style.pdfCropMarks}
                       onChange={(e) =>
                         setStyle((s) => ({ ...s, pdfCropMarks: e.target.checked }))
                       }
-                      className="h-3.5 w-3.5 accent-[var(--t-accent)]"
+                      className="h-4 w-4 accent-[var(--t-accent)]"
                     />
                     Crop marks + 3mm bleed
                   </label>
@@ -754,6 +768,89 @@ export function PreviewPanel({
                 {Number(printCm) < 2 ? "too small — make it bigger" : "big enough to scan ✓"}
               </span>
             </p>
+          )}
+
+          {/* collapsible diagnostics: 2×2 spec grid + full scan checks list */}
+          {effectiveMatrix && (
+            <div
+              id={scanDetailsId}
+              role="region"
+              aria-labelledby={scanToggleId}
+              hidden={!detailsOpen}
+              className="mt-4 space-y-3 border-t border-line-soft pt-4"
+            >
+              {/* 2×2 spec grid */}
+              <div className="grid grid-cols-2 gap-2">
+                <SpecCell
+                  label="Size when saved"
+                  value={`${style.exportPx} px`}
+                  hint={`prints about ${printCm} cm wide`}
+                />
+                <SpecCell label="Each tiny square" value={`${modulePx.toFixed(1)} px`} hint="this small on a screen" />
+                <SpecCell
+                  label="Stands out on"
+                  value={`${subContrast.toFixed(0)}:1`}
+                  tone={subContrast >= 4.5 ? "ok" : subContrast >= 3 ? "warn" : "danger"}
+                  hint={subContrast >= 4.5 ? `${sub.label.toLowerCase()} ✓` : `${sub.label.toLowerCase()} — a bit faint`}
+                />
+                <SpecCell
+                  label="Blank border"
+                  value={`${style.margin} squares`}
+                  tone={style.margin >= 4 ? "ok" : "danger"}
+                  hint={style.margin >= 4 ? "plenty of space ✓" : "needs at least 4"}
+                />
+              </div>
+
+              {/* scan-safety detail rows */}
+              <div className="overflow-hidden rounded-[12px] border-[1.5px] border-line">
+                <ul className="divide-y divide-line-soft bg-surface">
+                  {/* real decode test — we actually scan the rendered code back */}
+                  {decode && (
+                    <li className="flex items-center gap-3 bg-surface2/40 px-4 py-2">
+                      {decode.status === "testing" ? (
+                        <span className="pulse-dot h-2 w-2 shrink-0 rounded-full bg-warn" />
+                      ) : (
+                        <PassFail pass={decode.status === "pass"}>
+                          {decode.status === "pass" ? "pass" : decode.status === "error" ? "n/a" : "risk"}
+                        </PassFail>
+                      )}
+                      <div className="min-w-0">
+                        <p className="flex items-center gap-1.5 text-[12px] font-bold text-ink">
+                          <ScanLine size={12} className="text-accent2" /> We scanned it for you
+                        </p>
+                        <p className="truncate text-[11px] font-medium text-ink-muted">
+                          {decode.status === "testing"
+                            ? "Scanning your code…"
+                            : decode.status === "pass"
+                              ? `A phone camera can read it ✓${decode.ms ? ` (${decode.ms}ms)` : ""}`
+                              : decode.status === "error"
+                                ? "Couldn't run the scan test in this browser"
+                                : "It won't scan — try more Fade, or make the picture smaller"}
+                        </p>
+                      </div>
+                      {decode.status === "fail" && onAutoFix && (
+                        <button
+                          type="button"
+                          onClick={onAutoFix}
+                          className="ml-auto flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-3 py-1.5 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform active:scale-95"
+                        >
+                          <Sparkles size={11} aria-hidden="true" /> Fix it for me
+                        </button>
+                      )}
+                    </li>
+                  )}
+                  {checks.map((c) => (
+                    <li key={c.label} className="flex items-center gap-3 px-4 py-2">
+                      <PassFail pass={c.pass}>{c.pass ? "pass" : "risk"}</PassFail>
+                      <div className="min-w-0">
+                        <p className="text-[12px] font-bold text-ink">{c.label}</p>
+                        <p className="truncate text-[11px] font-medium text-ink-muted">{c.detail}</p>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            </div>
           )}
         </div>
       </IndustrialCard>

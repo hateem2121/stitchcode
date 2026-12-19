@@ -193,7 +193,7 @@ export function ContentForms({
             <button
               type="button"
               onClick={surprise}
-              className="inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-accent px-3 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.05] hover:rotate-[-2deg] active:scale-95"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-accent px-3.5 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.05] hover:rotate-[-2deg] active:scale-95"
             >
               <Dice5 size={13} /> Surprise me!
             </button>
@@ -221,7 +221,7 @@ export function ContentForms({
                 <Tabs.Trigger
                   key={t}
                   value={t}
-                  className="group flex flex-col items-center gap-1 rounded-[10px] border-[1.5px] border-line bg-surface2/60 px-1 py-2 text-ink-muted transition-all data-[state=active]:border-ink data-[state=active]:bg-ink data-[state=active]:text-bg data-[state=active]:shadow-brutal-accent"
+                  className="group flex min-h-[48px] flex-col items-center justify-center gap-1 rounded-[10px] border-[1.5px] border-line bg-surface2/60 px-1 py-2 text-ink-muted transition-all data-[state=active]:border-ink data-[state=active]:bg-ink data-[state=active]:text-bg data-[state=active]:shadow-brutal-accent"
                 >
                   <Ico size={15} />
                   <span className="text-[9px] font-extrabold uppercase tracking-[0.06em]">
@@ -244,7 +244,7 @@ export function ContentForms({
                   key={idea.label}
                   type="button"
                   onClick={() => loadIdea(idea)}
-                  className="group inline-flex min-h-[28px] items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-2.5 py-1 text-[10.5px] font-extrabold text-ink-dim transition-all hover:-translate-y-0.5 hover:border-ink hover:text-ink hover:shadow-brutal-sm active:translate-y-0 active:scale-95"
+                  className="group inline-flex min-h-[44px] items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-3 py-1.5 text-[11px] font-extrabold text-ink-dim transition-all hover:-translate-y-0.5 hover:border-ink hover:text-ink hover:shadow-brutal-sm active:translate-y-0 active:scale-95"
                 >
                   <Ico size={12} className="text-accent2 transition-transform group-hover:scale-125" />
                   {idea.label}

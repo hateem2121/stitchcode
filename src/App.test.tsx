@@ -289,4 +289,72 @@ describe("App component & progressive disclosure", () => {
     expect(screen.getByRole("button", { name: "Theme control" })).toBeInTheDocument();
     consoleError.mockRestore();
   });
+
+  it("displays visible active theme name in header and updates on theme switch", async () => {
+    render(<App />);
+    await act(async () => {});
+
+    const activeLabel = screen.getByTestId("active-theme-name");
+    expect(activeLabel).toHaveTextContent("Alpine");
+
+    fireEvent.click(screen.getByRole("button", { name: "Switch to Teal Wave & Lagoon theme" }));
+    expect(activeLabel).toHaveTextContent("Teal");
+  });
+
+  it("shows Print Pro feature bar chips and jumps to GS1 and Batch CSV on click", async () => {
+    render(<App />);
+    await act(async () => {});
+
+    // Discovery tooltip trigger is present before toggling Print Pro
+    expect(
+      screen.getByRole("button", { name: "More information about Print Pro features" }),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("radio", { name: /Print Pro/i }));
+
+    // All 5 feature chips appear
+    expect(screen.getByRole("button", { name: "Batch CSV" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "GS1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Frame & caption" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Dot gain" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Vector PDF" })).toBeInTheDocument();
+
+    // Clicking GS1 chip switches to GS1 tab
+    fireEvent.click(screen.getByRole("button", { name: "GS1" }));
+    expect(screen.getByRole("tab", { name: /GS1/i })).toHaveAttribute("aria-selected", "true");
+
+    // Clicking Batch CSV chip switches to Batch workspace
+    fireEvent.click(screen.getByRole("button", { name: "Batch CSV" }));
+    expect(screen.getByText(/Load 3-row demo/i)).toBeInTheDocument();
+  });
+
+  it("renders Recent builds with scroll-snap, prev/next scroll buttons, touch-visible restore cue, and 44px delete targets", async () => {
+    await openVault();
+    await vaultSet("history", [
+      {
+        id: "hist-touch-1",
+        ts: Date.now() - 2000,
+        type: "url",
+        forms: DEFAULT_FORMS,
+        style: DEFAULT_STYLE,
+        payload: "https://example.com/one",
+      },
+    ]);
+
+    render(<App />);
+    const restoreBtn = await screen.findByRole("button", { name: "Restore this build" });
+    expect(restoreBtn).toHaveTextContent(/restore/i);
+    expect(restoreBtn.innerHTML).not.toContain("opacity-0");
+
+    const strip = screen.getByTestId("recent-builds-strip");
+    expect(strip.className).toContain("snap-x");
+    expect(strip.className).toContain("snap-mandatory");
+
+    expect(screen.getByRole("button", { name: "Scroll recent builds left" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Scroll recent builds right" })).toBeInTheDocument();
+
+    const deleteBtn = screen.getByRole("button", { name: "Delete from history" });
+    expect(deleteBtn.className).toContain("min-h-[44px]");
+    expect(deleteBtn.className).toContain("min-w-[44px]");
+  });
 });

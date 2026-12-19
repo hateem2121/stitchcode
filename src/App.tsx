@@ -1,6 +1,18 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion, MotionConfig, animate } from "motion/react";
-import { QrCode, WifiOff, History, Trash2, RotateCcw, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
+import {
+  QrCode,
+  WifiOff,
+  History,
+  Trash2,
+  RotateCcw,
+  ArrowDown,
+  ScanLine,
+  Shuffle,
+  Lock,
+  ChevronLeft,
+  ChevronRight,
+} from "lucide-react";
 import { sanitizeSvg } from "./lib/sanitizeSvg";
 import {
   THEMES,
@@ -16,12 +28,13 @@ import { SAMPLE_LOGO_URL } from "./lib/sample";
 import { SITE_URL, siteUrl } from "./lib/site";
 import { ToastProvider, Reveal, Pill, Seg, Tele, Tip, Decode, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
-import { StylePanel } from "./components/StylePanel";
+import { StylePanel, type StyleJumpRequest } from "./components/StylePanel";
 import { DEFAULT_STYLE, renderStyledSVG, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { BatchPanel } from "./components/BatchPanel";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
+import { useMediaQuery } from "./lib/useMediaQuery";
 import { usePrefersReducedMotion } from "./lib/usePrefersReducedMotion";
 import { Anatomy, Checklist, FAQ } from "./components/Sections";
 import {
@@ -145,6 +158,8 @@ export default function App() {
 /* ------------------------------------------------------------------ */
 function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => void }) {
   const [progress, setProgress] = useState(0);
+  const canHover = useMediaQuery("(hover: hover)");
+  const activeTheme = THEMES.find((t) => t.id === theme) ?? THEMES[0];
   useEffect(() => {
     let raf = 0;
     const onScroll = () => {
@@ -164,8 +179,8 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
   }, []);
   return (
     <header className="relative sticky top-0 z-50 border-b-[1.5px] border-ink bg-bg/85 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-5 py-3 sm:px-8">
-        <a href="#top" className="flex items-center gap-2.5">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-2 px-4 py-2 sm:flex-nowrap sm:gap-3 sm:px-8 sm:py-2.5">
+        <a href="#top" className="flex min-h-[44px] items-center gap-2.5">
           <span className="flex h-9 w-9 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-ink text-bg shadow-brutal-accent">
             <QrCode size={19} />
           </span>
@@ -179,7 +194,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
           </span>
         </a>
 
-        <nav aria-label="Primary" className="hidden items-center gap-1.5 md:flex">
+        <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
           {[
             ["Make a code", "#studio"],
             ["Inside a code", "#anatomy"],
@@ -189,59 +204,76 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
             <a
               key={href}
               href={href}
-              className="inline-flex min-h-[36px] items-center rounded-md px-3 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:text-accent2"
+              className="inline-flex min-h-[44px] items-center rounded-md px-3 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:text-accent2"
             >
               {label}
             </a>
           ))}
         </nav>
 
-        <div className="flex items-center gap-3">
-          <Tele tone="ok" className="max-sm:hidden">
+        <div className="flex items-center gap-2.5">
+          <Tele tone="ok" className="max-lg:hidden">
             <WifiOff size={11} /> 100% offline
           </Tele>
-          <div className="flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface p-1 shadow-brutal-sm">
-            {THEMES.map((t) => (
-              <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
+          <div
+            aria-label="Theme switcher"
+            className="flex items-center rounded-full border-[1.5px] border-ink bg-surface px-1.5 shadow-brutal-sm"
+          >
+            <span
+              data-testid="active-theme-name"
+              className="border-r border-line pl-2 pr-2 font-mono text-[11px] font-bold tracking-wide text-ink"
+            >
+              {activeTheme.shortName}
+            </span>
+            <div className="flex items-center" role="group" aria-label="Theme swatches">
+              {THEMES.map((t) => (
+                <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
+                  <motion.button
+                    type="button"
+                    aria-label={`Switch to ${t.name} theme`}
+                    aria-pressed={theme === t.id}
+                    onClick={() => onTheme(t.id)}
+                    whileHover={canHover ? { scale: 1.1 } : undefined}
+                    whileTap={{ scale: 0.92 }}
+                    transition={{ type: "spring", stiffness: 500, damping: 24 }}
+                    className="-mx-1.5 inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full first:ml-0"
+                  >
+                    <span
+                      className={`relative block h-6 w-6 overflow-hidden rounded-full border-[1.5px] ${
+                        theme === t.id ? "border-ink ring-2 ring-accent ring-offset-1 ring-offset-surface" : "border-ink/40"
+                      }`}
+                      style={{
+                        background: `linear-gradient(135deg, ${t.bg} 0 50%, ${t.accent} 50% 100%)`,
+                      }}
+                    >
+                      {theme === t.id && (
+                        <span className="absolute inset-0 flex items-center justify-center">
+                          <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.ink }} />
+                        </span>
+                      )}
+                    </span>
+                  </motion.button>
+                </Tip>
+              ))}
+              <Tip text="Surprise me with a theme">
                 <motion.button
                   type="button"
-                  aria-label={`Switch to ${t.name} theme`}
-                  aria-pressed={theme === t.id}
-                  onClick={() => onTheme(t.id)}
-                  whileHover={{ scale: 1.12 }}
-                  whileTap={{ scale: 0.9 }}
-                  transition={{ type: "spring", stiffness: 500, damping: 24 }}
-                  className={`relative h-6 w-6 overflow-hidden rounded-full border-[1.5px] ${
-                    theme === t.id ? "border-ink ring-2 ring-accent ring-offset-1 ring-offset-bg" : "border-ink/40"
-                  }`}
-                  style={{
-                    background: `linear-gradient(135deg, ${t.bg} 0 50%, ${t.accent} 50% 100%)`,
+                  aria-label="Random theme"
+                  onClick={() => {
+                    const others = THEMES.filter((t) => t.id !== theme);
+                    onTheme(others[Math.floor(Math.random() * others.length)].id);
                   }}
+                  whileHover={canHover ? { scale: 1.1, rotate: 12 } : undefined}
+                  whileTap={{ scale: 0.92, rotate: -12 }}
+                  transition={{ type: "spring", stiffness: 500, damping: 24 }}
+                  className="-mx-1 inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full text-ink-dim hover:text-ink last:mr-0"
                 >
-                  {theme === t.id && (
-                    <span className="absolute inset-0 flex items-center justify-center">
-                      <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.ink }} />
-                    </span>
-                  )}
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] border-ink/40">
+                    <Shuffle size={11} aria-hidden="true" />
+                  </span>
                 </motion.button>
               </Tip>
-            ))}
-            <Tip text="Surprise me with a theme">
-              <motion.button
-                type="button"
-                aria-label="Random theme"
-                onClick={() => {
-                  const others = THEMES.filter((t) => t.id !== theme);
-                  onTheme(others[Math.floor(Math.random() * others.length)].id);
-                }}
-                whileHover={{ scale: 1.12, rotate: 12 }}
-                whileTap={{ scale: 0.9, rotate: -12 }}
-                transition={{ type: "spring", stiffness: 500, damping: 24 }}
-                className="ml-0.5 flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink"
-              >
-                <Shuffle size={11} aria-hidden="true" />
-              </motion.button>
-            </Tip>
+            </div>
           </div>
         </div>
       </div>
@@ -480,7 +512,7 @@ function Opener() {
                     type="button"
                     onClick={() => setSpec(p.id)}
                     aria-pressed={spec === p.id}
-                    className={`min-h-[28px] rounded-full border-[1.5px] px-3 py-1 font-mono text-[9px] font-bold uppercase tracking-[0.12em] transition-all ${
+                    className={`min-h-[44px] cursor-pointer rounded-full border-[1.5px] px-3.5 py-1 font-mono text-[9.5px] font-bold uppercase tracking-[0.12em] transition-all ${
                       spec === p.id
                         ? "border-ink bg-ink text-white shadow-brutal-accent"
                         : "border-neutral-300 text-neutral-500 hover:border-ink hover:text-neutral-800"
@@ -531,8 +563,28 @@ function Workbench() {
   const [type, setType] = useState<QRType>("url");
   const [forms, setForms] = useState<FormState>(DEFAULT_FORMS);
   const [style, setStyle] = useState<StyleState>(DEFAULT_STYLE);
+  const [styleJump, setStyleJump] = useState<StyleJumpRequest | null>(null);
+  const [focusPdfSeq, setFocusPdfSeq] = useState(0);
+  const historyStripRef = useRef<HTMLDivElement>(null);
+  const [historyScroll, setHistoryScroll] = useState({ left: false, right: false });
 
   const proMode = studioMode === "pro";
+
+  const updateHistoryScroll = useCallback(() => {
+    const el = historyStripRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 4;
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 4;
+    setHistoryScroll((prev) =>
+      prev.left === left && prev.right === right ? prev : { left, right },
+    );
+  }, []);
+
+  const scrollHistoryBy = (delta: number) => {
+    const el = historyStripRef.current;
+    if (!el) return;
+    el.scrollBy?.({ left: delta, behavior: "smooth" });
+  };
 
   const switchStudioMode = (next: StudioMode) => {
     setStudioMode(next);
@@ -752,6 +804,12 @@ function Workbench() {
     toast("info", "History cleared");
   };
 
+  useEffect(() => {
+    updateHistoryScroll();
+    window.addEventListener("resize", updateHistoryScroll);
+    return () => window.removeEventListener("resize", updateHistoryScroll);
+  }, [history.length, updateHistoryScroll]);
+
   const filenameBase = `stitchcode-${type}-${summarize(type, forms).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24) || "code"}`;
 
   /* one-tap rescue: push the picture settings toward the research-backed
@@ -806,35 +864,115 @@ function Workbench() {
             <Decode text="Pick, style, print." />
           </h2>
         </div>
-        <div className="flex flex-col items-start gap-2.5 sm:items-end">
-          <div className="w-[240px]">
-            <span id="studio-mode-label" className="sr-only">
-              Studio mode
-            </span>
-            <Seg<StudioMode>
-              aria-labelledby="studio-mode-label"
-              value={studioMode}
-              onChange={switchStudioMode}
-              options={[
-                { value: "studio", label: "Studio" },
-                { value: "pro", label: "Print Pro" },
-              ]}
-            />
+        <div className="flex flex-col items-start gap-2.5 lg:items-end">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-2">
+              <div className="w-[240px]">
+                <span id="studio-mode-label" className="sr-only">
+                  Studio mode
+                </span>
+                <Seg<StudioMode>
+                  aria-labelledby="studio-mode-label"
+                  value={studioMode}
+                  onChange={switchStudioMode}
+                  options={[
+                    { value: "studio", label: "Studio", title: "Everyday QR builder with essential controls" },
+                    {
+                      value: "pro",
+                      label: "Print Pro",
+                      title: "Unlocks Batch CSV, GS1 hangtags, CTA frames, dot gain, and exact-mm Vector PDF",
+                    },
+                  ]}
+                />
+              </div>
+              <Tip
+                label="Print Pro features"
+                text="Print Pro unlocks Batch CSV to ZIP, GS1 Digital Link hangtags, CTA frame & caption, ink spread (dot gain), and exact-mm Vector PDF with crop marks."
+              />
+            </div>
+            {proMode && (
+              <div className="w-[240px]">
+                <span id="workspace-view-label" className="sr-only">
+                  Workspace view
+                </span>
+                <Seg<WorkspaceView>
+                  aria-labelledby="workspace-view-label"
+                  value={workspace}
+                  onChange={setWorkspace}
+                  options={[
+                    { value: "single", label: "Single code" },
+                    { value: "batch", label: "Batch CSV" },
+                  ]}
+                />
+              </div>
+            )}
           </div>
           {proMode && (
-            <div className="w-[240px]">
-              <span id="workspace-view-label" className="sr-only">
-                Workspace view
+            <div
+              aria-label="Print Pro unlocked tools"
+              className="flex flex-wrap items-center gap-1.5"
+            >
+              <span className="mr-1 font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-ink-muted">
+                Print Pro:
               </span>
-              <Seg<WorkspaceView>
-                aria-labelledby="workspace-view-label"
-                value={workspace}
-                onChange={setWorkspace}
-                options={[
-                  { value: "single", label: "Single code" },
-                  { value: "batch", label: "Batch CSV" },
-                ]}
-              />
+              {[
+                {
+                  id: "batch",
+                  label: "Batch CSV",
+                  active: workspace === "batch",
+                  onClick: () => {
+                    setWorkspace("batch");
+                  },
+                },
+                {
+                  id: "gs1",
+                  label: "GS1",
+                  active: workspace === "single" && type === "gs1",
+                  onClick: () => {
+                    setWorkspace("single");
+                    setType("gs1");
+                    document.getElementById("content")?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+                  },
+                },
+                {
+                  id: "frame",
+                  label: "Frame & caption",
+                  active: style.frameStyle !== "none",
+                  onClick: () => {
+                    setStyleJump((prev) => ({ target: "frame", seq: (prev?.seq ?? 0) + 1 }));
+                  },
+                },
+                {
+                  id: "dotGain",
+                  label: "Dot gain",
+                  active: style.dotGain > 0,
+                  onClick: () => {
+                    setStyleJump((prev) => ({ target: "dotGain", seq: (prev?.seq ?? 0) + 1 }));
+                  },
+                },
+                {
+                  id: "pdf",
+                  label: "Vector PDF",
+                  active: false,
+                  onClick: () => {
+                    setWorkspace("single");
+                    setFocusPdfSeq((n) => n + 1);
+                  },
+                },
+              ].map((chip) => (
+                <button
+                  key={chip.id}
+                  type="button"
+                  onClick={chip.onClick}
+                  className={`inline-flex min-h-[44px] cursor-pointer items-center rounded-full border-[1.5px] px-3 py-1.5 font-mono text-[11px] font-bold transition-colors ${
+                    chip.active
+                      ? "border-accent bg-accent/15 text-ink"
+                      : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
+                  }`}
+                >
+                  {chip.label}
+                </button>
+              ))}
             </div>
           )}
         </div>
@@ -855,6 +993,7 @@ function Workbench() {
                 inlaySafety={inlaySafety}
                 inlayClamped={inlayClamped}
                 proMode={proMode}
+                jumpRequest={styleJump}
               />
             </Reveal>
           </div>
@@ -881,6 +1020,7 @@ function Workbench() {
                   inlaySafety={inlaySafety}
                   inlayClamped={inlayClamped}
                   proMode={proMode}
+                  jumpRequest={styleJump}
                 />
               </Reveal>
               <Reveal className="min-w-0">
@@ -897,6 +1037,7 @@ function Workbench() {
                   validationErrors={validationErrors}
                   onAutoFix={autoFix}
                   proMode={proMode}
+                  focusPdfSeq={focusPdfSeq}
                 />
               </Reveal>
             </div>
@@ -948,35 +1089,67 @@ function Workbench() {
       {/* history */}
       {!vaultLocked && history.length > 0 && (
         <Reveal className="mt-10">
-          <div className="mb-4 flex items-center justify-between gap-3">
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <h3 className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink">
               <History size={16} className="text-accent2" /> Recent builds
               <span className="rounded-full border border-line bg-surface2 px-2 py-0.5 font-mono text-[10px] font-bold text-ink-dim">
                 {history.length}
               </span>
             </h3>
-            <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={clearAll}>
-              <Trash2 size={12} /> Clear all
-            </Pill>
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1" role="group" aria-label="Scroll recent builds">
+                <button
+                  type="button"
+                  aria-label="Scroll recent builds left"
+                  disabled={!historyScroll.left}
+                  onClick={() => scrollHistoryBy(-280)}
+                  className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink bg-surface text-ink shadow-brutal-sm transition-colors hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronLeft size={16} aria-hidden="true" />
+                </button>
+                <button
+                  type="button"
+                  aria-label="Scroll recent builds right"
+                  disabled={!historyScroll.right}
+                  onClick={() => scrollHistoryBy(280)}
+                  className="inline-flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink bg-surface text-ink shadow-brutal-sm transition-colors hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronRight size={16} aria-hidden="true" />
+                </button>
+              </div>
+              <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={clearAll}>
+                <Trash2 size={12} /> Clear all
+              </Pill>
+            </div>
           </div>
-          <div className="flex gap-3 overflow-x-auto pb-2">
+          <div
+            ref={historyStripRef}
+            onScroll={updateHistoryScroll}
+            data-testid="recent-builds-strip"
+            className="flex snap-x snap-mandatory gap-3 overflow-x-auto scroll-smooth pb-2"
+          >
             {history.map((item) => {
               return (
                 <div
                   key={item.id}
-                  className="group relative w-[124px] shrink-0 overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform hover:-translate-y-1"
+                  className="group relative w-[152px] shrink-0 snap-start overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal-sm transition-transform hover:-translate-y-1"
                 >
                   <button
                     type="button"
                     onClick={() => restore(item)}
                     title="Restore this build"
                     aria-label="Restore this build"
-                    className="block w-full p-2.5 text-left"
+                    className="block w-full cursor-pointer p-2.5 text-left"
                     style={{ background: item.style.bg }}
                   >
                     <HistoryThumb item={item} />
+                    <span className="mt-2 flex justify-center">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-ink bg-ink px-2.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.06em] text-bg shadow-brutal-sm transition-transform group-focus-within:scale-105 group-hover:scale-105">
+                        <RotateCcw size={9} aria-hidden="true" /> restore
+                      </span>
+                    </span>
                   </button>
-                  <div className="flex items-center justify-between gap-1 border-t-[1.5px] border-line bg-surface2/70 py-1 pl-2.5 pr-1">
+                  <div className="flex items-center justify-between gap-1 border-t-[1.5px] border-line bg-surface2/70 pl-2.5 pr-0.5">
                     <span className="truncate font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-ink-dim">
                       {item.type} · {timeAgo(item.ts)}
                     </span>
@@ -984,16 +1157,11 @@ function Workbench() {
                       type="button"
                       onClick={() => removeItem(item.id)}
                       aria-label="Delete from history"
-                      className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-danger/10 hover:text-danger"
+                      className="inline-flex min-h-[44px] min-w-[44px] shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-danger/10 hover:text-danger"
                     >
-                      <Trash2 size={13} aria-hidden="true" />
+                      <Trash2 size={14} aria-hidden="true" />
                     </button>
                   </div>
-                  <span className="pointer-events-none absolute inset-x-0 bottom-8 flex justify-center opacity-0 transition-opacity group-hover:opacity-100">
-                    <span className="flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 font-mono text-[8.5px] font-bold uppercase text-bg">
-                      <RotateCcw size={9} /> restore
-                    </span>
-                  </span>
                 </div>
               );
             })}
@@ -1040,7 +1208,7 @@ function Workbench() {
               <button
                 type="button"
                 onClick={onRemovePassphrase}
-                className="mt-3 flex h-8 items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface px-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
+                className="mt-3 flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface px-4 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
               >
                 Remove passphrase
               </button>
@@ -1060,11 +1228,11 @@ function Workbench() {
                   aria-label="New history passphrase"
                   autoComplete="new-password"
                   minLength={PASSPHRASE_MIN}
-                  className="h-9 min-w-[240px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink focus:shadow-brutal-sm"
+                  className="min-h-[44px] min-w-[240px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink focus:shadow-brutal-sm"
                 />
                 <button
                   type="submit"
-                  className="flex h-9 items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-ink px-4 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-bg shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
+                  className="flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-ink px-4 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-bg shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
                 >
                   <Lock size={12} /> Protect
                 </button>

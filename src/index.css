@@ -246,8 +246,13 @@ body {
   cursor: grab;
   transition: transform 0.15s ease;
 }
-.qr-slider::-webkit-slider-thumb:hover {
-  transform: scale(1.08);
+@media (hover: hover) {
+  .qr-slider::-webkit-slider-thumb:hover {
+    transform: scale(1.08);
+  }
+  .qr-slider::-moz-range-thumb:hover {
+    transform: scale(1.08);
+  }
 }
 .qr-slider::-webkit-slider-thumb:active {
   cursor: grabbing;
