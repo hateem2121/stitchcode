@@ -141,13 +141,13 @@ describe("crypto vault v2", () => {
     ]);
   });
 
-  it("unlocks persisted passphrase metadata that includes a legacy verifier field", async () => {
+  it("unlocks persisted passphrase metadata that includes legacy verifier and iterations fields", async () => {
     await openVault();
     await vaultSet("history", [{ id: "legacy-v", ts: 2, payload: "legacy-secret" }]);
     await expect(setPassphrase("warp-and-weft")).resolves.toBe(true);
 
-    /* Inspect persisted meta record: new writes omit verifier, and injecting a
-       legacy verifier field must still unlock cleanly after reload. */
+    /* Inspect persisted meta record: new writes omit verifier and iterations,
+       and injecting legacy verifier/iterations fields must still unlock cleanly after reload. */
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const req = indexedDB.open("stitchcode-vault", 1);
       req.onsuccess = () => resolve(req.result);
@@ -163,11 +163,15 @@ describe("crypto vault v2", () => {
         },
       );
       expect(meta.wrap).not.toHaveProperty("verifier");
+      expect(meta.wrap).not.toHaveProperty("iterations");
 
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction("kv", "readwrite");
         tx.objectStore("kv").put(
-          { ...meta, wrap: { ...meta.wrap, verifier: "legacy-sealed-verifier" } },
+          {
+            ...meta,
+            wrap: { ...meta.wrap, verifier: "legacy-sealed-verifier", iterations: 600_000 },
+          },
           "meta",
         );
         tx.oncomplete = () => resolve();

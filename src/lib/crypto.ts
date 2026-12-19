@@ -275,7 +275,6 @@ interface WrapMeta {
   mode: "device" | "passphrase";
   /** PBKDF2 salt (b64) — passphrase tier only */
   salt?: string;
-  iterations?: number;
   /** b64(iv | wrapped DEK) */
   wrappedDek: string;
 }
@@ -327,12 +326,12 @@ async function unsealBlobCt(key: CryptoKey, ct: unknown): Promise<Uint8Array> {
   throw new Error("Invalid ciphertext payload");
 }
 
-export type VaultStatus = "ready" | "locked" | "missing";
+export type VaultStatus = "ready" | "locked";
 
 /* session cache — the DEK material, derived/imported once per session */
 let sessionDek: CryptoKey | null = null;
 let sessionDekRaw: Uint8Array | null = null;
-let vaultState: VaultStatus = "missing";
+let vaultState: VaultStatus = "ready";
 let wrapMode: WrapMeta["mode"] = "device";
 let opened = false;
 
@@ -579,7 +578,6 @@ export async function setPassphrase(pass: string): Promise<boolean> {
       wrap: {
         mode: "passphrase",
         salt: bytesToB64(salt),
-        iterations: PBKDF2_ITERATIONS,
         wrappedDek,
       },
     };
@@ -629,7 +627,7 @@ export function __resetVaultForTests(): void {
   dbPromise = null;
   sessionDek = null;
   sessionDekRaw = null;
-  vaultState = "missing";
+  vaultState = "ready";
   wrapMode = "device";
   opened = false;
 }
