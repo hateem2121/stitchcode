@@ -48,7 +48,7 @@ interface SmsForm {
 
 /** GS1 Digital Link URI Syntax 1.6/1.7 (Sunrise 2027 retail & apparel tags). */
 interface Gs1Form {
-  /** brand resolver domain, e.g. id.runapparel.com */
+  /** brand resolver domain, e.g. id.example.com */
   domain: string;
   /** GTIN-8, GTIN-12 (UPC), GTIN-13 (EAN), or GTIN-14 */
   gtin: string;
@@ -90,7 +90,7 @@ export const DEFAULT_FORMS: FormState = {
   sms: { number: "", message: "" },
   phone: "",
   gs1: {
-    domain: "id.runapparel.com",
+    domain: "id.example.com",
     gtin: "",
     cpv: "",
     lot: "",

@@ -26,7 +26,7 @@ const PACKAGE_JSON = JSON.parse(readFileSync(path.join(ROOT, "package.json"), "u
 };
 
 interface JsonLdNode {
-  "@type": string;
+  "@type": string | string[];
   "@id"?: string;
   [key: string]: unknown;
 }
@@ -34,6 +34,10 @@ interface JsonLdNode {
 interface JsonLdGraph {
   "@context": string;
   "@graph": JsonLdNode[];
+}
+
+function getTypeKey(type: string | string[]): string {
+  return Array.isArray(type) ? type.join(",") : type;
 }
 
 function assertPrintProFeatureCoverage(text: string) {
@@ -55,28 +59,62 @@ function assertValidJsonLdGraph(graph: JsonLdGraph, expectedVersion: string, exp
 
   const byType = new Map<string, JsonLdNode>();
   for (const node of graph["@graph"]) {
-    byType.set(node["@type"], node);
+    byType.set(getTypeKey(node["@type"]), node);
   }
 
   expect([...byType.keys()].sort()).toEqual([
     "FAQPage",
     "Organization",
-    "SoftwareApplication",
+    "SoftwareApplication,WebApplication",
     "WebSite",
   ]);
 
   const org = byType.get("Organization")!;
   expect(org.name).toBe(ORGANIZATION.name);
   expect(org["@id"]).toBe(`${expectedSiteUrl}#organization`);
+  expect(org.url).toBe(expectedSiteUrl);
+  expect(org.email).toBeUndefined();
+  expect(org.contactPoint).toEqual({
+    "@type": "ContactPoint",
+    contactType: "technical support",
+    url: ORGANIZATION.contactUrl,
+  });
+  expect(org.logo).toEqual({
+    "@type": "ImageObject",
+    url: `${expectedSiteUrl}icons/icon-512.png`,
+    width: 512,
+    height: 512,
+  });
+  expect(org.sameAs).toEqual([expectedSiteUrl, "https://github.com/RUN-APPAREL/stitchcode"]);
 
   const website = byType.get("WebSite")!;
   expect(website.url).toBe(expectedSiteUrl);
   expect(website.publisher).toEqual({ "@id": `${expectedSiteUrl}#organization` });
 
-  const software = byType.get("SoftwareApplication")!;
+  const software = byType.get("SoftwareApplication,WebApplication")!;
+  expect(software["@type"]).toEqual(["SoftwareApplication", "WebApplication"]);
+  expect(software["@id"]).toBe(`${expectedSiteUrl}#software`);
   expect(software.softwareVersion).toBe(expectedVersion);
   expect(software.url).toBe(expectedSiteUrl);
   expect(software.publisher).toEqual({ "@id": `${expectedSiteUrl}#organization` });
+  expect(software.image).toEqual({
+    "@type": "ImageObject",
+    url: `${expectedSiteUrl}og-image.png`,
+    width: 1200,
+    height: 630,
+  });
+  expect(typeof software.browserRequirements).toBe("string");
+  expect((software.browserRequirements as string).length).toBeGreaterThan(0);
+  expect(software.softwareHelp).toEqual({
+    "@type": "CreativeWork",
+    url: `${expectedSiteUrl}llms-full.txt`,
+  });
+  expect(typeof software.keywords).toBe("string");
+  expect((software.keywords as string).length).toBeGreaterThan(0);
+
+  const serialized = JSON.stringify(graph);
+  expect(serialized).not.toContain("raw.githubusercontent.com");
+  expect(serialized).not.toContain("stitchcode.com");
 
   const featureList = software.featureList as string[];
   expect(Array.isArray(featureList)).toBe(true);
@@ -118,6 +156,13 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(PRINT_PRO_CAPABILITIES.length).toBeGreaterThanOrEqual(5);
     const graph = buildJsonLdGraph(PACKAGE_JSON.version, DEFAULT_SITE_URL) as unknown as JsonLdGraph;
     assertValidJsonLdGraph(graph, PACKAGE_JSON.version, DEFAULT_SITE_URL);
+
+    // Custom siteUrl without trailing slash resolves same-origin assets cleanly without double slashes
+    const customGraph = buildJsonLdGraph(
+      PACKAGE_JSON.version,
+      "https://example.com/stitchcode",
+    ) as unknown as JsonLdGraph;
+    assertValidJsonLdGraph(customGraph, PACKAGE_JSON.version, "https://example.com/stitchcode/");
   });
 
   it("normalizes canonical URLs with a single trailing slash", () => {
@@ -158,17 +203,28 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(screen.getByText(FAQS[0].a)).toBeInTheDocument();
   });
 
-  it("emits valid sitemap.xml markup with canonical absolute URLs", () => {
-    const xml = buildSitemapXml("https://example.com/app", [
-      { path: "/", changefreq: "weekly", priority: "1.0" },
-      { path: "/guide", changefreq: "monthly", priority: "0.8" },
-    ]);
+  it("emits valid sitemap.xml markup with canonical absolute URLs and lastmod timestamps", () => {
+    const xml = buildSitemapXml(
+      "https://example.com/app",
+      [
+        { path: "/", lastmod: "2026-06-15", changefreq: "weekly", priority: "1.0" },
+        { path: "/guide", changefreq: "monthly", priority: "0.8" },
+      ],
+      "2026-06-01",
+    );
 
     expect(xml).toContain('<?xml version="1.0" encoding="UTF-8"?>');
     expect(xml).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
     expect(xml).toContain("<loc>https://example.com/app/</loc>");
+    expect(xml).toContain("<lastmod>2026-06-15</lastmod>");
     expect(xml).toContain("<loc>https://example.com/app/guide</loc>");
+    expect(xml).toContain("<lastmod>2026-06-01</lastmod>");
     expect(xml).toContain("</urlset>");
+
+    // Omitting lastmod and defaultLastmod falls back to current UTC YYYY-MM-DD
+    const fallbackXml = buildSitemapXml("https://example.com/app", [{ path: "/" }]);
+    expect(fallbackXml).toMatch(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
+    expect(fallbackXml).not.toContain("<lastmod></lastmod>");
   });
 
   it("generates llms.txt and llms-full.txt from single-source metadata without static public/ duplicates", () => {
@@ -194,6 +250,8 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(llmsFull).toContain("# RUN STITCHCODE");
     expect(llmsFull).toContain(DEFAULT_SITE_URL);
     expect(llmsFull).toContain(`Version: ${PACKAGE_JSON.version}`);
+    expect(llmsFull).toContain(ORGANIZATION.contactUrl);
+    expect(llmsFull).not.toContain("support@stitchcode.com");
     expect(llmsFull).toContain("ISO 18004");
     expect(llmsFull).toContain("llms.txt");
     expect(llmsFull).toMatch(/Eight Payload Builders/i);
@@ -299,6 +357,7 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
 
     const distSitemap = readFileSync(path.join(ROOT, "dist/sitemap.xml"), "utf8");
     expect(distSitemap).toContain(`<loc>${DEFAULT_SITE_URL}</loc>`);
+    expect(distSitemap).toMatch(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
     expect(distSitemap).toContain('<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">');
 
     const distRobots = readFileSync(path.join(ROOT, "dist/robots.txt"), "utf8");

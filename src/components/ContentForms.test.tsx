@@ -205,7 +205,7 @@ describe("ContentForms component", () => {
         <ContentForms
           type="url"
           setType={setType}
-          forms={{ ...DEFAULT_FORMS, url: "https://stitchcode.run" }}
+          forms={{ ...DEFAULT_FORMS, url: "https://example.com" }}
           patch={patch}
         />
       </ToastProvider>,
@@ -234,7 +234,7 @@ describe("ContentForms component", () => {
           forms={{
             ...forms,
             gs1: {
-              domain: "id.runapparel.com",
+              domain: "id.example.com",
               gtin: "9506000134359",
               cpv: "",
               lot: "",

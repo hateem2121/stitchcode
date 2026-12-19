@@ -76,6 +76,7 @@ function resolveConfiguredSiteUrl(config: ResolvedConfig): string {
 function seoMetadataPlugin(): Plugin {
   let version = "0.0.0";
   let siteUrl = DEFAULT_SITE_URL;
+  let buildDate = new Date().toISOString().slice(0, 10);
   return {
     name: "stitchcode-seo-metadata",
     apply: "build",
@@ -84,6 +85,7 @@ function seoMetadataPlugin(): Plugin {
     },
     buildStart() {
       version = JSON.parse(readFileSync("./package.json", "utf8")).version;
+      buildDate = new Date().toISOString().slice(0, 10);
     },
     transformIndexHtml() {
       const jsonLd = serializeJsonLd(buildJsonLdGraph(version, siteUrl));
@@ -100,7 +102,7 @@ function seoMetadataPlugin(): Plugin {
       this.emitFile({
         type: "asset",
         fileName: "sitemap.xml",
-        source: buildSitemapXml(siteUrl),
+        source: buildSitemapXml(siteUrl, undefined, buildDate),
       });
       this.emitFile({
         type: "asset",
