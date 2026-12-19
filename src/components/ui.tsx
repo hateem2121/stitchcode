@@ -78,23 +78,68 @@ export function Reveal({
   stagger?: boolean;
 }) {
   const ref = useRef<HTMLDivElement | null>(null);
+  const reduced = usePrefersReducedMotion();
+
   useEffect(() => {
     const el = ref.current;
     if (!el) return;
+
+    const revealNow = () => {
+      el.classList.remove("reveal-pending");
+    };
+
+    if (
+      reduced ||
+      typeof IntersectionObserver !== "function" ||
+      el.classList.contains("is-in")
+    ) {
+      revealNow();
+      return;
+    }
+
+    const viewportHeight =
+      window.innerHeight || document.documentElement.clientHeight || 0;
+    const rect = el.getBoundingClientRect();
+    if (viewportHeight <= 0 || rect.top < viewportHeight) {
+      revealNow();
+      return;
+    }
+
+    el.classList.add("reveal-pending");
+    let settled = false;
+
+    const finish = (animate: boolean) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(fallbackTimer);
+      io.disconnect();
+      el.classList.remove("reveal-pending");
+      if (animate) {
+        el.classList.add("is-in");
+      }
+    };
+
     const io = new IntersectionObserver(
       (entries) => {
-        entries.forEach((e) => {
-          if (e.isIntersecting) {
-            el.classList.add("is-in");
-            io.disconnect();
-          }
-        });
+        if (entries.some((e) => e.isIntersecting)) {
+          finish(true);
+        }
       },
       { threshold: 0.14 },
     );
+
+    const fallbackTimer = window.setTimeout(() => {
+      finish(false);
+    }, 1500);
+
     io.observe(el);
-    return () => io.disconnect();
-  }, []);
+    return () => {
+      window.clearTimeout(fallbackTimer);
+      io.disconnect();
+      el.classList.remove("reveal-pending");
+    };
+  }, [reduced]);
+
   return (
     <div
       ref={ref}
@@ -234,24 +279,33 @@ export function Decode({
   className?: string;
 }) {
   const reduced = usePrefersReducedMotion();
-  const [out, setOut] = useState(() => (reduced ? text : scramble(text)));
   const ref = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
-    if (reduced) return;
     const el = ref.current;
     if (!el) return;
+
+    const clearOverlay = () => {
+      delete el.dataset.decode;
+    };
+
+    if (reduced || typeof IntersectionObserver !== "function") {
+      clearOverlay();
+      return;
+    }
+
     let raf = 0;
     const io = new IntersectionObserver(
       (entries) => {
         if (!entries.some((e) => e.isIntersecting)) return;
         io.disconnect();
+        el.dataset.decode = scramble(text);
         const start = performance.now() + delay;
         const tick = (now: number) => {
           const t = Math.max(0, now - start);
           const settled = Math.floor(t / 42);
           if (settled >= text.length) {
-            setOut(text);
+            clearOverlay();
             return;
           }
           let s = "";
@@ -260,7 +314,7 @@ export function Decode({
             const ch = text[i];
             s += ch === " " ? " " : i < settled ? ch : DECODE_GLYPHS[(i * 7 + phase) % DECODE_GLYPHS.length];
           }
-          setOut(s);
+          el.dataset.decode = s;
           raf = requestAnimationFrame(tick);
         };
         raf = requestAnimationFrame(tick);
@@ -271,13 +325,13 @@ export function Decode({
     return () => {
       cancelAnimationFrame(raf);
       io.disconnect();
+      clearOverlay();
     };
   }, [text, delay, reduced]);
 
   return (
-    <span ref={ref} className={className}>
-      <span className="sr-only">{text}</span>
-      <span aria-hidden="true">{reduced ? text : out}</span>
+    <span ref={ref} className={`decode-text${className ? ` ${className}` : ""}`}>
+      {text}
     </span>
   );
 }

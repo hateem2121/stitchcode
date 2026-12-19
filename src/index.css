@@ -388,7 +388,7 @@ body {
   from { opacity: 0; transform: translateY(18px); }
   to { opacity: 1; transform: translateY(0); }
 }
-.reveal {
+.reveal.reveal-pending {
   opacity: 0;
 }
 .reveal.is-in {
@@ -396,7 +396,7 @@ body {
 }
 
 /* Staggered children inside a revealed block */
-.stagger > * {
+.stagger.reveal-pending > * {
   opacity: 0;
 }
 .stagger.is-in > * {
@@ -410,6 +410,26 @@ body {
 .stagger.is-in > *:nth-child(6) { animation-delay: 0.44s; }
 .stagger.is-in > *:nth-child(7) { animation-delay: 0.52s; }
 .stagger.is-in > *:nth-child(8) { animation-delay: 0.6s; }
+
+/* Decode heading overlay — keeps DOM textContent clean */
+.decode-text {
+  position: relative;
+  display: inline-block;
+}
+.decode-text[data-decode] {
+  color: transparent;
+}
+.decode-text[data-decode]::after {
+  content: attr(data-decode);
+  position: absolute;
+  inset: 0;
+  color: var(--t-ink);
+  pointer-events: none;
+  user-select: none;
+  overflow: hidden;
+  word-break: break-all;
+  letter-spacing: -0.04em;
+}
 
 /* Respect OS motion preferences */
 @media (prefers-reduced-motion: reduce) {
@@ -431,11 +451,19 @@ body {
   .pulse-dot,
   .scan-sweep::after,
   .reveal,
+  .reveal.reveal-pending,
   .reveal.is-in,
   .stagger > *,
+  .stagger.reveal-pending > *,
   .stagger.is-in > * {
     animation: none;
     opacity: 1;
+  }
+  .decode-text[data-decode] {
+    color: inherit;
+  }
+  .decode-text[data-decode]::after {
+    content: none;
   }
   .qr-slider::-webkit-slider-thumb,
   .qr-slider::-webkit-slider-thumb:hover,
