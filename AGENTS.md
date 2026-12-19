@@ -24,6 +24,9 @@ npm run test:run
 # Unit & integration tests with coverage (matches CI)
 npm run test:coverage
 
+# Production dependency vulnerability audit (matches CI)
+npm audit --omit=dev --audit-level=moderate
+
 # Production web build (Vite + tsc)
 npm run build
 
@@ -42,7 +45,7 @@ docker run --rm stitchcode:local nginx -t
 
 ## CI Workflow Notes
 
-- `.github/workflows/ci.yml` runs `lint`, `build` (tests with coverage + Vite build), `osv`, and `docker-build` (two-stage `Dockerfile` build + `nginx -t` check) on every pull request and push to `main`.
+- `.github/workflows/ci.yml` runs `lint`, `build` (tests with coverage + Vite build), `npm-audit` (production dependency vulnerability gate), `osv` (full-lockfile OSV-Scanner reusable workflow), and `docker-build` (two-stage `Dockerfile` build + `nginx -t` check) on every pull request and push to `main`.
 - The multi-OS unpacked Electron packaging matrix (`ubuntu-latest`, `macos-latest`, `windows-latest`) runs unconditionally on pushes to `main` and `workflow_dispatch`, and on pull requests that modify:
   - `electron/**`
   - `package.json`
