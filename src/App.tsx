@@ -12,6 +12,7 @@ import {
 import type { QRType, FormState } from "./lib/payloads";
 import { DEFAULT_FORMS, buildPayload, summarize, validateFields } from "./lib/payloads";
 import { createMatrix, type QRMatrix, luminance, renderSVG } from "./lib/qr";
+import { PRINT_PRO_CAPABILITIES } from "./data/siteMetadata";
 import { ToastProvider, Reveal, Pill, Seg, Tele, Tip, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
@@ -142,6 +143,7 @@ export default function App() {
 /* Header with quick-theme selector                                    */
 /* ------------------------------------------------------------------ */
 function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => void }) {
+  const reduced = usePrefersReducedMotion();
   const [progress, setProgress] = useState(0);
   useEffect(() => {
     let raf = 0;
@@ -171,7 +173,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
             <span className="block truncate font-display text-[14px] font-black tracking-tight sm:text-[16px]">
               RUN <span className="text-accent2">STITCH</span>CODE
             </span>
-            <span className="block truncate font-mono text-[8px] font-bold uppercase tracking-[0.22em] text-ink-muted sm:text-[8.5px] sm:tracking-[0.28em]">
+            <span className="block truncate font-mono text-micro font-bold uppercase tracking-[0.22em] text-ink-muted sm:tracking-[0.28em]">
               qr code studio
             </span>
           </span>
@@ -206,8 +208,8 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                   aria-label={`Switch to ${t.name} theme`}
                   aria-pressed={theme === t.id}
                   onClick={() => onTheme(t.id)}
-                  whileHover={{ scale: 1.12 }}
-                  whileTap={{ scale: 0.9 }}
+                  whileHover={reduced ? undefined : { scale: 1.12 }}
+                  whileTap={reduced ? undefined : { scale: 0.9 }}
                   transition={{ type: "spring", stiffness: 500, damping: 24 }}
                   className={`relative h-5 w-5 overflow-hidden rounded-full border-[1.5px] sm:h-6 sm:w-6 ${
                     theme === t.id ? "border-ink ring-2 ring-accent ring-offset-1 ring-offset-bg" : "border-ink/40"
@@ -232,8 +234,8 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                   const others = THEMES.filter((t) => t.id !== theme);
                   onTheme(others[Math.floor(Math.random() * others.length)].id);
                 }}
-                whileHover={{ scale: 1.12, rotate: 12 }}
-                whileTap={{ scale: 0.9, rotate: -12 }}
+                whileHover={reduced ? undefined : { scale: 1.12, rotate: 12 }}
+                whileTap={reduced ? undefined : { scale: 0.9, rotate: -12 }}
                 transition={{ type: "spring", stiffness: 500, damping: 24 }}
                 className="ml-0.5 flex h-5 w-5 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink sm:h-6 sm:w-6"
               >
@@ -273,7 +275,7 @@ function Stat({ n, label, delay }: { n: number; label: string; delay: number }) 
       <span className="block font-display text-[26px] font-black leading-none text-accent2">
         {reduced ? n : v}
       </span>
-      <span className="mt-1 block font-mono text-[9px] font-bold uppercase tracking-[0.14em] text-ink-muted">
+      <span className="mt-1 block font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-muted">
         {label}
       </span>
     </div>
@@ -285,7 +287,7 @@ function StudioStats() {
     <section aria-label="Studio highlights" className="mx-auto max-w-6xl px-5 pb-6 sm:px-8">
       <Reveal>
         <div className="grid max-w-xl grid-cols-3 gap-3">
-          <Stat n={7} label="ways to share" delay={0.1} />
+          <Stat n={8} label="ways to share" delay={0.1} />
           <Stat n={5} label="paper tests" delay={0.2} />
           <Stat n={0} label="data sent out" delay={0.3} />
         </div>
@@ -321,13 +323,14 @@ function CompactIntro({
             Codes that scan{" "}
             <span className="relative inline-block">
               <span className="relative z-10">first try,</span>
-              <motion.span
-                initial={{ scaleX: 0 }}
-                animate={{ scaleX: 1 }}
-                transition={{ delay: 0.2, type: "spring", stiffness: 140, damping: 22 }}
-                className="absolute inset-x-0 bottom-[0.06em] z-0 h-[0.26em] origin-left bg-accent"
-                style={{ transform: "skewX(-8deg)" }}
-              />
+              <span className="pointer-events-none absolute inset-x-0 bottom-[0.06em] z-0 h-[0.26em] -skew-x-[8deg]">
+                <motion.span
+                  initial={{ scaleX: 0 }}
+                  animate={{ scaleX: 1 }}
+                  transition={{ delay: 0.2, type: "spring", stiffness: 140, damping: 22 }}
+                  className="block h-full w-full origin-left bg-accent"
+                />
+              </span>
             </span>{" "}
             every time.
           </h1>
@@ -490,6 +493,7 @@ function getInitialStudioMode(): StudioMode {
 
 function Workbench() {
   const toast = useToast();
+  const reduced = usePrefersReducedMotion();
   const [studioMode, setStudioMode] = useState<StudioMode>(getInitialStudioMode);
   const [workspace, setWorkspace] = useState<WorkspaceView>("single");
   const [type, setType] = useState<QRType>("url");
@@ -703,7 +707,7 @@ function Workbench() {
         ? "Build restored — switched to Print Pro so all controls are visible"
         : "Build restored from history",
     );
-    document.getElementById("studio")?.scrollIntoView?.({ behavior: "smooth" });
+    document.getElementById("studio")?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth" });
   };
 
   const removeItem = (id: string) => {
@@ -773,10 +777,10 @@ function Workbench() {
         <div className="space-y-6">
           {proMode && workspace === "batch" ? (
             <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-              <Reveal className="min-w-0">
+              <div className="min-w-0">
                 <BatchPanel style={style} />
-              </Reveal>
-              <Reveal className="min-w-0">
+              </div>
+              <div className="min-w-0">
                 <StylePanel
                   style={style}
                   setStyle={setStyle}
@@ -786,7 +790,7 @@ function Workbench() {
                   inlayClamped={inlayClamped}
                   proMode={proMode}
                 />
-              </Reveal>
+              </div>
             </div>
           ) : (
             <div>
@@ -838,6 +842,53 @@ function Workbench() {
             </div>
           )}
         </div>
+
+      {/* Concise crawlable Print Pro summary in default Studio view */}
+      {!proMode && (
+        <Reveal className="mt-8">
+          <aside
+            aria-label="Print Pro capabilities"
+            className="rounded-[12px] border-[1.5px] border-ink bg-surface p-5 shadow-brutal-sm"
+          >
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <Tele tone="accent" className="mb-2">
+                  Print Pro · included offline
+                </Tele>
+                <h3 className="font-display text-[18px] font-black leading-tight tracking-tight text-ink">
+                  Press-ready apparel, hangtag &amp; batch tools
+                </h3>
+                <p className="mt-1 max-w-2xl text-[12.5px] font-medium leading-relaxed text-ink-muted">
+                  Switch to Print Pro whenever you need B2B prepress controls — everything stays 100%
+                  offline in your browser.
+                </p>
+              </div>
+              <Pill
+                variant="dark"
+                className="shrink-0"
+                onClick={() => switchStudioMode("pro")}
+              >
+                Switch to Print Pro
+              </Pill>
+            </div>
+            <ul className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-5">
+              {PRINT_PRO_CAPABILITIES.map((cap) => (
+                <li
+                  key={cap.id}
+                  className="rounded-[9px] border border-line bg-surface2/60 px-3 py-2.5"
+                >
+                  <span className="block font-mono text-[10.5px] font-bold uppercase tracking-[0.06em] text-ink">
+                    {cap.studioSummaryTitle ?? cap.title}
+                  </span>
+                  <span className="mt-1 block text-[11.5px] font-medium leading-snug text-ink-muted">
+                    {cap.studioSummaryDetail ?? cap.summary}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </aside>
+        </Reveal>
+      )}
 
       {/* vault locked — unlock prompt replaces history */}
       {vaultLocked && (
@@ -906,13 +957,13 @@ function Workbench() {
                     onClick={() => restore(item)}
                     title="Restore this build"
                     aria-label="Restore this build"
-                    className="block w-full p-2.5 text-left"
-                    style={{ background: item.style.bg }}
+                    className={`block w-full p-2.5 text-left ${item.style.transparentBg ? "bg-checkerboard-sm" : ""}`}
+                    style={item.style.transparentBg ? undefined : { background: item.style.bg }}
                   >
                     <HistoryThumb item={item} />
                   </button>
                   <div className="flex items-center justify-between gap-1 border-t-[1.5px] border-line bg-surface2/70 py-1 pl-2.5 pr-1">
-                    <span className="truncate font-mono text-[9px] font-bold uppercase tracking-[0.08em] text-ink-dim">
+                    <span className="truncate font-mono text-micro font-bold uppercase tracking-[0.08em] text-ink-dim">
                       {item.type} · {timeAgo(item.ts)}
                     </span>
                     <button
@@ -925,7 +976,7 @@ function Workbench() {
                     </button>
                   </div>
                   <span className="pointer-events-none absolute inset-x-0 bottom-8 flex justify-center opacity-0 transition-opacity group-hover:opacity-100">
-                    <span className="flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 font-mono text-[8.5px] font-bold uppercase text-bg">
+                    <span className="flex items-center gap-1 rounded-full bg-ink px-2 py-0.5 font-mono text-micro font-bold uppercase text-bg">
                       <RotateCcw size={9} /> restore
                     </span>
                   </span>
@@ -1035,7 +1086,7 @@ function Footer() {
             <span className="block font-display text-[15px] font-black tracking-tight">
               RUN <span className="text-accent">STITCH</span>CODE
             </span>
-            <span className="block font-mono text-[9px] font-bold uppercase tracking-[0.24em] text-bg/50">
+            <span className="block font-mono text-micro font-bold uppercase tracking-[0.24em] text-bg/70">
               built local-first
             </span>
           </div>

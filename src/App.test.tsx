@@ -119,7 +119,7 @@ describe("App component & progressive disclosure", () => {
         forms: {
           ...DEFAULT_FORMS,
           gs1: {
-            domain: "id.runapparel.com",
+            domain: "id.example.com",
             gtin: "9506000134352",
             cpv: "",
             lot: "LOT1",
@@ -128,7 +128,7 @@ describe("App component & progressive disclosure", () => {
           },
         },
         style: { ...DEFAULT_STYLE, frameStyle: "bottom", frameText: "HANGTAG" },
-        payload: "https://id.runapparel.com/01/09506000134352/10/LOT1",
+        payload: "https://id.example.com/01/09506000134352/10/LOT1",
       },
     ]);
 
@@ -238,22 +238,77 @@ describe("App component & progressive disclosure", () => {
       dispatchEvent: () => true,
     })) as unknown as typeof window.matchMedia;
 
-    const { container, unmount } = render(<Decode text="Pick, style, print." />);
-    const visual = container.querySelector('[aria-hidden="true"]');
-    expect(visual?.textContent).not.toBe("Pick, style, print.");
-    expect(listeners.size).toBe(1);
+    let ioCallback: IntersectionObserverCallback | null = null;
+    const originalIO = window.IntersectionObserver;
+    window.IntersectionObserver = class MockIntersectionObserver {
+      constructor(cb: IntersectionObserverCallback) {
+        ioCallback = cb;
+      }
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+      takeRecords() {
+        return [];
+      }
+    } as unknown as typeof IntersectionObserver;
 
-    act(() => {
-      matches = true;
-      listeners.forEach((cb) => cb({ matches: true } as MediaQueryListEvent));
-    });
+    try {
+      const { container, unmount } = render(<Decode text="Pick, style, print." />);
+      const span = container.querySelector("span.decode-text");
+      expect(span).not.toBeNull();
+      expect(span?.textContent).toBe("Pick, style, print.");
+      expect(span?.querySelector(".sr-only")).toBeNull();
+      expect(span?.querySelector('[aria-hidden="true"]')).toBeNull();
+      expect(span).not.toHaveAttribute("data-decode");
+      expect(listeners.size).toBe(1);
 
-    expect(visual?.textContent).toBe("Pick, style, print.");
+      act(() => {
+        ioCallback?.(
+          [{ isIntersecting: true } as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      });
 
-    unmount();
-    expect(removeEventListener).toHaveBeenCalledWith("change", expect.any(Function));
-    expect(listeners.size).toBe(0);
+      expect(span).toHaveAttribute("data-decode");
+      expect(span?.getAttribute("data-decode")).not.toBe("Pick, style, print.");
+      expect(span?.textContent).toBe("Pick, style, print.");
+
+      act(() => {
+        matches = true;
+        listeners.forEach((cb) => cb({ matches: true } as MediaQueryListEvent));
+      });
+
+      expect(span).not.toHaveAttribute("data-decode");
+      expect(span?.textContent).toBe("Pick, style, print.");
+
+      unmount();
+      expect(removeEventListener).toHaveBeenCalledWith("change", expect.any(Function));
+      expect(listeners.size).toBe(0);
+    } finally {
+      window.IntersectionObserver = originalIO;
+    }
   });
+
+  it("renders hero h1 immediately without reveal hiding and keeps every h2 at exact textContent", async () => {
+    const { container } = render(<App />);
+    await act(async () => {});
+
+    const h1 = screen.getByRole("heading", { level: 1 });
+    expect(h1.closest(".reveal")).toBeNull();
+    expect(h1.closest(".reveal-pending")).toBeNull();
+    expect(window.getComputedStyle(h1).opacity).not.toBe("0");
+
+    const h2Texts = Array.from(container.querySelectorAll("h2")).map((el) =>
+      el.textContent?.trim(),
+    );
+    expect(h2Texts).toContain("01 · What it says");
+    expect(h2Texts).toContain("03 · Your QR code");
+    expect(h2Texts).toContain("What's inside a code?");
+    expect(h2Texts).toContain("Before you ask the internet.");
+    for (const text of h2Texts) {
+      expect(text).not.toMatch(/[█▓▒░▚▞▟]/);
+    }
+  }, 15_000);
 
   it("catches render errors in ErrorBoundary and recovers without losing surrounding controls", () => {
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
@@ -290,6 +345,91 @@ describe("App component & progressive disclosure", () => {
     consoleError.mockRestore();
   });
 
+  it("gates scrollIntoView on prefers-reduced-motion and updates live on media query toggle", async () => {
+    let matches = false;
+    const listeners = new Set<(e: MediaQueryListEvent) => void>();
+    window.matchMedia = vi.fn((query: string) => ({
+      get matches() {
+        return query.includes("prefers-reduced-motion") ? matches : false;
+      },
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
+        if (typeof cb === "function") listeners.add(cb as (e: MediaQueryListEvent) => void);
+      },
+      removeEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
+        if (typeof cb === "function") listeners.delete(cb as (e: MediaQueryListEvent) => void);
+      },
+      dispatchEvent: () => true,
+    })) as unknown as typeof window.matchMedia;
+
+    const scrollSpy = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
+
+    await openVault();
+    await vaultSet("history", [
+      {
+        id: "hist-scroll",
+        ts: Date.now() - 4000,
+        type: "url",
+        forms: { ...DEFAULT_FORMS, url: "https://scroll.example.com" },
+        style: DEFAULT_STYLE,
+        payload: "https://scroll.example.com",
+      },
+    ]);
+
+    render(<App />);
+    const restoreBtn = await screen.findByTitle("Restore this build");
+
+    fireEvent.click(screen.getByRole("button", { name: /See the tips/i }));
+    expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "smooth" });
+
+    act(() => {
+      matches = true;
+      listeners.forEach((cb) => cb({ matches: true } as MediaQueryListEvent));
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /See the tips/i }));
+    expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto" });
+
+    fireEvent.click(screen.getByRole("button", { name: /jump to qr preview and export/i }));
+    expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto", block: "start" });
+
+    fireEvent.click(restoreBtn);
+    expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto" });
+  }, 15_000);
+
+  it("suppresses hover and tap transforms under reduced motion", async () => {
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: () => true,
+    })) as unknown as typeof window.matchMedia;
+
+    render(<App />);
+    await act(async () => {});
+
+    const tipsBtn = screen.getByRole("button", { name: /See the tips/i });
+    const randomThemeBtn = screen.getByRole("button", { name: "Random theme" });
+    const themeBtn = document.querySelector('header button[aria-label^="Switch to "]') as HTMLElement;
+    expect(themeBtn).not.toBeNull();
+
+    for (const btn of [tipsBtn, randomThemeBtn, themeBtn]) {
+      fireEvent.mouseEnter(btn);
+      fireEvent.pointerEnter(btn);
+      fireEvent.pointerDown(btn);
+      expect(btn.style.transform).toBe("");
+      fireEvent.pointerUp(btn);
+      fireEvent.mouseLeave(btn);
+    }
+  }, 15_000);
+
   it("renders compact mobile preview bar with live status updates and jump-to-preview action", async () => {
     const user = userEvent.setup();
     render(<App />);
@@ -316,5 +456,40 @@ describe("App component & progressive disclosure", () => {
     await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
     await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
     expect(screen.queryByTestId("mobile-preview-bar")).not.toBeInTheDocument();
+  }, 15_000);
+
+  it("switches between Single code and Batch CSV without .reveal wrappers and positions loupe with translate3d", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    const workspaceContainer = document.querySelector("#studio > .space-y-6");
+    expect(workspaceContainer).not.toBeNull();
+    expect(workspaceContainer?.querySelectorAll(".reveal").length).toBe(0);
+
+    // Enable Print Pro and toggle Batch CSV <-> Single code
+    await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
+    await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
+    expect(screen.getByText(/Load 3-row demo/i)).toBeInTheDocument();
+    expect(workspaceContainer?.querySelectorAll(".reveal").length).toBe(0);
+
+    await user.click(screen.getByRole("radio", { name: /Single code/i }));
+    expect(screen.getByPlaceholderText("your-site.com")).toBeInTheDocument();
+    expect(workspaceContainer?.querySelectorAll(".reveal").length).toBe(0);
+
+    // Magnify loupe uses translate3d instead of left/top inline offsets
+    await user.click(screen.getByRole("button", { name: /Magnify QR code/i }));
+    const lens = screen.getByTestId("qr-loupe-lens");
+    expect(lens).toHaveClass("left-0", "top-0");
+    expect(lens.style.transform).toMatch(/^translate3d\(/);
+    expect(lens.style.left).toBe("");
+    expect(lens.style.top).toBe("");
+
+    const innerQr = lens.querySelector(".qr-live") as HTMLElement | null;
+    expect(innerQr).not.toBeNull();
+    expect(innerQr).toHaveClass("left-0", "top-0");
+    expect(innerQr?.style.transform).toMatch(/^translate3d\(/);
+    expect(innerQr?.style.left).toBe("");
+    expect(innerQr?.style.top).toBe("");
   }, 15_000);
 });
