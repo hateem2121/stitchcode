@@ -3,12 +3,21 @@ import { History, Pencil, Pin, RotateCcw, Trash2 } from "lucide-react";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
 import { renderStyledSVG } from "../lib/style";
 import {
+  peekCachedThumbnail,
+  setCachedThumbnail,
+  touchCachedThumbnail,
+} from "../lib/thumbCache";
+import {
   formatHistoryType,
   getHistoryLabel,
+  historySignature,
   HISTORY_LABEL_MAX_LENGTH,
   type HistoryItem,
 } from "../lib/history";
 import { Pill, Reveal } from "./ui";
+
+const STRIP_ROOT_MARGIN = "200px 0px";
+const CARD_ROOT_MARGIN = "0px 300px";
 
 function timeAgo(ts: number): string {
   const s = Math.max(1, Math.round((Date.now() - ts) / 1000));
@@ -22,29 +31,56 @@ function timeAgo(ts: number): string {
 
 /**
  * Renders a saved build exactly as it was made — including the merged logo —
- * by re-rasterising the stored mark. Keeps thumbnails faithful to the studio.
+ * by re-rasterising the stored mark. Defers work until `shouldRender` is true
+ * (or a sanitized thumbnail is already cached in memory) so off-screen cards
+ * incur zero SVG generation or DOMPurify cost.
  */
-function HistoryThumb({ item }: { item: HistoryItem }) {
-  const [thumb, setThumb] = useState("");
+function HistoryThumb({
+  item,
+  shouldRender,
+}: {
+  item: HistoryItem;
+  shouldRender: boolean;
+}) {
+  const sig = historySignature(item);
+  const cachedSvg = peekCachedThumbnail(sig);
+  const [rendered, setRendered] = useState<{ sig: string; svg: string } | null>(null);
+
   useEffect(() => {
+    if (cachedSvg) {
+      touchCachedThumbnail(sig);
+      return;
+    }
+    if (!shouldRender) return;
+
     let live = true;
     (async () => {
       try {
         const svg = await renderStyledSVG(item.payload, { ...item.style, margin: 2 }, 128);
-        if (live) setThumb(svg);
+        const clean = sanitizeSvg(svg);
+        if (clean) setCachedThumbnail(sig, clean);
+        if (live) setRendered({ sig, svg: clean });
       } catch {
-        if (live) setThumb("");
+        if (live) setRendered({ sig, svg: "" });
       }
     })();
     return () => {
       live = false;
     };
-  }, [item.payload, item.style]);
-  // Sanitize SVG output for defense-in-depth
-  const sanitizedThumb = sanitizeSvg(thumb);
+  }, [cachedSvg, item.payload, item.style, shouldRender, sig]);
+
+  const sanitizedThumb = cachedSvg ?? (rendered?.sig === sig ? rendered.svg : "");
   return (
-    <div className="mx-auto aspect-square w-32">
-      <div className="qr-live" dangerouslySetInnerHTML={{ __html: sanitizedThumb }} />
+    <div data-thumb-id={item.id} className="mx-auto aspect-square w-32">
+      {sanitizedThumb ? (
+        <div className="qr-live" dangerouslySetInnerHTML={{ __html: sanitizedThumb }} />
+      ) : (
+        <div
+          aria-hidden="true"
+          data-thumb-placeholder="true"
+          className="h-full w-full rounded-[6px] border border-dashed border-ink/15 bg-ink/[0.04]"
+        />
+      )}
     </div>
   );
 }
@@ -66,10 +102,84 @@ export function RecentBuilds({
   onRemove,
   onClearAll,
 }: RecentBuildsProps) {
+  const hasIntersectionObserver = typeof IntersectionObserver === "function";
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftLabel, setDraftLabel] = useState("");
+  const [stripVisible, setStripVisible] = useState(!hasIntersectionObserver);
+  const [visibleIds, setVisibleIds] = useState<ReadonlySet<string>>(() => new Set());
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const visibleIdsRef = useRef<ReadonlySet<string>>(visibleIds);
   const skipBlurCommitRef = useRef(false);
+
+  const hasHistory = history.length > 0;
+
+  useEffect(() => {
+    visibleIdsRef.current = visibleIds;
+  }, [visibleIds]);
+
+  // Stage 1: vertical visibility gate for the below-the-fold history strip.
+  useEffect(() => {
+    if (!hasHistory || stripVisible || !hasIntersectionObserver) return;
+    const stripEl = stripRef.current;
+    if (!stripEl) return;
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          io.disconnect();
+          setStripVisible(true);
+        }
+      },
+      { root: null, rootMargin: STRIP_ROOT_MARGIN },
+    );
+    io.observe(stripEl);
+    return () => {
+      io.disconnect();
+    };
+  }, [hasHistory, hasIntersectionObserver, stripVisible]);
+
+  // Stage 2: horizontal visibility gate inside the overflow-x-auto strip.
+  useEffect(() => {
+    if (!hasHistory || !stripVisible || !hasIntersectionObserver) return;
+    const stripEl = stripRef.current;
+    if (!stripEl) return;
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        const newlyVisible: string[] = [];
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const id = (entry.target as HTMLElement).dataset.thumbId;
+          if (id && !visibleIdsRef.current.has(id)) {
+            newlyVisible.push(id);
+          }
+          io.unobserve(entry.target);
+        }
+        if (newlyVisible.length > 0) {
+          setVisibleIds((prev) => {
+            const next = new Set(prev);
+            for (const id of newlyVisible) next.add(id);
+            visibleIdsRef.current = next;
+            return next;
+          });
+        }
+      },
+      { root: stripEl, rootMargin: CARD_ROOT_MARGIN },
+    );
+
+    const targets = stripEl.querySelectorAll<HTMLElement>("[data-thumb-id]");
+    for (const target of targets) {
+      const id = target.dataset.thumbId;
+      if (id && !visibleIdsRef.current.has(id)) {
+        io.observe(target);
+      }
+    }
+
+    return () => {
+      io.disconnect();
+    };
+  }, [hasHistory, hasIntersectionObserver, history, stripVisible]);
 
   useEffect(() => {
     if (editingId && inputRef.current) {
@@ -140,12 +250,13 @@ export function RecentBuilds({
         </Pill>
       </div>
 
-      <div className="flex gap-4 overflow-x-auto pb-2">
+      <div ref={stripRef} className="flex gap-4 overflow-x-auto pb-2">
         {history.map((item) => {
           const displayLabel = getHistoryLabel(item);
           const typeLabel = formatHistoryType(item.type);
           const isEditing = editingId === item.id;
           const isPinned = Boolean(item.pinned);
+          const shouldRender = !hasIntersectionObserver || (stripVisible && visibleIds.has(item.id));
 
           return (
             <article
@@ -165,7 +276,7 @@ export function RecentBuilds({
                   }`}
                   style={item.style.transparentBg ? undefined : { background: item.style.bg }}
                 >
-                  <HistoryThumb item={item} />
+                  <HistoryThumb item={item} shouldRender={shouldRender} />
                 </button>
 
                 <button
