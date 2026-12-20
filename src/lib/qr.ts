@@ -449,36 +449,6 @@ function getFunctionalMask(version: number, size: number): Uint8Array {
 /* Shared compact geometry helpers (reused by SVG, Canvas & PDF)       */
 /* ------------------------------------------------------------------ */
 
-interface ModuleRun {
-  x: number;
-  y: number;
-  w: number;
-}
-
-/** Merge contiguous horizontal runs where `isDark(x, y)` is true. */
-export function buildMergedRuns(
-  cols: number,
-  rows: number,
-  isDark: (x: number, y: number) => boolean,
-): ModuleRun[] {
-  const runs: ModuleRun[] = [];
-  for (let y = 0; y < rows; y++) {
-    let x = 0;
-    while (x < cols) {
-      if (!isDark(x, y)) {
-        x++;
-        continue;
-      }
-      const start = x;
-      x++;
-      while (x < cols && isDark(x, y)) x++;
-      runs.push({ x: start, y, w: x - start });
-      x++;
-    }
-  }
-  return runs;
-}
-
 /**
  * Exact non-overlapping rectangle subtraction: `[rx, rx+rw]×[ry, ry+rh]` minus
  * `[cx, cx+cw]×[cy, cy+ch]`. Used so transparent Stitch mode punches out light

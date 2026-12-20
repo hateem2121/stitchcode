@@ -201,16 +201,14 @@ describe("style.ts", () => {
   });
 
   describe("resolveLogoRegion", () => {
-    it("returns unclamped region with res 3 in stitch mode", () => {
+    it("returns unclamped region in stitch mode", () => {
       const matrix = qr.createMatrix("https://stitchcode.run/catalogue?batch=2026", "H");
       const region = resolveLogoRegion(matrix, "stitch", 0.9, "H");
       const expectedN = qr.logoRegionModules(matrix.size, 0.9);
 
       expect(region).toEqual({
         n: expectedN,
-        unclampedN: expectedN,
         clamped: false,
-        res: 3,
       });
     });
 
@@ -220,19 +218,18 @@ describe("style.ts", () => {
       const unclampedN = qr.logoRegionModules(matrix.size, 0.9);
       const safeN = qr.logoRegionModules(matrix.size, 0.9, maxSafeInlayN(matrix, "H"));
 
-      expect(region.unclampedN).toBe(unclampedN);
+      expect(safeN).toBeLessThan(unclampedN);
       expect(region.n).toBe(safeN);
       expect(region.clamped).toBe(true);
-      expect(region.res).toBe(1);
     });
 
     it("reports clamped=false when inlay scale fits within maxSafeInlayN", () => {
       const matrix = qr.createMatrix("https://stitchcode.run/catalogue?batch=2026", "H");
       const region = resolveLogoRegion(matrix, "inlay", 0.15, "H");
+      const expectedN = qr.logoRegionModules(matrix.size, 0.15);
 
-      expect(region.n).toBe(region.unclampedN);
+      expect(region.n).toBe(expectedN);
       expect(region.clamped).toBe(false);
-      expect(region.res).toBe(1);
     });
   });
 
