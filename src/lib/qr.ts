@@ -94,7 +94,7 @@ const IMAGE_CACHE_MAX = 8;
 const RGBA_CACHE_MAX = 8;
 
 const imageCache = new Map<string, Promise<HTMLImageElement>>();
-const rgbaCache = new Map<string, Uint8ClampedArray>();
+const rgbaCache = new Map<string, Promise<Uint8ClampedArray>>();
 
 function lruGet<V>(map: Map<string, V>, key: string): V | undefined {
   const val = map.get(key);
@@ -119,7 +119,7 @@ export function clearLogoRasterCaches(): void {
   rgbaCache.clear();
 }
 
-async function loadLogoRgba(
+function loadLogoRgba(
   src: string,
   N: number,
   bg: string,
@@ -128,36 +128,43 @@ async function loadLogoRgba(
   const cached = lruGet(rgbaCache, key);
   if (cached) return cached;
 
-  const img = await loadImage(src);
-  const canvas = document.createElement("canvas");
-  canvas.width = N;
-  canvas.height = N;
-  const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
-  ctx.fillStyle = bg === "transparent" ? "#ffffff" : bg;
-  ctx.fillRect(0, 0, N, N);
-  ctx.imageSmoothingEnabled = true;
-  ctx.imageSmoothingQuality = "high";
-  /*
-   * Contain-fit: scale to fit, centre, leave field-colour letterboxing.
-   * Some browsers (Safari) report 0×0 intrinsic dimensions for SVG images
-   * that only carry a viewBox — a zero divisor would produce NaN geometry
-   * and silently draw nothing. Fall back to a full-bleed draw (the viewBox
-   * still scales correctly) whenever the intrinsic size is unusable.
-   */
-  const iw = img.naturalWidth || img.width || 0;
-  const ih = img.naturalHeight || img.height || 0;
-  const s = iw > 0 && ih > 0 ? Math.min(N / iw, N / ih) : NaN;
-  if (Number.isFinite(s) && s > 0) {
-    const dw = Math.max(1, iw * s);
-    const dh = Math.max(1, ih * s);
-    ctx.drawImage(img, (N - dw) / 2, (N - dh) / 2, dw, dh);
-  } else {
-    ctx.drawImage(img, 0, 0, N, N);
-  }
+  const promise = (async () => {
+    const img = await loadImage(src);
+    const canvas = document.createElement("canvas");
+    canvas.width = N;
+    canvas.height = N;
+    const ctx = canvas.getContext("2d", { willReadFrequently: true })!;
+    ctx.fillStyle = bg === "transparent" ? "#ffffff" : bg;
+    ctx.fillRect(0, 0, N, N);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    /*
+     * Contain-fit: scale to fit, centre, leave field-colour letterboxing.
+     * Some browsers (Safari) report 0×0 intrinsic dimensions for SVG images
+     * that only carry a viewBox — a zero divisor would produce NaN geometry
+     * and silently draw nothing. Fall back to a full-bleed draw (the viewBox
+     * still scales correctly) whenever the intrinsic size is unusable.
+     */
+    const iw = img.naturalWidth || img.width || 0;
+    const ih = img.naturalHeight || img.height || 0;
+    const s = iw > 0 && ih > 0 ? Math.min(N / iw, N / ih) : NaN;
+    if (Number.isFinite(s) && s > 0) {
+      const dw = Math.max(1, iw * s);
+      const dh = Math.max(1, ih * s);
+      ctx.drawImage(img, (N - dw) / 2, (N - dh) / 2, dw, dh);
+    } else {
+      ctx.drawImage(img, 0, 0, N, N);
+    }
 
-  const { data } = ctx.getImageData(0, 0, N, N);
-  lruSet(rgbaCache, key, data, RGBA_CACHE_MAX);
-  return data;
+    const { data } = ctx.getImageData(0, 0, N, N);
+    return data;
+  })();
+
+  lruSet(rgbaCache, key, promise, RGBA_CACHE_MAX);
+  void promise.catch(() => {
+    if (rgbaCache.get(key) === promise) rgbaCache.delete(key);
+  });
+  return promise;
 }
 
 /**

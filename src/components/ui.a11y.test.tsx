@@ -345,38 +345,44 @@ describe("Shared UI primitives accessibility", () => {
   });
 
   it("RecentBuilds marks framed HistoryThumb decorative with aria-hidden while keeping restore button label", async () => {
-    render(
-      <RecentBuilds
-        history={[
-          {
-            id: "hist-framed",
-            ts: Date.now(),
-            type: "url",
-            forms: DEFAULT_FORMS,
-            style: { ...DEFAULT_STYLE, frameStyle: "bottom", frameText: "SCAN ME" },
-            payload: "https://example.com",
-          },
-        ]}
-        onRestore={vi.fn()}
-        onTogglePin={vi.fn()}
-        onRename={vi.fn()}
-        onRemove={vi.fn()}
-        onClearAll={vi.fn()}
-      />,
-    );
+    const originalIO = window.IntersectionObserver;
+    window.IntersectionObserver = undefined as unknown as typeof IntersectionObserver;
+    try {
+      render(
+        <RecentBuilds
+          history={[
+            {
+              id: "hist-framed",
+              ts: Date.now(),
+              type: "url",
+              forms: DEFAULT_FORMS,
+              style: { ...DEFAULT_STYLE, frameStyle: "bottom", frameText: "SCAN ME" },
+              payload: "https://example.com",
+            },
+          ]}
+          onRestore={vi.fn()}
+          onTogglePin={vi.fn()}
+          onRename={vi.fn()}
+          onRemove={vi.fn()}
+          onClearAll={vi.fn()}
+        />,
+      );
 
-    const restoreBtn = screen.getByRole("button", { name: /^Restore .+ \(URL\)$/ });
-    expect(restoreBtn).toHaveAttribute("aria-label");
+      const restoreBtn = screen.getByRole("button", { name: /^Restore .+ \(URL\)$/ });
+      expect(restoreBtn).toHaveAttribute("aria-label");
 
-    await waitFor(() => {
-      const svgText = restoreBtn.querySelector(".qr-live svg text");
-      expect(svgText).not.toBeNull();
-      expect(svgText?.textContent).toBe("SCAN ME");
-    });
+      await waitFor(() => {
+        const svgText = restoreBtn.querySelector(".qr-live svg text");
+        expect(svgText).not.toBeNull();
+        expect(svgText?.textContent).toBe("SCAN ME");
+      });
 
-    const thumbWrapper = restoreBtn.querySelector(".qr-live")?.parentElement;
-    expect(thumbWrapper).not.toBeNull();
-    expect(thumbWrapper).toHaveAttribute("aria-hidden", "true");
+      const thumbWrapper = restoreBtn.querySelector('[data-thumb-id="hist-framed"]');
+      expect(thumbWrapper).not.toBeNull();
+      expect(thumbWrapper).toHaveAttribute("aria-hidden", "true");
+    } finally {
+      window.IntersectionObserver = originalIO;
+    }
   });
 
   it("Anatomy disclosure buttons expose aria-expanded and aria-controls linked to panel id", () => {
