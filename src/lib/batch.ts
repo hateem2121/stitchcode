@@ -24,6 +24,7 @@ import {
   rasterizeLogoGrid,
   resolveLogoRegion,
   toExportRenderOptions,
+  toLogoRasterizeParams,
   verifyQRCanvasDecode,
   type StyleState,
 } from "./style";
@@ -503,16 +504,7 @@ export async function generateBatchZip(
     const key = `${matrix.size}:${n}:${style.logoMode}`;
     const hit = logoCache.get(key);
     if (hit) return hit;
-    const grid = await rasterizeLogoGrid(style.logo, n, {
-      mode: style.logoMode,
-      threshold: style.logoThreshold,
-      bg: style.bg,
-      transparentBg: style.transparentBg,
-      edge: style.logoEdge,
-      brightness: style.logoBrightness,
-      contrast: style.logoContrast,
-      fade: style.logoFade,
-    });
+    const grid = await rasterizeLogoGrid(style.logo, n, toLogoRasterizeParams(style));
     const entry = { grid, n };
     logoCache.set(key, entry);
     return entry;

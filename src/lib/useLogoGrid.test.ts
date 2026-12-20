@@ -101,6 +101,68 @@ describe("useLogoGrid.ts", () => {
     expect(result.current.clamped).toBe(true);
   });
 
+  it("forwards transparentBg to rasterizeLogoGrid and re-rasterises when it toggles with unchanged bg", async () => {
+    const mockedLogoToGrid = vi.mocked(logoToGrid);
+    mockedLogoToGrid.mockClear();
+
+    const logo = "data:image/png;base64,TRANSPARENT";
+    const matrix = createMatrix("https://example.com", "H");
+
+    const { result, rerender } = renderHook<LogoGridState, { transparentBg: boolean }>(
+      ({ transparentBg }) =>
+        useLogoGrid(logo, matrix, { ...defaultParams, bg: "#f5f5f0", transparentBg }),
+      { initialProps: { transparentBg: false } },
+    );
+
+    await waitFor(() => expect(result.current.grid).not.toBeNull());
+    expect(mockedLogoToGrid).toHaveBeenCalledTimes(1);
+    expect(mockedLogoToGrid).toHaveBeenLastCalledWith(
+      logo,
+      expect.any(Number),
+      defaultParams.threshold,
+      "#f5f5f0",
+      defaultParams.edge,
+      expect.objectContaining({
+        res: 1,
+        brightness: defaultParams.brightness,
+        contrast: defaultParams.contrast,
+        fade: defaultParams.fade,
+      }),
+    );
+
+    rerender({ transparentBg: true });
+    await waitFor(() => expect(mockedLogoToGrid).toHaveBeenCalledTimes(2));
+    expect(mockedLogoToGrid).toHaveBeenLastCalledWith(
+      logo,
+      expect.any(Number),
+      defaultParams.threshold,
+      "transparent",
+      defaultParams.edge,
+      expect.objectContaining({
+        res: 1,
+        brightness: defaultParams.brightness,
+        contrast: defaultParams.contrast,
+        fade: defaultParams.fade,
+      }),
+    );
+
+    rerender({ transparentBg: false });
+    await waitFor(() => expect(mockedLogoToGrid).toHaveBeenCalledTimes(3));
+    expect(mockedLogoToGrid).toHaveBeenLastCalledWith(
+      logo,
+      expect.any(Number),
+      defaultParams.threshold,
+      "#f5f5f0",
+      defaultParams.edge,
+      expect.objectContaining({
+        res: 1,
+        brightness: defaultParams.brightness,
+        contrast: defaultParams.contrast,
+        fade: defaultParams.fade,
+      }),
+    );
+  });
+
   describe("frame coalescing and stale-result guarding", () => {
     afterEach(() => {
       vi.restoreAllMocks();

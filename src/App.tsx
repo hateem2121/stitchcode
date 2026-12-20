@@ -16,7 +16,12 @@ import { PRINT_PRO_CAPABILITIES } from "./data/siteMetadata";
 import { ToastProvider, Reveal, Pill, Seg, Tele, Tip, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
-import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
+import {
+  DEFAULT_STYLE,
+  toLogoRasterizeParams,
+  toRenderOptions,
+  type StyleState,
+} from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { BatchPanel } from "./components/BatchPanel";
 import { RecentBuilds } from "./components/RecentBuilds";
@@ -630,15 +635,9 @@ function Workbench() {
     style.logo,
     matrix,
     {
+      ...toLogoRasterizeParams(style),
       scale: style.logoScale,
-      threshold: style.logoThreshold,
-      edge: style.logoEdge,
-      bg: style.transparentBg ? "transparent" : style.bg,
-      mode: style.logoMode,
       ec: style.ec,
-      brightness: style.logoBrightness,
-      contrast: style.logoContrast,
-      fade: style.logoFade,
     },
   );
 

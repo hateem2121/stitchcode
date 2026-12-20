@@ -166,6 +166,20 @@ export interface LogoRasterizeParams {
   fade: number;
 }
 
+/** Map logo rasterisation fields from style state onto `LogoRasterizeParams`. */
+export function toLogoRasterizeParams(s: StyleState): LogoRasterizeParams {
+  return {
+    mode: s.logoMode,
+    threshold: s.logoThreshold,
+    bg: s.bg,
+    transparentBg: s.transparentBg,
+    edge: s.logoEdge,
+    brightness: s.logoBrightness,
+    contrast: s.logoContrast,
+    fade: s.logoFade,
+  };
+}
+
 /**
  * Rasterise a logo image into a binary grid using consistent background,
  * mode resolution, brightness, contrast, and fade options.
@@ -285,16 +299,7 @@ export async function renderStyledSVG(
   let logoN = 0;
   if (style.logo) {
     logoN = resolveLogoRegion(m, style.logoMode, style.logoScale, style.ec).n;
-    logoGrid = await rasterizeLogoGrid(style.logo, logoN, {
-      mode: style.logoMode,
-      threshold: style.logoThreshold,
-      bg: style.bg,
-      transparentBg: style.transparentBg,
-      edge: style.logoEdge,
-      brightness: style.logoBrightness,
-      contrast: style.logoContrast,
-      fade: style.logoFade,
-    });
+    logoGrid = await rasterizeLogoGrid(style.logo, logoN, toLogoRasterizeParams(style));
   }
   return renderSVG(m, toRenderOptions(style, logoGrid, logoN, bgOverride), px);
 }

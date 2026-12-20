@@ -2,11 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import {
   gridDarkFraction,
   type ECLevel,
-  type LogoEdge,
   type QRMatrix,
 } from "./qr";
 import { assessInlaySafety, type InlaySafety } from "./qrSafety";
-import { rasterizeLogoGrid, resolveLogoRegion } from "./style";
+import {
+  rasterizeLogoGrid,
+  resolveLogoRegion,
+  type LogoRasterizeParams,
+} from "./style";
 
 export interface LogoGridState {
   grid: Uint8Array | null;
@@ -20,18 +23,10 @@ export interface LogoGridState {
   clamped: boolean;
 }
 
-export interface LogoGridParams {
+export interface LogoGridParams extends LogoRasterizeParams {
   scale: number;
-  threshold: number;
-  edge: LogoEdge;
-  bg: string;
-  mode: "stitch" | "inlay";
   /** error-correction level of the code being merged into */
   ec: ECLevel;
-  brightness: number;
-  contrast: number;
-  /** wash toward the stock colour, 0–1 */
-  fade: number;
 }
 
 const IDLE: LogoGridState = {
@@ -62,7 +57,7 @@ export function useLogoGrid(
 ): LogoGridState {
   const [state, setState] = useState<LogoGridState>(IDLE);
   const reqId = useRef(0);
-  const { scale, threshold, edge, bg, mode, ec, brightness, contrast, fade } = p;
+  const { scale, threshold, edge, bg, transparentBg, mode, ec, brightness, contrast, fade } = p;
 
   const missing = !logo || !matrix;
   const invalid = !!logo && !logo.startsWith("data:") && !logo.startsWith("http");
@@ -92,6 +87,7 @@ export function useLogoGrid(
         mode,
         threshold,
         bg,
+        transparentBg,
         edge,
         brightness,
         contrast,
@@ -138,7 +134,7 @@ export function useLogoGrid(
       cancelled = true;
       clearTimeout(timerId);
     };
-  }, [logo, matrix, missing, invalid, scale, threshold, edge, bg, mode, ec, brightness, contrast, fade]);
+  }, [logo, matrix, missing, invalid, scale, threshold, edge, bg, transparentBg, mode, ec, brightness, contrast, fade]);
 
   if (missing) return IDLE;
   if (invalid) return INVALID_FORMAT;

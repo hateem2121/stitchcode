@@ -10,6 +10,7 @@ import {
   renderStyledSVG,
   resolveLogoRegion,
   toExportRenderOptions,
+  toLogoRasterizeParams,
   toRenderOptions,
   verifyQRCanvasDecode,
   type StyleState,
@@ -230,6 +231,54 @@ describe("style.ts", () => {
 
       expect(region.n).toBe(expectedN);
       expect(region.clamped).toBe(false);
+    });
+  });
+
+  describe("toLogoRasterizeParams", () => {
+    it("maps all eight logo rasterisation fields for opaque and transparent backgrounds", () => {
+      const opaqueStyle: StyleState = {
+        ...DEFAULT_STYLE,
+        logoMode: "stitch",
+        logoThreshold: 0.42,
+        bg: "#f5f5f0",
+        transparentBg: false,
+        logoEdge: "ordered",
+        logoBrightness: 1.35,
+        logoContrast: 1.15,
+        logoFade: 0.25,
+      };
+      expect(toLogoRasterizeParams(opaqueStyle)).toEqual({
+        mode: "stitch",
+        threshold: 0.42,
+        bg: "#f5f5f0",
+        transparentBg: false,
+        edge: "ordered",
+        brightness: 1.35,
+        contrast: 1.15,
+        fade: 0.25,
+      });
+
+      const transparentStyle: StyleState = {
+        ...opaqueStyle,
+        logoMode: "inlay",
+        bg: "#123456",
+        transparentBg: true,
+        logoEdge: "crisp",
+        logoThreshold: 0.65,
+        logoBrightness: 0.9,
+        logoContrast: 1.4,
+        logoFade: 0,
+      };
+      expect(toLogoRasterizeParams(transparentStyle)).toEqual({
+        mode: "inlay",
+        threshold: 0.65,
+        bg: "#123456",
+        transparentBg: true,
+        edge: "crisp",
+        brightness: 0.9,
+        contrast: 1.4,
+        fade: 0,
+      });
     });
   });
 
