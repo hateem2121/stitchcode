@@ -11,6 +11,7 @@ import {
   validate,
   validateFields,
   validateGs1Domain,
+  validateGs1Fields,
   summarize,
   DEFAULT_FORMS,
   type FormState,
@@ -622,6 +623,67 @@ describe("payloads.ts", () => {
       expect(buildGs1DigitalLink({ ...baseGs1, domain: "id.example.com#frag" })).toBe("");
       expect(buildGs1DigitalLink({ ...baseGs1, domain: "user:pass@id.example.com" })).toBe("");
       expect(buildGs1DigitalLink({ ...baseGs1, domain: "notadomain" })).toBe("");
+    });
+
+    it("validates all six GS1 fields in fixed priority order via validateGs1Fields and matches validateFields", () => {
+      const valid = {
+        domain: "id.example.com",
+        gtin: "9506000134352",
+        cpv: "a".repeat(20),
+        lot: "b".repeat(20),
+        serial: "c".repeat(20),
+        expiry: "2028-02-29",
+      };
+      expect(validateGs1Fields(valid)).toEqual({});
+      expect(validateFields("gs1", { ...DEFAULT_FORMS, gs1: valid }).fields).toEqual({});
+
+      const allInvalid = {
+        domain: "not a domain",
+        gtin: "9506000134359",
+        cpv: "a".repeat(21),
+        lot: "b".repeat(21),
+        serial: "c".repeat(21),
+        expiry: "2027-02-30",
+      };
+      const errors = validateGs1Fields(allInvalid);
+      expect(Object.keys(errors)).toEqual([
+        "gs1.domain",
+        "gs1.gtin",
+        "gs1.cpv",
+        "gs1.lot",
+        "gs1.serial",
+        "gs1.expiry",
+      ]);
+      expect(errors).toEqual({
+        "gs1.domain": "Enter a valid website domain (e.g. id.example.com)",
+        "gs1.gtin": "Last barcode digit doesn't match — it should be 2, not 9",
+        "gs1.cpv": "Product variant must be 20 characters or fewer",
+        "gs1.lot": "Batch or lot number must be 20 characters or fewer",
+        "gs1.serial": "Serial number must be 20 characters or fewer",
+        "gs1.expiry": "Enter a valid calendar date as YYYY-MM-DD or YYMMDD (for example, 2027-12-31)",
+      });
+      expect(validateFields("gs1", { ...DEFAULT_FORMS, gs1: allInvalid }).fields).toEqual(errors);
+    });
+
+    it("preserves QR byte-capacity check in validateFields when all GS1 fields are valid", () => {
+      const longDomain = `https://example.com/${"a".repeat(1260)}`;
+      const res = validateFields(
+        "gs1",
+        {
+          ...DEFAULT_FORMS,
+          gs1: {
+            domain: longDomain,
+            gtin: "9506000134352",
+            cpv: "",
+            lot: "",
+            serial: "",
+            expiry: "",
+          },
+        },
+        "H",
+      );
+      expect(res.fields).toEqual({});
+      expect(res.form).toEqual(["Product link exceeds the H level's maximum capacity (1273 bytes)."]);
     });
   });
 });

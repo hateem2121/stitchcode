@@ -417,4 +417,77 @@ describe("PreviewPanel component", () => {
     createUrlSpy.mockRestore();
     revokeUrlSpy.mockRestore();
   });
+
+  it("clamps custom print width to [20, 300] mm on blur and Enter in Print Pro mode", () => {
+    let currentStyle = { ...DEFAULT_STYLE };
+    const setStyle = vi.fn((fn: (s: typeof DEFAULT_STYLE) => typeof DEFAULT_STYLE) => {
+      currentStyle = fn(currentStyle);
+    });
+
+    const { rerender } = render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={currentStyle}
+          setStyle={setStyle}
+          filenameBase="hangtag"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+          proMode
+        />
+      </ToastProvider>,
+    );
+
+    const syncRender = () =>
+      rerender(
+        <ToastProvider>
+          <PreviewPanel
+            payload="https://stitchcode.run"
+            matrix={matrix}
+            style={currentStyle}
+            setStyle={setStyle}
+            filenameBase="hangtag"
+            logoGrid={null}
+            logoN={0}
+            onAutoFix={onAutoFix}
+            proMode
+          />
+        </ToastProvider>,
+      );
+
+    const mmInput = screen.getByLabelText("Custom print width in millimeters") as HTMLInputElement;
+
+    // Lower bound on blur
+    fireEvent.change(mmInput, { target: { value: "5" } });
+    expect(currentStyle.pdfWidthMm).toBe(50);
+    fireEvent.blur(mmInput);
+    expect(currentStyle.pdfWidthMm).toBe(20);
+    expect(mmInput.value).toBe("20");
+    syncRender();
+
+    // Upper bound on blur
+    fireEvent.change(mmInput, { target: { value: "999" } });
+    expect(currentStyle.pdfWidthMm).toBe(300);
+    fireEvent.blur(mmInput);
+    expect(currentStyle.pdfWidthMm).toBe(300);
+    expect(mmInput.value).toBe("300");
+    syncRender();
+
+    // Lower bound on Enter
+    fireEvent.change(mmInput, { target: { value: "10" } });
+    expect(currentStyle.pdfWidthMm).toBe(300);
+    fireEvent.keyDown(mmInput, { key: "Enter" });
+    expect(currentStyle.pdfWidthMm).toBe(20);
+    expect(mmInput.value).toBe("20");
+    syncRender();
+
+    // Upper bound on Enter
+    fireEvent.change(mmInput, { target: { value: "500" } });
+    expect(currentStyle.pdfWidthMm).toBe(300);
+    fireEvent.keyDown(mmInput, { key: "Enter" });
+    expect(currentStyle.pdfWidthMm).toBe(300);
+    expect(mmInput.value).toBe("300");
+  });
 });

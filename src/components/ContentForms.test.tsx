@@ -2,7 +2,7 @@ import { useState } from "react";
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { ContentForms } from "./ContentForms";
-import { DEFAULT_FORMS, validateFields, type FormState } from "../lib/payloads";
+import { DEFAULT_FORMS, validateFields, validateGs1Fields, type FormState } from "../lib/payloads";
 import { ToastProvider } from "./ui";
 
 function StatefulWifiForm() {
@@ -395,6 +395,71 @@ describe("ContentForms component", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/full domain name with a dot/i);
     expect(domainInput).toHaveAttribute("aria-invalid", "true");
     expect(screen.queryByRole("button", { name: /^Use /i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Copy link/i })).not.toBeInTheDocument();
+  });
+
+  it("matches validateGs1Fields for live GTIN banner without validation prop and hides preview on any GS1 field error", () => {
+    const badGtinGs1 = {
+      domain: "id.example.com",
+      gtin: "9506000134359",
+      cpv: "",
+      lot: "",
+      serial: "",
+      expiry: "",
+    };
+    const { rerender } = render(
+      <ToastProvider>
+        <ContentForms
+          type="gs1"
+          setType={setType}
+          forms={{ ...DEFAULT_FORMS, gs1: badGtinGs1 }}
+          patch={patch}
+          proMode
+        />
+      </ToastProvider>,
+    );
+
+    const expectedGtinError = validateGs1Fields(badGtinGs1)["gs1.gtin"]!;
+    expect(screen.getByText(expectedGtinError)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Copy link/i })).not.toBeInTheDocument();
+
+    // Blank GTIN keeps the live banner hidden while still gating the URI preview
+    rerender(
+      <ToastProvider>
+        <ContentForms
+          type="gs1"
+          setType={setType}
+          forms={{ ...DEFAULT_FORMS, gs1: { ...badGtinGs1, gtin: "   " } }}
+          patch={patch}
+          proMode
+        />
+      </ToastProvider>,
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Copy link/i })).not.toBeInTheDocument();
+
+    // Over-length lot hides the URI preview even when GTIN and domain are valid
+    rerender(
+      <ToastProvider>
+        <ContentForms
+          type="gs1"
+          setType={setType}
+          forms={{
+            ...DEFAULT_FORMS,
+            gs1: {
+              domain: "id.example.com",
+              gtin: "9506000134352",
+              cpv: "",
+              lot: "L".repeat(21),
+              serial: "",
+              expiry: "",
+            },
+          }}
+          patch={patch}
+          proMode
+        />
+      </ToastProvider>,
+    );
     expect(screen.queryByRole("button", { name: /Copy link/i })).not.toBeInTheDocument();
   });
 
