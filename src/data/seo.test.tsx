@@ -34,11 +34,13 @@ import {
   ORGANIZATION,
   PAYLOAD_FORMATS,
   PRINT_PRO_CAPABILITIES,
+  buildAiManifestLinks,
   buildJsonLdGraph,
   buildLlmsFullTxt,
   buildLlmsTxt,
   buildSitemapXml,
   normalizeSiteUrl,
+  resolveSiteAssetUrl,
   serializeJsonLd,
 } from "./siteMetadata";
 
@@ -278,6 +280,52 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(normalizeSiteUrl(undefined)).toBe(DEFAULT_SITE_URL);
   });
 
+  it("resolves site asset URLs and builds alternate AI manifest links cleanly", () => {
+    expect(resolveSiteAssetUrl("llms.txt")).toBe(`${DEFAULT_SITE_URL}llms.txt`);
+    expect(resolveSiteAssetUrl("/llms-full.txt", DEFAULT_SITE_URL)).toBe(
+      `${DEFAULT_SITE_URL}llms-full.txt`,
+    );
+    expect(resolveSiteAssetUrl("llms.txt", "https://example.com/custom-app")).toBe(
+      "https://example.com/custom-app/llms.txt",
+    );
+    expect(resolveSiteAssetUrl("///llms-full.txt", "https://example.com/custom-app///")).toBe(
+      "https://example.com/custom-app/llms-full.txt",
+    );
+    expect(resolveSiteAssetUrl("  llms.txt  ", null)).toBe(`${DEFAULT_SITE_URL}llms.txt`);
+
+    const defaultLinks = buildAiManifestLinks();
+    expect(defaultLinks).toHaveLength(2);
+    expect(defaultLinks.map((l) => ({ rel: l.rel, type: l.type, href: l.href }))).toEqual([
+      {
+        rel: "alternate",
+        type: "text/plain",
+        href: `${DEFAULT_SITE_URL}llms.txt`,
+      },
+      {
+        rel: "alternate",
+        type: "text/plain",
+        href: `${DEFAULT_SITE_URL}llms-full.txt`,
+      },
+    ]);
+    for (const link of defaultLinks) {
+      expect(link.title.length).toBeGreaterThan(0);
+    }
+
+    const customLinks = buildAiManifestLinks("https://example.com/custom-app");
+    expect(customLinks.map((l) => ({ rel: l.rel, type: l.type, href: l.href }))).toEqual([
+      {
+        rel: "alternate",
+        type: "text/plain",
+        href: "https://example.com/custom-app/llms.txt",
+      },
+      {
+        rel: "alternate",
+        type: "text/plain",
+        href: "https://example.com/custom-app/llms-full.txt",
+      },
+    ]);
+  });
+
   it("escapes closing script sequences when serializing JSON-LD", () => {
     const payload = { text: "</script><script>alert(1)</script> & <!-- comment -->" };
     const serialized = serializeJsonLd(payload);
@@ -466,6 +514,17 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     }
 
     const html = readFileSync(distIndex, "utf8");
+    const parsedDoc = new DOMParser().parseFromString(html, "text/html");
+    const manifestLinks = Array.from(
+      parsedDoc.head.querySelectorAll('link[rel="alternate"][type="text/plain"]'),
+    ).map((el) => ({
+      rel: el.getAttribute("rel"),
+      type: el.getAttribute("type"),
+      title: el.getAttribute("title"),
+      href: el.getAttribute("href"),
+    }));
+    expect(manifestLinks).toEqual(buildAiManifestLinks(DEFAULT_SITE_URL));
+
     const matches = [
       ...html.matchAll(/<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/gi),
     ];
