@@ -3,6 +3,7 @@ import { render, screen, act, fireEvent, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import App from "./App";
 import { openVault, vaultSet, __resetVaultForTests } from "./lib/crypto";
+import * as historyMod from "./lib/history";
 import { DEFAULT_FORMS } from "./lib/payloads";
 import * as styleMod from "./lib/style";
 import { DEFAULT_STYLE } from "./lib/style";
@@ -134,7 +135,7 @@ describe("App component & progressive disclosure", () => {
     ]);
 
     render(<App />);
-    const restoreBtn = await screen.findByTitle("Restore this build");
+    const restoreBtn = await screen.findByTitle("Restore this build", {}, { timeout: 5_000 });
     expect(screen.queryByRole("tab", { name: /GS1/i })).not.toBeInTheDocument();
 
     fireEvent.click(restoreBtn);
@@ -171,7 +172,7 @@ describe("App component & progressive disclosure", () => {
     ]);
 
     render(<App />);
-    const restoreBtn = await screen.findByTitle("Restore this build");
+    const restoreBtn = await screen.findByTitle("Restore this build", {}, { timeout: 5_000 });
     fireEvent.click(restoreBtn);
 
     await waitFor(() => {
@@ -381,7 +382,7 @@ describe("App component & progressive disclosure", () => {
     ]);
 
     render(<App />);
-    const restoreBtn = await screen.findByTitle("Restore this build");
+    const restoreBtn = await screen.findByTitle("Restore this build", {}, { timeout: 5_000 });
 
     fireEvent.click(screen.getByRole("button", { name: /See the tips/i }));
     expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "smooth" });
@@ -529,6 +530,10 @@ describe("App component & progressive disclosure", () => {
   }, 15_000);
 
   it("displays summarize() labels, unique aria-labels, inline rename (Enter/blur/Escape), pin sorting, Clear unpinned, and reload persistence with deduplicated logos", async () => {
+    // Prevent the 1500ms default-URL autosave debounce from racing with the
+    // 3 seeded history items, Clear unpinned count, or 300ms persistence flush
+    // under heavy parallel test/coverage load.
+    vi.spyOn(historyMod, "upsertAutosaveHistory").mockImplementation((items) => items);
     const user = userEvent.setup();
     const sharedLogo = "data:image/png;base64," + "R".repeat(512);
     await openVault();
@@ -572,7 +577,9 @@ describe("App component & progressive disclosure", () => {
     const { unmount } = render(<App />);
 
     // Default summaries appear on every card
-    expect(await screen.findByText("https://acme.coffee/menu")).toBeInTheDocument();
+    expect(
+      await screen.findByText("https://acme.coffee/menu", {}, { timeout: 5_000 }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
     expect(screen.getByText("Alex Rivera")).toBeInTheDocument();
 
@@ -624,13 +631,22 @@ describe("App component & progressive disclosure", () => {
     expect(screen.getByText(/Cleared 1 unpinned build — 2 pinned kept/i)).toBeInTheDocument();
 
     // Wait for debounced persistence (300ms) to flush to IndexedDB
-    await new Promise((r) => setTimeout(r, 450));
+    await waitFor(
+      async () => {
+        const persisted = await historyMod.loadHistory();
+        expect(persisted).toHaveLength(2);
+        expect(persisted.map((item) => item.label)).toContain("Table Menu QR");
+      },
+      { timeout: 5_000 },
+    );
 
     // Simulate reload: unmount and render a fresh App instance
     unmount();
     render(<App />);
 
-    expect(await screen.findByText("Table Menu QR")).toBeInTheDocument();
+    expect(
+      await screen.findByText("Table Menu QR", {}, { timeout: 5_000 }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
     expect(screen.getByText("2 pinned")).toBeInTheDocument();
     expect(screen.queryByText("Alex Rivera")).not.toBeInTheDocument();
