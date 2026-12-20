@@ -11,7 +11,7 @@ import {
   type StyleState,
 } from "../lib/style";
 import { SAMPLE_LOGO_URL } from "../lib/sample";
-import { ColorField, IndustrialCard, Pill, Seg, SelectField, SliderRow, Tele, Tip, useToast } from "./ui";
+import { ClampedNumberInput, ColorField, IndustrialCard, Pill, Seg, SelectField, SliderRow, Tele, Tip, useToast } from "./ui";
 
 const EXPORT_PX_PRESETS = [256, 512, 1024, 2048, 4096] as const;
 
@@ -60,21 +60,8 @@ export function StylePanel({
   const frameStyleId = useId();
   const exportPxInputId = useId();
   const safeExportPx = clampExportPx(style.exportPx);
-  const [pxDraft, setPxDraft] = useState(String(safeExportPx));
-  const [prevExportPx, setPrevExportPx] = useState(safeExportPx);
-  if (prevExportPx !== safeExportPx) {
-    setPrevExportPx(safeExportPx);
-    setPxDraft(String(safeExportPx));
-  }
   const exportPrintCm = ((safeExportPx / 300) * 2.54).toFixed(1);
   const patch = (p: Partial<StyleState>) => setStyle((s) => ({ ...s, ...p }));
-
-  const commitExportPx = (raw: string) => {
-    const parsed = parseInt(raw, 10);
-    const next = Number.isFinite(parsed) ? clampExportPx(parsed) : safeExportPx;
-    setPxDraft(String(next));
-    patch({ exportPx: next });
-  };
 
   const applyLogo = (logo: string, doneMsg: string) => {
     /* Stitch needs no extra redundancy; Inlay erases data, so raise to H */
@@ -646,36 +633,16 @@ export function StylePanel({
               />
             </label>
             <div className="flex items-center gap-2">
-              <div className="inline-flex items-center rounded-[10px] border-[1.5px] border-ink bg-surface px-2.5 py-1 shadow-brutal-sm focus-within:outline-2 focus-within:outline-ink focus-within:outline-offset-2">
-                <input
-                  id={exportPxInputId}
-                  type="number"
-                  inputMode="numeric"
-                  min={MIN_EXPORT_PX}
-                  max={MAX_EXPORT_PX}
-                  step={1}
-                  value={pxDraft}
-                  onChange={(e) => {
-                    const raw = e.target.value;
-                    setPxDraft(raw);
-                    const parsed = parseInt(raw, 10);
-                    if (Number.isFinite(parsed)) {
-                      if (parsed >= MIN_EXPORT_PX && parsed <= MAX_EXPORT_PX) {
-                        patch({ exportPx: parsed });
-                      } else if (parsed > MAX_EXPORT_PX) {
-                        patch({ exportPx: MAX_EXPORT_PX });
-                      }
-                    }
-                  }}
-                  onBlur={() => commitExportPx(pxDraft)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") commitExportPx(pxDraft);
-                  }}
-                  aria-label="Picture size in pixels"
-                  className="w-14 bg-transparent p-0 text-right font-mono text-[12.5px] font-bold text-ink focus:outline-none"
-                />
-                <span className="ml-1 font-mono text-[11px] font-bold text-ink-muted">px</span>
-              </div>
+              <ClampedNumberInput
+                id={exportPxInputId}
+                value={safeExportPx}
+                min={MIN_EXPORT_PX}
+                max={MAX_EXPORT_PX}
+                onCommit={(exportPx) => patch({ exportPx })}
+                unit="px"
+                ariaLabel="Picture size in pixels"
+                size="md"
+              />
               <span className="font-mono text-[11px] font-semibold text-ink-muted">
                 {exportPrintCm} cm at 300 DPI
               </span>
