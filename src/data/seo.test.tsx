@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
@@ -65,6 +65,61 @@ function getTypeKey(type: string | string[]): string {
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function getHtmlAttr(tag: string, attr: string): string | undefined {
+  const match = tag.match(new RegExp(`\\b${attr}=(?:"([^"]*)"|'([^']*)')`, "i"));
+  return match?.[1] ?? match?.[2];
+}
+
+function assertCrawlableFavicons(html: string, assetRoot: string) {
+  const iconLinks = [...html.matchAll(/<link\b[^>]*>/gi)]
+    .map(([tag]) => ({
+      rel: getHtmlAttr(tag, "rel"),
+      href: getHtmlAttr(tag, "href"),
+      type: getHtmlAttr(tag, "type"),
+      sizes: getHtmlAttr(tag, "sizes"),
+    }))
+    .filter((link) => link.rel?.toLowerCase().split(/\s+/).includes("icon"));
+
+  expect(iconLinks.length).toBeGreaterThanOrEqual(3);
+
+  for (const link of iconLinks) {
+    expect(link.href).toBeTruthy();
+    expect(link.href).not.toMatch(/^data:/i);
+    expect(link.href).toMatch(/^\.\//);
+
+    const filePath = path.join(assetRoot, link.href!.slice(2));
+    expect(existsSync(filePath), `Expected favicon asset to exist: ${filePath}`).toBe(true);
+    expect(statSync(filePath).size).toBeGreaterThan(0);
+  }
+
+  expect(iconLinks).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ href: "./favicon.ico", sizes: "any" }),
+      expect.objectContaining({ href: "./icons/icon.svg", type: "image/svg+xml" }),
+      expect.objectContaining({
+        href: "./icons/icon-192.png",
+        type: "image/png",
+        sizes: "192x192",
+      }),
+    ]),
+  );
+
+  const icoBuffer = readFileSync(path.join(assetRoot, "favicon.ico"));
+  expect(icoBuffer.readUInt16LE(0)).toBe(0);
+  expect(icoBuffer.readUInt16LE(2)).toBe(1);
+  const frameCount = icoBuffer.readUInt16LE(4);
+  expect(frameCount).toBeGreaterThanOrEqual(2);
+  const frameSizes = new Set<string>();
+  for (let i = 0; i < frameCount; i += 1) {
+    const entryOffset = 6 + i * 16;
+    const width = icoBuffer[entryOffset] === 0 ? 256 : icoBuffer[entryOffset];
+    const height = icoBuffer[entryOffset + 1] === 0 ? 256 : icoBuffer[entryOffset + 1];
+    frameSizes.add(`${width}x${height}`);
+  }
+  expect(frameSizes.has("48x48")).toBe(true);
+  expect(frameSizes.has("32x32")).toBe(true);
 }
 
 function assertPrintProFeatureCoverage(
@@ -452,6 +507,11 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(nginxCspMatch?.[1]).not.toMatch(/script-src[^;]*'unsafe-eval'/);
   });
 
+  it("declares crawlable SVG, PNG, and ICO favicons in index.html without data URIs", () => {
+    const indexHtml = readFileSync(path.join(ROOT, "index.html"), "utf8");
+    assertCrawlableFavicons(indexHtml, path.join(ROOT, "public"));
+  });
+
   it("excludes web crawler discovery files from Electron packaging", () => {
     const files = PACKAGE_JSON.build?.files ?? [];
     expect(files).toContain("!dist/sitemap.xml");
@@ -466,6 +526,7 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     }
 
     const html = readFileSync(distIndex, "utf8");
+    assertCrawlableFavicons(html, path.join(ROOT, "dist"));
     const matches = [
       ...html.matchAll(/<script\s+type="application\/ld\+json">([\s\S]*?)<\/script>/gi),
     ];
