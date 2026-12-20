@@ -20,7 +20,7 @@ import {
 import { suggestCleanGs1Domain, validateGs1Domain } from "../lib/payloads";
 import { downloadBlob } from "../lib/qr";
 import type { StyleState } from "../lib/style";
-import { IndustrialCard, Pill, Seg, SelectField, Tele, useToast } from "./ui";
+import { IndustrialCard, Pill, Seg, SelectField, Tele, TextInput, useToast } from "./ui";
 
 const DEMO_CSV = [
   "sku,url,caption",
@@ -40,8 +40,6 @@ export function BatchPanel({ style }: { style: StyleState }) {
   const toast = useToast();
   const payloadModeId = useId();
   const exportFormatId = useId();
-  const gs1DomainId = useId();
-  const gs1DomainErrorId = `${gs1DomainId}-error`;
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
 
@@ -328,45 +326,22 @@ export function BatchPanel({ style }: { style: StyleState }) {
               </div>
             ) : (
               <div className="space-y-3">
-                <div>
-                  <label htmlFor={gs1DomainId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
-                    Brand website domain
-                    <span aria-hidden="true" className="text-danger">
-                      {" "}
-                      *
-                    </span>
-                  </label>
-                  <input
-                    id={gs1DomainId}
-                    value={gs1Domain}
-                    onChange={(e) => setGs1Domain(e.target.value)}
-                    placeholder="id.example.com"
-                    aria-required="true"
-                    aria-invalid={gs1DomainError ? "true" : undefined}
-                    aria-describedby={gs1DomainError ? gs1DomainErrorId : undefined}
-                    className={`w-full rounded-full border-[1.5px] bg-surface px-4 py-1.5 text-[12.5px] font-semibold text-ink shadow-brutal-sm ${
-                      gs1DomainError
-                        ? "border-danger focus:ring-2 focus:ring-danger/25"
-                        : "border-ink"
-                    }`}
-                  />
-                  {gs1DomainError && (
-                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1">
-                      <p id={gs1DomainErrorId} role="alert" className="text-[11.5px] font-bold leading-snug text-danger">
-                        {gs1DomainError}
-                      </p>
-                      {gs1DomainSuggestion && (
-                        <button
-                          type="button"
-                          onClick={() => setGs1Domain(gs1DomainSuggestion)}
-                          className="inline-flex max-w-full cursor-pointer items-center rounded-full border-[1.5px] border-ink bg-ink px-2.5 py-1 text-left font-mono text-[10.5px] font-bold break-all text-bg shadow-brutal-sm transition-colors hover:bg-ink/90 active:scale-95"
-                        >
-                          Use {gs1DomainSuggestion}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
+                <TextInput
+                  label="Brand website domain"
+                  required
+                  value={gs1Domain}
+                  onChange={setGs1Domain}
+                  error={gs1DomainError ?? undefined}
+                  errorAction={
+                    gs1DomainSuggestion
+                      ? {
+                          label: `Use ${gs1DomainSuggestion}`,
+                          onClick: () => setGs1Domain(gs1DomainSuggestion),
+                        }
+                      : undefined
+                  }
+                  placeholder="id.example.com"
+                />
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <SelectField
                     label="Product barcode (GTIN)"

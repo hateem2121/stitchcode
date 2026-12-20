@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type HTMLInputTypeAttribute } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Tabs } from "radix-ui";
 import {
   Link as LinkIcon,
@@ -25,7 +25,7 @@ import {
   suggestCleanGs1Domain,
   validateGs1Fields,
 } from "../lib/payloads";
-import { IndustrialCard, Seg, Tele, Tip, useToast } from "./ui";
+import { IndustrialCard, Seg, Tele, TextInput, useToast } from "./ui";
 
 const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
   url: LinkIcon,
@@ -660,99 +660,6 @@ export function ContentForms({
 }
 
 /* ------------------------- field atoms ---------------------------- */
-
-function TextInput({
-  label,
-  type = "text",
-  value,
-  onChange,
-  onBlur,
-  error,
-  errorAction,
-  placeholder,
-  tip,
-  helper,
-  required,
-  disabled,
-}: {
-  label: string;
-  type?: HTMLInputTypeAttribute;
-  value: string;
-  onChange: (v: string) => void;
-  onBlur?: () => void;
-  error?: string;
-  errorAction?: { label: string; onClick: () => void };
-  placeholder?: string;
-  tip?: string;
-  helper?: string;
-  required?: boolean;
-  disabled?: boolean;
-}) {
-  const id = useId();
-  const errorId = `${id}-error`;
-  const helperId = `${id}-helper`;
-  const hasError = Boolean(error) && !disabled;
-  const describedBy = hasError ? errorId : helper ? helperId : undefined;
-  return (
-    <div className={disabled ? "opacity-45" : ""}>
-      <div className="mb-1.5 flex items-center gap-1.5">
-        <label htmlFor={id} className="text-[12px] font-bold text-ink-dim">
-          {label}
-          {required && (
-            <span aria-hidden="true" className="text-danger">
-              {" "}
-              *
-            </span>
-          )}
-        </label>
-        {tip && <Tip text={tip} label={label} />}
-      </div>
-      <input
-        id={id}
-        type={type}
-        value={value}
-        disabled={disabled}
-        aria-required={required || undefined}
-        aria-invalid={hasError ? "true" : undefined}
-        aria-describedby={describedBy}
-        onChange={(e) => onChange(e.target.value)}
-        onBlur={onBlur}
-        placeholder={placeholder}
-        className={`w-full rounded-full border-[1.5px] bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal ${
-          hasError
-            ? "border-danger focus:ring-2 focus:ring-danger/25"
-            : "border-ink"
-        }`}
-      />
-      {hasError ? (
-        errorAction ? (
-          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1">
-            <p id={errorId} role="alert" className="text-[11.5px] font-bold leading-snug text-danger">
-              {error}
-            </p>
-            <button
-              type="button"
-              onClick={errorAction.onClick}
-              className="inline-flex max-w-full cursor-pointer items-center rounded-full border-[1.5px] border-ink bg-ink px-2.5 py-1 text-left font-mono text-[10.5px] font-bold break-all text-bg shadow-brutal-sm transition-colors hover:bg-ink/90 active:scale-95"
-            >
-              {errorAction.label}
-            </button>
-          </div>
-        ) : (
-          <p id={errorId} role="alert" className="mt-1.5 px-1 text-[11.5px] font-bold text-danger">
-            {error}
-          </p>
-        )
-      ) : (
-        helper && (
-          <p id={helperId} className="mt-1.5 px-1 text-[11.5px] font-medium text-ink-muted">
-            {helper}
-          </p>
-        )
-      )}
-    </div>
-  );
-}
 
 function TextArea({
   label,
