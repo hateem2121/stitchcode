@@ -52,7 +52,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.96 }}
               transition={{ type: "spring", stiffness: 420, damping: 28 }}
-              className="pointer-events-auto flex items-center gap-2.5 rounded-full border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[12.5px] font-bold text-bg shadow-brutal-accent"
+              className="pointer-events-auto flex items-center gap-2.5 rounded-full border-[1.5px] border-chrome-border bg-chrome-bg px-4 py-2.5 text-[12.5px] font-bold text-chrome-ink shadow-brutal-accent"
             >
               {t.kind === "success" && <CircleCheck size={15} className="shrink-0 text-ok-inv" />}
               {t.kind === "error" && <TriangleAlert size={15} className="shrink-0 text-danger-inv" />}

@@ -37,6 +37,11 @@
   --color-ok-inv: var(--t-ok-inv);
   --color-danger-inv: var(--t-danger-inv);
   --color-info-inv: var(--t-info-inv);
+  --color-scrim: var(--t-scrim);
+  --color-chrome-bg: var(--t-chrome-bg);
+  --color-chrome-ink: var(--t-chrome-ink);
+  --color-chrome-border: var(--t-chrome-border);
+  --color-paper-border: var(--t-paper-border);
 
   --font-display: "Inter Variable", "Inter", system-ui, sans-serif;
   --font-body: "Inter Variable", "Inter", system-ui, sans-serif;
@@ -60,10 +65,16 @@
   --t-ok: #0b6e42;
   --t-warn: #8a5000;
   --t-danger: #b33632;
-  /* Inverted status tokens tuned for dark bg-ink surfaces (toasts, banners) */
+  /* Inverted status tokens tuned for dark chrome surfaces (toasts, banners, footer) */
   --t-ok-inv: #4ade80;
   --t-danger-inv: #f87171;
   --t-info-inv: var(--t-accent);
+  /* Semantic modal scrim, dark chrome, and paper frame tokens (light-theme defaults) */
+  --t-scrim: var(--t-ink);
+  --t-chrome-bg: var(--t-ink);
+  --t-chrome-ink: var(--t-bg);
+  --t-chrome-border: var(--t-ink);
+  --t-paper-border: var(--t-ink);
   --t-checker-a: #e7e5dc;
   --t-checker-b: #f7f6f1;
 }
@@ -168,14 +179,19 @@
   --t-accent-ink: #0b0c0e; /* ≥ 6.3:1 on --t-accent */
   --t-accent2: #7aa2ff; /* ≥ 6.5:1 on --t-bg and --t-surface */
   --t-glow: rgba(255, 90, 54, 0.42);
-  --t-shadow: #0b0c0e;
+  --t-shadow: #646d82; /* ≥ 3.2:1 on --t-bg and --t-surface for visible brutalist offset */
+  --t-scrim: #090a0d;
+  --t-chrome-bg: #23262e;
+  --t-chrome-ink: #f3f4f6; /* 13.75:1 on --t-chrome-bg */
+  --t-chrome-border: rgba(243, 244, 246, 0.34);
+  --t-paper-border: #121316;
   --t-ok: #34d399;
   --t-warn: #fbbf24;
   --t-danger: #f87171;
-  /* Inverted status tokens tuned for light bg-ink surfaces in dark mode */
-  --t-ok-inv: #047857;
-  --t-danger-inv: #b91c1c;
-  --t-info-inv: #c23616;
+  /* Inverted status tokens tuned for dark --t-chrome-bg surfaces (≥ 4.5:1) */
+  --t-ok-inv: #4ade80;
+  --t-danger-inv: #f87171;
+  --t-info-inv: #ff7857;
   --t-checker-a: #2a2d35;
   --t-checker-b: #363a45;
   color-scheme: dark;
@@ -406,16 +422,16 @@ body {
   gap: 10px;
   padding: 10px 14px;
   border-radius: 999px;
-  border: 1.5px solid var(--t-ink);
-  background-color: var(--t-ink);
-  color: var(--t-bg);
+  border: 1.5px solid var(--t-chrome-border);
+  background-color: var(--t-chrome-bg);
+  color: var(--t-chrome-ink);
   font-family: var(--font-body);
   font-size: var(--text-body);
   font-weight: 700;
   box-shadow: var(--shadow-brutal-accent);
 }
 .sw-update-btn {
-  border: 1.5px solid var(--t-bg);
+  border: 1.5px solid var(--t-chrome-ink);
   background-color: var(--t-accent);
   color: var(--t-accent-ink);
   border-radius: 999px;
@@ -430,7 +446,7 @@ body {
 .sw-update-dismiss {
   border: none;
   background: transparent;
-  color: var(--t-bg);
+  color: var(--t-chrome-ink);
   opacity: 0.78;
   cursor: pointer;
   font-family: var(--font-mono);

@@ -133,7 +133,7 @@ describe("themes", () => {
     expect(document.querySelector('meta[name="color-scheme"]')?.getAttribute("content")).toBe("light");
   });
 
-  it("meets WCAG 2.2 AA (4.5:1) for --t-accent-ink on --t-accent and --t-info-inv on --t-ink across all six themes", () => {
+  it("meets WCAG 2.2 AA (4.5:1) for accent, chrome text, and inverted status tokens across all six themes", () => {
     const css = readFileSync(resolve(process.cwd(), "src/index.css"), "utf8");
     const themeTokens = parseThemeTokens(css);
     const expectedIds = ["alpine", "teal", "mint", "chartreuse", "cinnabar", "charcoal"] as const;
@@ -145,7 +145,10 @@ describe("themes", () => {
       expect(tokens, `Missing CSS theme block for [data-theme="${id}"]`).toBeDefined();
 
       const accentInkOnAccent = contrastRatio(tokens["--t-accent-ink"], tokens["--t-accent"]);
-      const infoInvOnInk = contrastRatio(tokens["--t-info-inv"], tokens["--t-ink"]);
+      const chromeInkOnChromeBg = contrastRatio(tokens["--t-chrome-ink"], tokens["--t-chrome-bg"]);
+      const infoInvOnChromeBg = contrastRatio(tokens["--t-info-inv"], tokens["--t-chrome-bg"]);
+      const okInvOnChromeBg = contrastRatio(tokens["--t-ok-inv"], tokens["--t-chrome-bg"]);
+      const dangerInvOnChromeBg = contrastRatio(tokens["--t-danger-inv"], tokens["--t-chrome-bg"]);
 
       expect(
         accentInkOnAccent,
@@ -153,9 +156,70 @@ describe("themes", () => {
       ).toBeGreaterThanOrEqual(4.5);
 
       expect(
-        infoInvOnInk,
-        `${id}: --t-info-inv (${tokens["--t-info-inv"]}) on --t-ink (${tokens["--t-ink"]})`,
+        chromeInkOnChromeBg,
+        `${id}: --t-chrome-ink (${tokens["--t-chrome-ink"]}) on --t-chrome-bg (${tokens["--t-chrome-bg"]})`,
       ).toBeGreaterThanOrEqual(4.5);
+
+      expect(
+        infoInvOnChromeBg,
+        `${id}: --t-info-inv (${tokens["--t-info-inv"]}) on --t-chrome-bg (${tokens["--t-chrome-bg"]})`,
+      ).toBeGreaterThanOrEqual(4.5);
+
+      expect(
+        okInvOnChromeBg,
+        `${id}: --t-ok-inv (${tokens["--t-ok-inv"]}) on --t-chrome-bg (${tokens["--t-chrome-bg"]})`,
+      ).toBeGreaterThanOrEqual(4.5);
+
+      expect(
+        dangerInvOnChromeBg,
+        `${id}: --t-danger-inv (${tokens["--t-danger-inv"]}) on --t-chrome-bg (${tokens["--t-chrome-bg"]})`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
+  it("preserves light-theme semantic token parity and enforces dark scrim polarity and visible shadows across all themes", () => {
+    const css = readFileSync(resolve(process.cwd(), "src/index.css"), "utf8");
+    const themeTokens = parseThemeTokens(css);
+    const lightIds = ["alpine", "teal", "mint", "chartreuse", "cinnabar"] as const;
+
+    for (const id of lightIds) {
+      const tokens = themeTokens[id];
+      expect(tokens["--t-scrim"], `${id}: --t-scrim should equal --t-ink`).toBe(tokens["--t-ink"]);
+      expect(tokens["--t-chrome-bg"], `${id}: --t-chrome-bg should equal --t-ink`).toBe(tokens["--t-ink"]);
+      expect(tokens["--t-chrome-ink"], `${id}: --t-chrome-ink should equal --t-bg`).toBe(tokens["--t-bg"]);
+      expect(tokens["--t-chrome-border"], `${id}: --t-chrome-border should equal --t-ink`).toBe(tokens["--t-ink"]);
+      expect(tokens["--t-paper-border"], `${id}: --t-paper-border should equal --t-ink`).toBe(tokens["--t-ink"]);
+    }
+
+    const charcoal = themeTokens.charcoal;
+    expect(
+      relativeLuminance(charcoal["--t-scrim"]),
+      `charcoal: --t-scrim (${charcoal["--t-scrim"]}) should stay dark`,
+    ).toBeLessThan(0.05);
+    expect(
+      relativeLuminance(charcoal["--t-chrome-bg"]),
+      `charcoal: --t-chrome-bg (${charcoal["--t-chrome-bg"]}) should stay dark`,
+    ).toBeLessThan(0.05);
+    expect(
+      relativeLuminance(charcoal["--t-paper-border"]),
+      `charcoal: --t-paper-border (${charcoal["--t-paper-border"]}) should stay dark`,
+    ).toBeLessThan(0.05);
+
+    for (const id of [...lightIds, "charcoal"] as const) {
+      const tokens = themeTokens[id];
+      const shadow = tokens["--t-shadow"] ?? tokens["--t-ink"];
+      const shadowOnBg = contrastRatio(shadow, tokens["--t-bg"]);
+      const shadowOnSurface = contrastRatio(shadow, tokens["--t-surface"]);
+
+      expect(
+        shadowOnBg,
+        `${id}: shadow (${shadow}) on --t-bg (${tokens["--t-bg"]})`,
+      ).toBeGreaterThanOrEqual(3.0);
+
+      expect(
+        shadowOnSurface,
+        `${id}: shadow (${shadow}) on --t-surface (${tokens["--t-surface"]})`,
+      ).toBeGreaterThanOrEqual(3.0);
     }
   });
 });

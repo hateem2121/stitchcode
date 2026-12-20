@@ -829,7 +829,7 @@ function PrintSheet({
   /* Radix Dialog: real focus trap + focus restore + Escape handling */
   return (
     <RadixDialog.Portal>
-      <RadixDialog.Overlay className="print-backdrop fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]" />
+      <RadixDialog.Overlay className="print-backdrop fixed inset-0 z-[100] bg-scrim/70 backdrop-blur-[2px]" />
       <RadixDialog.Content
         onClick={(e) => {
           if (e.target === e.currentTarget) onOpenChange(false);
@@ -840,7 +840,7 @@ function PrintSheet({
           <RadixDialog.Description className="sr-only">
             Paper-size proof of your QR code with a minimum-size scan check.
           </RadixDialog.Description>
-          <div className="print-toolbar sticky top-4 z-10 mx-auto mb-6 flex w-fit items-center gap-2 rounded-full border-[1.5px] border-bg/30 bg-ink px-2 py-2 shadow-brutal-accent">
+          <div className="print-toolbar sticky top-4 z-10 mx-auto mb-6 flex w-fit items-center gap-2 rounded-full border-[1.5px] border-chrome-ink/30 bg-chrome-bg px-2 py-2 shadow-brutal-accent">
             <button
               type="button"
               onClick={() => window.print()}
@@ -850,13 +850,13 @@ function PrintSheet({
             </button>
             <RadixDialog.Close
               type="button"
-              className="rounded-full px-4 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-bg/80 transition-colors hover:text-bg"
+              className="rounded-full px-4 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-chrome-ink/80 transition-colors hover:text-chrome-ink"
             >
               Close
             </RadixDialog.Close>
           </div>
 
-          <div className="print-paper mx-auto w-full max-w-[620px] border-[1.5px] border-ink bg-white text-neutral-900 shadow-brutal-accent">
+          <div className="print-paper mx-auto w-full max-w-[620px] border-[1.5px] border-paper-border bg-white text-neutral-900 shadow-brutal-accent">
             <div className="p-10">
               <div className="flex items-start justify-between gap-4">
                 <div>

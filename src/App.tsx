@@ -1078,35 +1078,35 @@ const MODULE_STRIP = Array.from({ length: 120 }, (_, i) => ((i * 2654435761) % 9
 
 function Footer() {
   return (
-    <footer className="border-t-[1.5px] border-ink bg-ink text-bg">
-      <div aria-hidden className="flex h-3 items-stretch gap-[3px] overflow-hidden border-b border-bg/15 px-3 py-[3px]">
+    <footer className="border-t-[1.5px] border-chrome-border bg-chrome-bg text-chrome-ink">
+      <div aria-hidden className="flex h-3 items-stretch gap-[3px] overflow-hidden border-b border-chrome-ink/15 px-3 py-[3px]">
         {MODULE_STRIP.map((b, i) => (
-          <span key={i} className={`w-[6px] shrink-0 ${b ? "bg-bg/60" : ""}`} />
+          <span key={i} className={`w-[6px] shrink-0 ${b ? "bg-chrome-ink/60" : ""}`} />
         ))}
       </div>
       <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-5 py-10 sm:px-8 md:flex-row md:items-center">
         <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-[8px] border-[1.5px] border-bg/40 bg-bg text-ink">
+          <span className="flex h-8 w-8 items-center justify-center rounded-[8px] border-[1.5px] border-chrome-ink/40 bg-chrome-ink text-chrome-bg">
             <QrCode size={16} />
           </span>
           <div>
             <span className="block font-display text-[15px] font-black tracking-tight">
               RUN <span className="text-info-inv">STITCH</span>CODE
             </span>
-            <span className="block font-mono text-micro font-bold uppercase tracking-[0.24em] text-bg/70">
+            <span className="block font-mono text-micro font-bold uppercase tracking-[0.24em] text-chrome-ink/70">
               built local-first
             </span>
           </div>
         </div>
-        <p className="max-w-[380px] text-[12.5px] font-semibold leading-relaxed text-bg/70">
+        <p className="max-w-[380px] text-[12.5px] font-semibold leading-relaxed text-chrome-ink/70">
           Everything is generated right in your browser.
           <span className="text-info-inv"> Nothing you create ever leaves this device.</span>
         </p>
         <div className="flex gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-bg/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-bg/85">
+          <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-chrome-ink/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-chrome-ink/85">
             ✓ no trackers
           </span>
-          <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-bg/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-bg/85">
+          <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-chrome-ink/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-chrome-ink/85">
             ✓ no cloud
           </span>
         </div>
