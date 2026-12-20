@@ -14,8 +14,22 @@ import {
 } from "./qr";
 import { decodeQR } from "./decode";
 import { maxSafeInlayN } from "./qrSafety";
+import {
+  MIN_EXPORT_MARGIN,
+  MIN_EXPORT_PX,
+  MAX_EXPORT_PX,
+  MIN_PRINT_WIDTH_MM,
+  MAX_PRINT_WIDTH_MM,
+} from "./capabilities";
 
 export type { FrameStyle };
+export {
+  MIN_EXPORT_MARGIN,
+  MIN_EXPORT_PX,
+  MAX_EXPORT_PX,
+  MIN_PRINT_WIDTH_MM,
+  MAX_PRINT_WIDTH_MM,
+};
 
 /**
  * Style state shared between the StylePanel, PreviewPanel and history —
@@ -97,17 +111,6 @@ export const DEFAULT_STYLE: StyleState = {
   pdfCropMarks: true,
   exportPx: 1024,
 };
-
-/** Minimum ISO 18004 quiet zone (in modules) enforced on all exports. */
-export const MIN_EXPORT_MARGIN = 4;
-
-/** Allowed PNG export pixel width range to prevent canvas memory exhaustion. */
-export const MIN_EXPORT_PX = 128;
-export const MAX_EXPORT_PX = 4096;
-
-/** Allowed physical print width range (mm) for vector PDF and EPS exports. */
-export const MIN_PRINT_WIDTH_MM = 20;
-export const MAX_PRINT_WIDTH_MM = 300;
 
 /** Clamp an export pixel width to the safe 128–4096 px range. */
 export function clampExportPx(px: number): number {

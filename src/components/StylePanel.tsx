@@ -10,8 +10,11 @@ import {
   MIN_EXPORT_PX,
   type StyleState,
 } from "../lib/style";
+import { CTA_PRESETS } from "../lib/capabilities";
 import { SAMPLE_LOGO_URL } from "../lib/sample";
 import { ClampedNumberInput, ColorField, IndustrialCard, Pill, Seg, SelectField, SliderRow, Tele, Tip, useToast } from "./ui";
+
+export { CTA_PRESETS };
 
 const EXPORT_PX_PRESETS = [256, 512, 1024, 2048, 4096] as const;
 
@@ -25,8 +28,6 @@ const PRESETS: Array<{ name: string; fg: string; bg: string }> = [
   { name: "Honey", fg: "#7a4a00", bg: "#ffe9b8" },
   { name: "Ocean", fg: "#073042", bg: "#dff3f2" },
 ];
-
-const CTA_PRESETS = ["SCAN ME", "VIEW MENU", "ORDER HERE", "GET APP", "JOIN WI-FI"] as const;
 
 export function StylePanel({
   style,
