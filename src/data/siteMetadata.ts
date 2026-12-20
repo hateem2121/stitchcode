@@ -1,3 +1,23 @@
+import {
+  BATCH_FORMATS,
+  BATCH_MAX_ROWS,
+  CTA_PRESETS,
+  MAX_EXPORT_PX,
+  MAX_PRINT_WIDTH_MM,
+  MIN_EXPORT_MARGIN,
+  MIN_EXPORT_PX,
+  MIN_PRINT_WIDTH_MM,
+} from "../lib/capabilities.ts";
+
+function formatOrList(items: readonly string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  if (items.length === 2) return `${items[0]} or ${items[1]}`;
+  return `${items.slice(0, -1).join(", ")}, or ${items[items.length - 1]}`;
+}
+
+const BATCH_FORMATS_TEXT = formatOrList(BATCH_FORMATS.map((fmt) => fmt.toUpperCase()));
+const CTA_PRESETS_TEXT = CTA_PRESETS.join(", ");
+
 interface FaqItem {
   readonly q: string;
   readonly a: string;
@@ -56,7 +76,7 @@ const SITE_INFO = {
   shortName: "RUN STITCHCODE",
   alternateName: "Stitchcode QR Code Studio",
   description:
-    "RUN STITCHCODE — a 100% offline QR code studio. Stitch a logo into the matrix, proof it on real print materials, and export crisp PNG, vector SVG, press-ready Vector PDF, or batch ZIPs.",
+    "RUN STITCHCODE — a 100% offline QR code studio. Stitch a logo into the matrix, proof it on real print materials, and export crisp PNG, vector SVG, press-ready Vector PDF, EPS 3.0, or batch ZIPs.",
   inLanguage: "en",
   repositoryUrl: REPOSITORY_URL,
   licenseUrl: `${REPOSITORY_URL}/blob/main/LICENSE`,
@@ -74,7 +94,7 @@ export const PAYLOAD_FORMATS: readonly PayloadFormatItem[] = [
     id: "gs1",
     name: "GS1 Digital Link 1.6/1.7 (Print Pro)",
     detail:
-      "8th payload tab built for Sunrise 2027 with GTIN-8/12/13/14 check-digit validation, canonical /01/<GTIN-14>/22/<CPV>/10/<LOT>/21/<SERIAL>?17=<YYMMDD> URI builder, and one-tap Garment hangtag starter",
+      "8th payload tab built for Sunrise 2027 with GTIN-8/12/13/14 check-digit validation, strict calendar validation for expiry dates (YYYY-MM-DD / YYMMDD), canonical /01/<GTIN-14>/22/<CPV>/10/<LOT>/21/<SERIAL>?17=<YYMMDD> URI builder, and one-tap Garment hangtag starter",
     tier: "pro",
   },
 ] as const;
@@ -82,15 +102,15 @@ export const PAYLOAD_FORMATS: readonly PayloadFormatItem[] = [
 export const EXPORT_FORMATS: readonly ExportFormatItem[] = [
   {
     id: "svg",
-    name: "Compact Vector SVG",
+    name: "Compact Vector SVG & Copy SVG",
     detail:
-      "Resolution-independent true vector SVG with merged contiguous dark-module paths, transparent paper support, and even-odd hollow finder rings ready for Illustrator, Figma, or Inkscape.",
+      "Resolution-independent true vector SVG with merged contiguous dark-module paths, one-click Copy SVG clipboard export, transparent paper support, and even-odd hollow finder rings ready for Illustrator, Figma, or Inkscape.",
     tier: "studio",
   },
   {
     id: "png",
     name: "High-Resolution PNG",
-    detail: "Crisp raster exports up to 2048×2048 px with 300-DPI physical size guidance.",
+    detail: `Crisp raster exports from ${MIN_EXPORT_PX}–${MAX_EXPORT_PX} px (up to ${MAX_EXPORT_PX}×${MAX_EXPORT_PX} px) with 300-DPI physical size guidance.`,
     tier: "studio",
   },
   {
@@ -102,15 +122,19 @@ export const EXPORT_FORMATS: readonly ExportFormatItem[] = [
   {
     id: "pdf",
     name: "Zero-Dependency Vector PDF 1.4 (Print Pro)",
-    detail:
-      "Pure TypeScript vector PDF 1.4 writer with exact-millimetre MediaBox/TrimBox (20–300 mm), optional 3 mm bleed, 8 registration crop marks, even-odd hollow finders, merged module paths, and Helvetica-Bold captions.",
+    detail: `Pure TypeScript vector PDF 1.4 writer with exact-millimetre MediaBox/TrimBox (${MIN_PRINT_WIDTH_MM}–${MAX_PRINT_WIDTH_MM} mm), optional 3 mm bleed, 8 registration crop marks, even-odd hollow finders, merged module paths, and Helvetica-Bold captions.`,
+    tier: "pro",
+  },
+  {
+    id: "eps",
+    name: "Zero-Dependency Vector EPS 3.0 (Print Pro)",
+    detail: `Pure TypeScript vector EPS 3.0 (EPSF-3.0) writer for RIPs and apparel prepress with exact-millimetre trim (${MIN_PRINT_WIDTH_MM}–${MAX_PRINT_WIDTH_MM} mm), optional 3 mm bleed, 8 registration crop marks, even-odd hollow finders, merged module paths, and Helvetica-Bold captions.`,
     tier: "pro",
   },
   {
     id: "batch",
     name: "Offline Batch CSV/TSV to ZIP (Print Pro)",
-    detail:
-      "Generate up to 500 QR codes locally (SVG, PNG, PDF, or SVG+PNG) into a DEFLATE ZIP archive with raw URL or GS1 Digital Link mapping, logo raster caching, optional live decode verification, and formula-safe manifest.csv.",
+    detail: `Generate up to ${BATCH_MAX_ROWS} QR codes locally (${BATCH_FORMATS_TEXT}, including Batch EPS) into a DEFLATE ZIP archive with raw URL or GS1 Digital Link mapping (including CPV and calendar-validated expiry parity), logo raster caching, optional live decode verification, and formula-safe manifest.csv.`,
     tier: "pro",
   },
 ] as const;
@@ -138,8 +162,7 @@ export const CAPABILITIES: readonly CapabilityItem[] = [
     id: "verification",
     tier: "studio",
     title: "ISO 18004 Verification & Live Decode",
-    summary:
-      'Evaluates Reed-Solomon error correction capacity (L/M/Q/H), weakest-block codeword damage budget, quiet-zone width (>= 4 modules), foreground/background polarity and contrast, and decodes the rendered code live using a bundled local barcode decoder with one-click "Fix it for me" recovery.',
+    summary: `Evaluates Reed-Solomon error correction capacity (L/M/Q/H), weakest-block codeword damage budget, quiet-zone width (>= ${MIN_EXPORT_MARGIN} modules), foreground/background polarity and contrast, and decodes the rendered code live using a bundled local barcode decoder with one-click "Fix it for me" recovery.`,
     featureListEntry:
       "Live local-decoder verification and ISO 18004 Reed-Solomon scan-safety diagnostics",
   },
@@ -153,15 +176,25 @@ export const CAPABILITIES: readonly CapabilityItem[] = [
       "Textile and print substrate proofing on paper, kraft, knit, cotton, and nylon with 300-DPI readout and loupe",
   },
   {
+    id: "recent-builds",
+    tier: "studio",
+    title: "Labeled & Pinned Recent Builds",
+    summary:
+      "Save, label, and pin recent QR builds locally inside an encrypted IndexedDB vault with eviction protection so key production templates stay pinned at the top.",
+    featureListEntry:
+      "Labeled and pinned recent builds stored locally in an encrypted IndexedDB vault with eviction protection",
+  },
+  {
     id: "payloads-gs1",
     tier: "pro",
     title: "Eight Payload Formats & GS1 Digital Link 1.6/1.7 (Print Pro)",
     summary:
-      "Supports 8 payload types: URL/Link, Text, Wi-Fi, vCard/Contact, Email, SMS, Phone, plus GS1 Digital Link 1.6/1.7 (8th payload tab, Sunrise 2027 ready) with GTIN-8/12/13/14 check-digit validation, canonical /01/<GTIN-14>/22/<CPV>/10/<LOT>/21/<SERIAL>?17=<YYMMDD> URI builder, and one-tap Garment hangtag starter.",
+      "Supports 8 payload types: URL/Link, Text, Wi-Fi, vCard/Contact, Email, SMS, Phone, plus GS1 Digital Link 1.6/1.7 (8th payload tab, Sunrise 2027 ready) with GTIN-8/12/13/14 check-digit validation, strict GS1 calendar validation for expiry dates, canonical /01/<GTIN-14>/22/<CPV>/10/<LOT>/21/<SERIAL>?17=<YYMMDD> URI builder with Batch GS1 CPV and expiry parity, and one-tap Garment hangtag starter.",
     featureListEntry:
-      "Eight payload formats: URL, text, Wi-Fi, vCard, email, SMS, phone, and GS1 Digital Link 1.6/1.7 (Sunrise 2027)",
+      "Eight payload formats: URL, text, Wi-Fi, vCard, email, SMS, phone, and GS1 Digital Link 1.6/1.7 (Sunrise 2027) with strict calendar validation and Batch GS1 CPV and expiry parity",
     studioSummaryTitle: "GS1 Digital Link 1.6/1.7",
-    studioSummaryDetail: "8th payload tab for Sunrise 2027 GTINs, lot/serial URIs, and garment hangtags",
+    studioSummaryDetail:
+      "8th tab for Sunrise 2027 GTINs, CPV, lot/serial, calendar-validated expiry & hangtags",
   },
   {
     id: "dot-gain",
@@ -177,35 +210,29 @@ export const CAPABILITIES: readonly CapabilityItem[] = [
   {
     id: "cta-frames",
     tier: "pro",
-    title: "CTA Frames & Captions (Print Pro)",
-    summary:
-      "Configurable None, Bottom, Top, and Box call-to-action frame strips with custom captions placed strictly outside the 4-module quiet zone so scan reliability stays untouched.",
-    featureListEntry:
-      "CTA frames and captions (None, Bottom, Top, Box) positioned strictly outside the 4-module quiet zone",
-    studioSummaryTitle: "CTA frames",
-    studioSummaryDetail: "Top, bottom, or box call-to-action captions placed outside the 4-module quiet zone",
+    title: "CTA Frames, Colors & Presets (Print Pro)",
+    summary: `Configurable None, Bottom, Top, and Box call-to-action frame strips placed strictly outside the ${MIN_EXPORT_MARGIN}-module quiet zone, with independent frame fill and caption ink colors, one-click CTA presets (${CTA_PRESETS_TEXT}), and live WCAG 4.5:1 contrast checks.`,
+    featureListEntry: `CTA frames (None, Bottom, Top, Box) outside the ${MIN_EXPORT_MARGIN}-module quiet zone with independent frame/caption colors, CTA presets (${CTA_PRESETS_TEXT}), and contrast checks`,
+    studioSummaryTitle: "CTA frames & presets",
+    studioSummaryDetail: `Independent frame/caption colors, ${CTA_PRESETS.length} presets & contrast checks outside the ${MIN_EXPORT_MARGIN}-module quiet zone`,
   },
   {
     id: "vector-pdf",
     tier: "pro",
-    title: "Production Exports & Zero-Dependency Vector PDF 1.4 (Print Pro)",
-    summary:
-      "Export compact merged-path vector SVG, up to 2048px PNG, crop-marked print proof sheets, and exact-millimetre Vector PDF 1.4 (20–300 mm trim, optional 3 mm bleed and 8 registration crop marks).",
-    featureListEntry:
-      "Compact vector SVG, 2048px PNG, print proof sheet, and zero-dependency Vector PDF 1.4 export with 3 mm bleed and crop marks",
-    studioSummaryTitle: "Vector PDF 1.4 export",
-    studioSummaryDetail: "Exact-mm trim (20–300 mm) with optional 3 mm bleed and 8 registration crop marks",
+    title: "Production Exports: SVG, PNG, Vector PDF 1.4 & EPS 3.0 (Print Pro)",
+    summary: `Export compact merged-path vector SVG with Copy SVG clipboard export, ${MIN_EXPORT_PX}–${MAX_EXPORT_PX} px PNG sizing, crop-marked print proof sheets, exact-millimetre Vector PDF 1.4, and Vector EPS 3.0 (${MIN_PRINT_WIDTH_MM}–${MAX_PRINT_WIDTH_MM} mm trim, optional 3 mm bleed and 8 registration crop marks).`,
+    featureListEntry: `Compact vector SVG with Copy SVG, ${MIN_EXPORT_PX}–${MAX_EXPORT_PX} px PNG, print proof sheet, and zero-dependency Vector PDF 1.4 & EPS 3.0 (${MIN_PRINT_WIDTH_MM}–${MAX_PRINT_WIDTH_MM} mm trim, 3 mm bleed, 8 crop marks)`,
+    studioSummaryTitle: "Vector PDF 1.4 & EPS 3.0",
+    studioSummaryDetail: `${MIN_PRINT_WIDTH_MM}–${MAX_PRINT_WIDTH_MM} mm trim, 3 mm bleed, 8 crop marks, Copy SVG & ${MIN_EXPORT_PX}–${MAX_EXPORT_PX} px PNG`,
   },
   {
     id: "batch-zip",
     tier: "pro",
     title: "Offline Batch CSV/TSV to ZIP Generation (Print Pro)",
-    summary:
-      "Generate up to 500 QR codes locally from CSV or TSV spreadsheets into a DEFLATE ZIP archive (SVG, PNG, PDF, or SVG+PNG) with raw URL or GS1 Digital Link mapping, logo raster caching, optional decode verification, and formula-safe manifest.csv.",
-    featureListEntry:
-      "Offline Batch CSV/TSV to ZIP generation up to 500 codes (SVG, PNG, PDF) with formula-safe manifest.csv",
+    summary: `Generate up to ${BATCH_MAX_ROWS} QR codes locally from CSV or TSV spreadsheets into a DEFLATE ZIP archive (${BATCH_FORMATS_TEXT}, including Batch EPS) with raw URL or GS1 Digital Link mapping (CPV and calendar-validated expiry parity), logo raster caching, optional decode verification, and formula-safe manifest.csv.`,
+    featureListEntry: `Offline Batch CSV/TSV to ZIP generation up to ${BATCH_MAX_ROWS} codes (${BATCH_FORMATS_TEXT}, including Batch EPS) with Batch GS1 CPV and expiry parity and formula-safe manifest.csv`,
     studioSummaryTitle: "Offline CSV/TSV batch to ZIP",
-    studioSummaryDetail: "Generate up to 500 codes locally (SVG, PNG, or PDF) with GS1 mapping and manifest.csv",
+    studioSummaryDetail: `Up to ${BATCH_MAX_ROWS} codes (${BATCH_FORMATS_TEXT}) with GS1 CPV/expiry parity & manifest.csv`,
   },
 ] as const;
 
@@ -217,9 +244,9 @@ export const B2B_USE_CASES: readonly UseCaseItem[] = [
   {
     title: "Garment Hangtags & Packaging",
     summary:
-      "Garment hangtags, woven or heat-transfer care labels, and neck-label branding with embedded team marks, GS1 Digital Link URIs, CTA frames, and press-ready Vector PDF 1.4.",
+      "Garment hangtags, woven or heat-transfer care labels, and neck-label branding with embedded team marks, GS1 Digital Link URIs, CTA frames, and press-ready Vector PDF 1.4 or EPS 3.0.",
     detail:
-      "Generate branded, scannable hangtag QR codes on white or kraft stock with GS1 Digital Link 1.6/1.7 (Sunrise 2027), CTA frames, and exact-mm Vector PDF 1.4 exports with 3 mm bleed and crop marks.",
+      "Generate branded, scannable hangtag QR codes on white or kraft stock with GS1 Digital Link 1.6/1.7 (Sunrise 2027), CTA frames with custom colors and presets, and exact-mm Vector PDF 1.4 or EPS 3.0 exports with 3 mm bleed and crop marks.",
   },
   {
     title: "Woven, Printed & Heat-Transfer Care Labels",
@@ -230,10 +257,8 @@ export const B2B_USE_CASES: readonly UseCaseItem[] = [
   },
   {
     title: "Digital Product Passports (DPP) & Batch Traceability",
-    summary:
-      "Digital Product Passports (DPP), serialized SKU batch runs (up to 500 codes from CSV/TSV to ZIP), and factory-floor carton/polybag labeling without internet dependency.",
-    detail:
-      "Create serialized or batch-level QR artwork offline (up to 500 codes per CSV/TSV to ZIP run) on factory-floor workstations without exposing proprietary SKUs, GTINs, or URLs to third-party SaaS generators.",
+    summary: `Digital Product Passports (DPP), serialized SKU batch runs (up to ${BATCH_MAX_ROWS} codes from CSV/TSV to ZIP in ${BATCH_FORMATS_TEXT}), and factory-floor carton/polybag labeling without internet dependency.`,
+    detail: `Create serialized or batch-level QR artwork offline (up to ${BATCH_MAX_ROWS} codes per CSV/TSV to ZIP run, including Batch EPS and Batch GS1 CPV/expiry mapping) on factory-floor workstations without exposing proprietary SKUs, GTINs, or URLs to third-party SaaS generators.`,
   },
   {
     title: "Teamwear & Merchandise Authentication",
@@ -251,8 +276,7 @@ const SOFTWARE_INFO = {
   operatingSystem: "Web, Windows, macOS, Linux",
   browserRequirements:
     "Requires a modern web browser with JavaScript, HTML5 Canvas, and WebAssembly support",
-  keywords:
-    "QR code generator, offline QR code studio, logo QR code, SVG QR code, ISO 18004, GS1 Digital Link, apparel hangtag QR, textile proofing, print proof sheet",
+  keywords: `QR code generator, offline QR code studio, logo QR code, SVG QR code, Copy SVG, EPS 3.0 QR code, Batch EPS, ${MAX_EXPORT_PX}px PNG QR code, CTA frames, ISO 18004, GS1 Digital Link, apparel hangtag QR, textile proofing, print proof sheet`,
   featureList: CAPABILITIES.map((c) => c.featureListEntry),
 } as const;
 
@@ -263,7 +287,7 @@ export const FAQS: readonly FaqItem[] = [
   },
   {
     q: "How big can I print my code?",
-    a: "As large as you like. The SVG export is true vector, so a billboard is as sharp as a business card. For PNG, pick 2048px for large-format work and check the 300-DPI size readout under the proof.",
+    a: `As large as you like. The SVG export is true vector (alongside Print Pro Vector PDF 1.4 and EPS 3.0), so a billboard is as sharp as a business card. For PNG, pick from ${MIN_EXPORT_PX}–${MAX_EXPORT_PX} px (up to ${MAX_EXPORT_PX}px for large-format work) and check the 300-DPI size readout under the proof.`,
   },
   {
     q: "How does my picture get into the code?",
@@ -470,7 +494,7 @@ export function buildLlmsTxt(version: string, rawSiteUrl?: string): string {
   return [
     `# ${SITE_INFO.shortName}`,
     "",
-    `> ${SITE_INFO.shortName} (v${version}) is a 100% offline, client-side QR code studio built by ${ORGANIZATION.name} for sportswear, apparel manufacturing, and print production teams. It weaves logos into QR matrices, verifies ISO 18004 scan safety with a bundled local decoder, proofs codes on textile and print substrates, and ships a Print Pro workspace with GS1 Digital Link 1.6/1.7 (Sunrise 2027), ISO/IEC 15415:2024 dot-gain compensation (0–12%), CTA frames, Vector PDF 1.4 export, and offline Batch CSV/TSV to ZIP generation up to 500 codes without uploading any data to a server.`,
+    `> ${SITE_INFO.shortName} (v${version}) is a 100% offline, client-side QR code studio built by ${ORGANIZATION.name} for sportswear, apparel manufacturing, and print production teams. It weaves logos into QR matrices, verifies ISO 18004 scan safety with a bundled local decoder, proofs codes on textile and print substrates, supports labeled and pinned recent builds, and ships a Print Pro workspace with GS1 Digital Link 1.6/1.7 (Sunrise 2027), ISO/IEC 15415:2024 dot-gain compensation (0–12%), CTA frames with custom colors and presets, Copy SVG, ${MIN_EXPORT_PX}–${MAX_EXPORT_PX} px PNG, Vector PDF 1.4 and EPS 3.0 export (${MIN_PRINT_WIDTH_MM}–${MAX_PRINT_WIDTH_MM} mm trim), and offline Batch CSV/TSV to ZIP generation up to ${BATCH_MAX_ROWS} codes (${BATCH_FORMATS_TEXT}) without uploading any data to a server.`,
     "",
     `- Canonical URL: ${siteUrl}`,
     `- Version: ${version}`,
@@ -517,7 +541,7 @@ export function buildLlmsFullTxt(version: string, rawSiteUrl?: string): string {
   return [
     `# ${SITE_INFO.shortName} — Full Technical & Manufacturing Specification`,
     "",
-    `> ${SITE_INFO.shortName} (v${version}) is a 100% offline, client-side QR Code Studio developed by ${ORGANIZATION.name}. It enables sportswear brands, apparel manufacturers, print shops, and makers to stitch brand logos directly into QR matrices, validate ISO 18004 scan safety with a bundled local decoder, proof legibility on textile and packaging substrates, and unlock Print Pro tools for GS1 Digital Link 1.6/1.7 (Sunrise 2027), ISO/IEC 15415:2024 dot-gain compensation (0–12%), CTA frames, Vector PDF 1.4 export, and offline Batch CSV/TSV to ZIP generation up to 500 codes.`,
+    `> ${SITE_INFO.shortName} (v${version}) is a 100% offline, client-side QR Code Studio developed by ${ORGANIZATION.name}. It enables sportswear brands, apparel manufacturers, print shops, and makers to stitch brand logos directly into QR matrices, validate ISO 18004 scan safety with a bundled local decoder, proof legibility on textile and packaging substrates, organize labeled and pinned recent builds locally, and unlock Print Pro tools for GS1 Digital Link 1.6/1.7 (Sunrise 2027) with strict calendar validation and Batch GS1 CPV/expiry parity, ISO/IEC 15415:2024 dot-gain compensation (0–12%), CTA frames with independent colors, presets (${CTA_PRESETS_TEXT}), and contrast checks, Copy SVG, ${MIN_EXPORT_PX}–${MAX_EXPORT_PX} px PNG sizing, Vector PDF 1.4 and EPS 3.0 export (${MIN_PRINT_WIDTH_MM}–${MAX_PRINT_WIDTH_MM} mm trim), and offline Batch CSV/TSV to ZIP generation up to ${BATCH_MAX_ROWS} codes (${BATCH_FORMATS_TEXT}).`,
     "",
     `- Canonical Site URL: ${siteUrl}`,
     `- Version: ${version}`,
@@ -532,7 +556,7 @@ export function buildLlmsFullTxt(version: string, rawSiteUrl?: string): string {
     "",
     "## 1. Architecture & Privacy Guarantees",
     "",
-    "- **100% Client-Side Execution**: QR encoding, image rasterization/dithering, SVG/PNG/PDF rendering, batch ZIP generation, live barcode decoding, and encrypted IndexedDB build history happen entirely in the user's browser or desktop container.",
+    "- **100% Client-Side Execution**: QR encoding, image rasterization/dithering, SVG/PNG/PDF/EPS rendering, Copy SVG clipboard export, batch ZIP generation, live barcode decoding, and encrypted IndexedDB build history (with labeled and pinned recent builds protected from eviction) happen entirely in the user's browser or desktop container.",
     "- **Zero Data Transmission**: No payload text, GTINs, logos, or generated codes are ever uploaded to a remote server. Fonts (`Inter`, `JetBrains Mono`) and the local barcode decoder (`barcode-detector` / bundled `zxing_reader.wasm`) travel inside the app.",
     "- **Deployment Targets**:",
     "  - **Web / PWA**: Installable Progressive Web App with offline service worker precaching of the app shell, JS, CSS, Latin fonts, and local WASM binary.",
@@ -568,7 +592,7 @@ export function buildLlmsFullTxt(version: string, rawSiteUrl?: string): string {
     "",
     "- **ISO 18004 Codeword Analysis**: Reconstructs ISO 18004 zig-zag codeword placement to verify how many Reed-Solomon blocks are affected by styling or inlay.",
     "- **Error Correction Levels**: Supports L (7%), M (15%), Q (25%), and H (30%), recommending High/Max (Q/H) for printed apparel and packaging.",
-    "- **Quiet Zone (Clear Border)**: Measures the blank border around the matrix and warns whenever it drops below the ISO 18004 minimum of 4 modules.",
+    `- **Quiet Zone (Clear Border)**: Measures the blank border around the matrix and warns whenever it drops below the ISO 18004 minimum of ${MIN_EXPORT_MARGIN} modules.`,
     "- **Contrast & Polarity**: Checks dark-on-light contrast ratios (including transparent paper substrate checks) and warns against inverted (light-on-dark) codes that fail on mobile cameras.",
     '- **Live Real-Decoder Roundtrip**: Renders the current styled QR code and runs the local bundled barcode decoder against it in real time, reporting a verified pass or fail status plus a one-click "Fix it for me" recovery action.',
     "",

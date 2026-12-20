@@ -29,7 +29,13 @@ import {
   type StyleState,
 } from "./style";
 
-export const BATCH_MAX_ROWS = 500;
+import {
+  BATCH_MAX_ROWS,
+  BATCH_FORMATS,
+  type BatchFormat,
+} from "./capabilities";
+
+export { BATCH_MAX_ROWS, BATCH_FORMATS, type BatchFormat };
 
 interface ParsedTable {
   headers: string[];
@@ -138,8 +144,6 @@ function csvCell(value: string): string {
   if (/[",\r\n']/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
   return safe;
 }
-
-export type BatchFormat = "svg" | "png" | "pdf" | "eps" | "svg+png";
 
 export interface BatchMapping {
   mode: "raw" | "gs1";
