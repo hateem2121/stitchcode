@@ -1,5 +1,13 @@
 import { qrcodegen } from "./qrcodegen/qrcodegen";
-import { alignmentCenters, inFinderRegion, isFunctional, type ECLevel, type QRMatrix } from "./qr";
+import {
+  alignmentCenters,
+  inFinderRegion,
+  INLAY_AREA_SAFE,
+  INLAY_AREA_WARN,
+  isFunctional,
+  type ECLevel,
+  type QRMatrix,
+} from "./qr";
 
 /**
  * Per-Reed-Solomon-block logo safety gate.
@@ -16,6 +24,7 @@ import { alignmentCenters, inFinderRegion, isFunctional, type ECLevel, type QRMa
  */
 
 export const WORST_BLOCK_BUDGET_PCT = 70;
+export const WORST_BLOCK_WARN_PCT = 55;
 
 const ECL: Record<ECLevel, qrcodegen.QrCode.Ecc> = {
   L: qrcodegen.QrCode.Ecc.LOW,
@@ -113,6 +122,103 @@ export interface InlaySafety {
   worstBlockPct: number;
   ok: boolean;
   reason: string | null;
+}
+
+export type LogoSafetySeverity = "ok" | "warn" | "danger";
+
+export interface LogoSafetyInput {
+  logoMode: "stitch" | "inlay";
+  ec: ECLevel;
+  inlaySafety?: InlaySafety | null;
+  inlayClamped?: boolean;
+  /** % of the code's modules covered by the logo (0–100), or null while rasterizing */
+  areaPct?: number | null;
+}
+
+export interface LogoSafetyClassification {
+  severity: LogoSafetySeverity;
+  pass: boolean;
+  message: string;
+}
+
+/**
+ * Unified UI safety classifier for stitched and inlaid logos.
+ * Shared by StylePanel and useScanVerification so both surfaces report
+ * consistent severity, pass/fail status, thresholds, and Level H guidance.
+ */
+export function classifyLogoSafety({
+  logoMode,
+  ec,
+  inlaySafety,
+  inlayClamped = false,
+  areaPct,
+}: LogoSafetyInput): LogoSafetyClassification {
+  if (logoMode === "stitch") {
+    return {
+      severity: "ok",
+      pass: true,
+      message:
+        areaPct != null && areaPct > 60
+          ? "Safe at any size — fills most of the code, so print it large for best scanning"
+          : "Safe at any size — the whole code sits on top of your picture",
+    };
+  }
+
+  if (ec !== "H") {
+    return {
+      severity: "danger",
+      pass: false,
+      message: '"Into the code" needs Safety level set to Level H — or switch to "Behind the code"',
+    };
+  }
+
+  if (inlaySafety) {
+    if (!inlaySafety.ok || inlaySafety.worstBlockPct >= WORST_BLOCK_BUDGET_PCT) {
+      return {
+        severity: "danger",
+        pass: false,
+        message: `Inlay ${inlaySafety.reason ?? `exceeds correction budget (${WORST_BLOCK_BUDGET_PCT}% limit)`}`,
+      };
+    }
+
+    const pct = Math.round(inlaySafety.worstBlockPct);
+    return {
+      severity: inlaySafety.worstBlockPct >= WORST_BLOCK_WARN_PCT ? "warn" : "ok",
+      pass: true,
+      message: `Uses ${pct}% of weakest correction block (limit ${WORST_BLOCK_BUDGET_PCT}%)${
+        inlayClamped ? " — auto-capped for scan safety" : ""
+      }`,
+    };
+  }
+
+  if (areaPct == null) {
+    return {
+      severity: "ok",
+      pass: true,
+      message: "Adding your picture…",
+    };
+  }
+
+  const roundedPct = Math.round(areaPct);
+  if (areaPct > INLAY_AREA_SAFE * 100) {
+    return {
+      severity: "danger",
+      pass: false,
+      message: `Covers ${roundedPct}% of the code — too busy to scan, make your picture smaller`,
+    };
+  }
+  if (areaPct > INLAY_AREA_WARN * 100) {
+    return {
+      severity: "warn",
+      pass: true,
+      message: `Covers ${roundedPct}% of the code — getting busy, try more Fade or a smaller picture`,
+    };
+  }
+  return {
+    severity: "ok",
+    pass: true,
+    message: `Covers ${roundedPct}% of the code — still easy to scan`,
+  };
 }
 
 /**

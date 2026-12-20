@@ -1,6 +1,19 @@
 import { describe, it, expect, vi } from "vitest";
-import { createMatrix, isFunctional, alignmentCenters, type ECLevel } from "./qr";
-import { assessInlaySafety, maxSafeInlayN, WORST_BLOCK_BUDGET_PCT } from "./qrSafety";
+import {
+  createMatrix,
+  isFunctional,
+  alignmentCenters,
+  INLAY_AREA_SAFE,
+  INLAY_AREA_WARN,
+  type ECLevel,
+} from "./qr";
+import {
+  assessInlaySafety,
+  classifyLogoSafety,
+  maxSafeInlayN,
+  WORST_BLOCK_BUDGET_PCT,
+  WORST_BLOCK_WARN_PCT,
+} from "./qrSafety";
 import { decodeQR } from "./decode";
 import { matrixToImageData } from "../test/raster";
 
@@ -125,5 +138,153 @@ describe("qrSafety per-block gate", () => {
     } finally {
       setAddSpy.mockRestore();
     }
+  });
+});
+
+describe("classifyLogoSafety", () => {
+  it("always passes in stitch mode regardless of EC level or rasterization state", () => {
+    const pending = classifyLogoSafety({ logoMode: "stitch", ec: "L", areaPct: null });
+    expect(pending.severity).toBe("ok");
+    expect(pending.pass).toBe(true);
+    expect(pending.message).toMatch(/Safe at any size/i);
+
+    const medium = classifyLogoSafety({ logoMode: "stitch", ec: "M", areaPct: 40 });
+    expect(medium.severity).toBe("ok");
+    expect(medium.pass).toBe(true);
+
+    const large = classifyLogoSafety({ logoMode: "stitch", ec: "Q", areaPct: 75 });
+    expect(large.severity).toBe("ok");
+    expect(large.pass).toBe(true);
+    expect(large.message).toMatch(/print it large/i);
+  });
+
+  it("gates inlay mode on EC level H before checking inlaySafety or fallback area", () => {
+    for (const ec of ["L", "M", "Q"] as const) {
+      const withSafeInlay = classifyLogoSafety({
+        logoMode: "inlay",
+        ec,
+        inlaySafety: { worstBlockPct: 20, ok: true, reason: null },
+        areaPct: 10,
+      });
+      expect(withSafeInlay.severity).toBe("danger");
+      expect(withSafeInlay.pass).toBe(false);
+      expect(withSafeInlay.message).toMatch(/Level H/i);
+
+      const withNullFallback = classifyLogoSafety({
+        logoMode: "inlay",
+        ec,
+        inlaySafety: null,
+        areaPct: null,
+      });
+      expect(withNullFallback.severity).toBe("danger");
+      expect(withNullFallback.pass).toBe(false);
+      expect(withNullFallback.message).toMatch(/Level H/i);
+    }
+  });
+
+  it("respects WORST_BLOCK_WARN_PCT and WORST_BLOCK_BUDGET_PCT boundaries and clamped note", () => {
+    const justBelowWarn = classifyLogoSafety({
+      logoMode: "inlay",
+      ec: "H",
+      inlaySafety: { worstBlockPct: WORST_BLOCK_WARN_PCT - 0.1, ok: true, reason: null },
+    });
+    expect(justBelowWarn.severity).toBe("ok");
+    expect(justBelowWarn.pass).toBe(true);
+    expect(justBelowWarn.message).toBe(
+      `Uses ${Math.round(WORST_BLOCK_WARN_PCT - 0.1)}% of weakest correction block (limit ${WORST_BLOCK_BUDGET_PCT}%)`,
+    );
+
+    const atWarn = classifyLogoSafety({
+      logoMode: "inlay",
+      ec: "H",
+      inlaySafety: { worstBlockPct: WORST_BLOCK_WARN_PCT, ok: true, reason: null },
+      inlayClamped: true,
+    });
+    expect(atWarn.severity).toBe("warn");
+    expect(atWarn.pass).toBe(true);
+    expect(atWarn.message).toBe(
+      `Uses ${WORST_BLOCK_WARN_PCT}% of weakest correction block (limit ${WORST_BLOCK_BUDGET_PCT}%) — auto-capped for scan safety`,
+    );
+
+    const justBelowBudget = classifyLogoSafety({
+      logoMode: "inlay",
+      ec: "H",
+      inlaySafety: { worstBlockPct: WORST_BLOCK_BUDGET_PCT - 0.1, ok: true, reason: null },
+    });
+    expect(justBelowBudget.severity).toBe("warn");
+    expect(justBelowBudget.pass).toBe(true);
+
+    const atBudget = classifyLogoSafety({
+      logoMode: "inlay",
+      ec: "H",
+      inlaySafety: {
+        worstBlockPct: WORST_BLOCK_BUDGET_PCT,
+        ok: false,
+        reason: `would erase ${WORST_BLOCK_BUDGET_PCT}% of a correction block's budget (safe limit ${WORST_BLOCK_BUDGET_PCT}%)`,
+      },
+    });
+    expect(atBudget.severity).toBe("danger");
+    expect(atBudget.pass).toBe(false);
+    expect(atBudget.message).toContain(`${WORST_BLOCK_BUDGET_PCT}%`);
+
+    const finderOverlap = classifyLogoSafety({
+      logoMode: "inlay",
+      ec: "H",
+      inlaySafety: { worstBlockPct: 25, ok: false, reason: "reaches the finder patterns" },
+    });
+    expect(finderOverlap.severity).toBe("danger");
+    expect(finderOverlap.pass).toBe(false);
+    expect(finderOverlap.message).toMatch(/reaches the finder patterns/i);
+  });
+
+  it("handles null areaPct and fallback INLAY_AREA_WARN / INLAY_AREA_SAFE thresholds when inlaySafety is null", () => {
+    const pending = classifyLogoSafety({
+      logoMode: "inlay",
+      ec: "H",
+      inlaySafety: null,
+      areaPct: null,
+    });
+    expect(pending.severity).toBe("ok");
+    expect(pending.pass).toBe(true);
+    expect(pending.message).toMatch(/Adding your picture/i);
+
+    const warnThresholdPct = INLAY_AREA_WARN * 100;
+    const safeThresholdPct = INLAY_AREA_SAFE * 100;
+
+    const atWarnBoundary = classifyLogoSafety({
+      logoMode: "inlay",
+      ec: "H",
+      inlaySafety: null,
+      areaPct: warnThresholdPct,
+    });
+    expect(atWarnBoundary.severity).toBe("ok");
+    expect(atWarnBoundary.pass).toBe(true);
+
+    const aboveWarn = classifyLogoSafety({
+      logoMode: "inlay",
+      ec: "H",
+      inlaySafety: null,
+      areaPct: warnThresholdPct + 0.1,
+    });
+    expect(aboveWarn.severity).toBe("warn");
+    expect(aboveWarn.pass).toBe(true);
+
+    const atSafeBoundary = classifyLogoSafety({
+      logoMode: "inlay",
+      ec: "H",
+      inlaySafety: null,
+      areaPct: safeThresholdPct,
+    });
+    expect(atSafeBoundary.severity).toBe("warn");
+    expect(atSafeBoundary.pass).toBe(true);
+
+    const aboveSafe = classifyLogoSafety({
+      logoMode: "inlay",
+      ec: "H",
+      inlaySafety: null,
+      areaPct: safeThresholdPct + 0.1,
+    });
+    expect(aboveSafe.severity).toBe("danger");
+    expect(aboveSafe.pass).toBe(false);
   });
 });

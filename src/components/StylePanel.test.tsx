@@ -4,13 +4,20 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StylePanel } from "./StylePanel";
 import { DEFAULT_STYLE, type StyleState } from "../lib/style";
+import { WORST_BLOCK_BUDGET_PCT, WORST_BLOCK_WARN_PCT, type InlaySafety } from "../lib/qrSafety";
 import { ToastProvider } from "./ui";
 
 function Harness({
   initial,
+  mergePct = null,
+  inlaySafety = null,
+  inlayClamped = false,
   proMode = false,
 }: {
   initial?: Partial<StyleState>;
+  mergePct?: number | null;
+  inlaySafety?: InlaySafety | null;
+  inlayClamped?: boolean;
   proMode?: boolean;
 }) {
   const [style, setStyle] = useState<StyleState>({
@@ -19,7 +26,14 @@ function Harness({
   });
   return (
     <ToastProvider>
-      <StylePanel style={style} setStyle={setStyle} mergePct={null} proMode={proMode} />
+      <StylePanel
+        style={style}
+        setStyle={setStyle}
+        mergePct={mergePct}
+        inlaySafety={inlaySafety}
+        inlayClamped={inlayClamped}
+        proMode={proMode}
+      />
       <output data-testid="export-px">{style.exportPx}</output>
       <output data-testid="state">
         {JSON.stringify({
@@ -220,5 +234,114 @@ describe("StylePanel — Frame & caption colors, presets, and contrast", () => {
     expect(transparentCheckbox).not.toBeChecked();
     expect(paperPicker).not.toBeDisabled();
     expect(paperHex).not.toBeDisabled();
+  });
+});
+
+describe("StylePanel — Logo safety badges", () => {
+  const SAMPLE_DATA_URL = "data:image/png;base64,AAAA";
+
+  it("shows an ok badge in stitch mode", () => {
+    render(
+      <Harness
+        initial={{ logo: SAMPLE_DATA_URL, logoMode: "stitch", ec: "L" }}
+        mergePct={null}
+      />,
+    );
+    const badge = screen.getByText(/Safe at any size/i);
+    expect(badge).toHaveClass("text-ok");
+  });
+
+  it("gates inlay mode on Level H without showing a conflicting ok checkmark", () => {
+    render(
+      <Harness
+        initial={{ logo: SAMPLE_DATA_URL, logoMode: "inlay", ec: "Q" }}
+        inlaySafety={{ worstBlockPct: 25, ok: true, reason: null }}
+      />,
+    );
+    const badge = screen.getByText(/needs Safety level set to Level H/i);
+    expect(badge).toHaveClass("text-danger");
+    expect(screen.queryByText(/Uses 25% of weakest correction block/i)).not.toBeInTheDocument();
+  });
+
+  it("renders ok, warn (with clamped note), and danger badges for inlaySafety thresholds", () => {
+    const { rerender } = render(
+      <Harness
+        key="inlay-ok"
+        initial={{ logo: SAMPLE_DATA_URL, logoMode: "inlay", ec: "H" }}
+        inlaySafety={{ worstBlockPct: WORST_BLOCK_WARN_PCT - 1, ok: true, reason: null }}
+      />,
+    );
+    expect(
+      screen.getByText(new RegExp(`Uses ${WORST_BLOCK_WARN_PCT - 1}% of weakest correction block`, "i")),
+    ).toHaveClass("text-ok");
+
+    rerender(
+      <Harness
+        key="inlay-warn"
+        initial={{ logo: SAMPLE_DATA_URL, logoMode: "inlay", ec: "H" }}
+        inlaySafety={{ worstBlockPct: WORST_BLOCK_WARN_PCT, ok: true, reason: null }}
+        inlayClamped
+      />,
+    );
+    const warnBadge = screen.getByText(
+      new RegExp(`Uses ${WORST_BLOCK_WARN_PCT}% of weakest correction block.*auto-capped`, "i"),
+    );
+    expect(warnBadge).toHaveClass("text-warn");
+
+    rerender(
+      <Harness
+        key="inlay-danger"
+        initial={{ logo: SAMPLE_DATA_URL, logoMode: "inlay", ec: "H" }}
+        inlaySafety={{
+          worstBlockPct: WORST_BLOCK_BUDGET_PCT,
+          ok: false,
+          reason: "reaches the finder patterns",
+        }}
+      />,
+    );
+    const dangerBadge = screen.getByText(/Inlay reaches the finder patterns/i);
+    expect(dangerBadge).toHaveClass("text-danger");
+  });
+
+  it("falls back to mergePct area thresholds and handles null mergePct while rasterizing", () => {
+    const { rerender } = render(
+      <Harness
+        key="fallback-pending"
+        initial={{ logo: SAMPLE_DATA_URL, logoMode: "inlay", ec: "H" }}
+        inlaySafety={null}
+        mergePct={null}
+      />,
+    );
+    expect(screen.getByText(/Adding your picture/i)).toHaveClass("text-ok");
+
+    rerender(
+      <Harness
+        key="fallback-ok"
+        initial={{ logo: SAMPLE_DATA_URL, logoMode: "inlay", ec: "H" }}
+        inlaySafety={null}
+        mergePct={18}
+      />,
+    );
+    expect(screen.getByText(/still easy to scan/i)).toHaveClass("text-ok");
+
+    rerender(
+      <Harness
+        key="fallback-warn"
+        initial={{ logo: SAMPLE_DATA_URL, logoMode: "inlay", ec: "H" }}
+        inlaySafety={null}
+        mergePct={22}
+      />,
+    );
+    expect(screen.getByText(/getting busy/i)).toHaveClass("text-warn");
+
+    rerender(
+      <Harness
+        key="fallback-danger"
+        initial={{ logo: SAMPLE_DATA_URL, logoMode: "inlay", ec: "H" }}
+        inlaySafety={null}
+        mergePct={30}
+      />,
+    );
+    expect(screen.getByText(/too busy to scan/i)).toHaveClass("text-danger");
   });
 });

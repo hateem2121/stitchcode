@@ -1,12 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  contrastRatio,
-  INLAY_AREA_SAFE,
-  INLAY_AREA_WARN,
-  luminance,
-  type QRMatrix,
-} from "./qr";
-import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "./qrSafety";
+import { contrastRatio, luminance, type QRMatrix } from "./qr";
+import { classifyLogoSafety, type InlaySafety } from "./qrSafety";
 import {
   exportMargin,
   toExportRenderOptions,
@@ -204,49 +198,22 @@ export function useScanVerification({
       },
     ];
     if (style.logo) {
-      const area = logoN > 0 ? (logoN * logoN) / (effectiveMatrix.size * effectiveMatrix.size) : 0;
-      const areaPct = Math.round(area * 100);
-      if (style.logoMode === "stitch") {
-        list.push({
-          label: "Your picture",
-          detail:
-            logoN > 0
-              ? area > 0.6
-                ? "It fills the whole code — still works, but big pictures scan best printed large"
-                : "It sits under the code, so nothing important is covered — safe at any size"
-              : "Adding your picture…",
-          pass: true,
-        });
-      } else if (inlaySafety) {
-        const okLogo = style.ec === "H" && inlaySafety.ok;
-        const pct = Math.round(inlaySafety.worstBlockPct);
-        list.push({
-          label: "Your picture",
-          detail: okLogo
-            ? `Uses ${pct}% of weakest correction block (limit ${WORST_BLOCK_BUDGET_PCT}%)${
-                inlayClamped ? " — auto-capped for scan safety" : ""
-              }`
-            : style.ec !== "H"
-              ? "Set Safety level to Max, or switch to 'Behind the code'"
-              : `Inlay ${inlaySafety.reason ?? "exceeds correction budget"}`,
-          pass: okLogo,
-        });
-      } else {
-        const okLogo = style.ec === "H" && area <= INLAY_AREA_SAFE;
-        list.push({
-          label: "Your picture",
-          detail: okLogo
-            ? logoN > 0
-              ? `It uses ${areaPct}% of the code${
-                  area > INLAY_AREA_WARN ? " — getting big, but still fine" : " — a comfy, safe size"
-                }`
-              : "Adding your picture…"
-            : style.ec !== "H"
-              ? "Set Safety level to Max, or switch to 'Behind the code'"
-              : "It covers too much of the code — make the picture smaller",
-          pass: okLogo,
-        });
-      }
+      const areaPct =
+        logoN > 0
+          ? ((logoN * logoN) / (effectiveMatrix.size * effectiveMatrix.size)) * 100
+          : null;
+      const logoSafety = classifyLogoSafety({
+        logoMode: style.logoMode,
+        ec: style.ec,
+        inlaySafety,
+        inlayClamped,
+        areaPct,
+      });
+      list.push({
+        label: "Your picture",
+        detail: logoSafety.message,
+        pass: logoSafety.pass,
+      });
     }
     if (payload.startsWith("http://")) {
       list.push({
