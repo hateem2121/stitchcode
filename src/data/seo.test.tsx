@@ -1,5 +1,6 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { inflateSync } from "node:zlib";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import App from "../App";
@@ -65,6 +66,102 @@ function getTypeKey(type: string | string[]): string {
 
 function escapeRegex(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+interface DecodedPng {
+  width: number;
+  height: number;
+  channels: number;
+  pixels: Uint8Array;
+}
+
+function paethPredictor(a: number, b: number, c: number): number {
+  const p = a + b - c;
+  const pa = Math.abs(p - a);
+  const pb = Math.abs(p - b);
+  const pc = Math.abs(p - c);
+  if (pa <= pb && pa <= pc) return a;
+  if (pb <= pc) return b;
+  return c;
+}
+
+function decodePng(buffer: Buffer): DecodedPng {
+  const signature = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+  expect(buffer.subarray(0, 8).equals(signature)).toBe(true);
+
+  let width = 0;
+  let height = 0;
+  let bitDepth = 0;
+  let colorType = 0;
+  let interlace = 0;
+  const idatChunks: Buffer[] = [];
+
+  let offset = 8;
+  while (offset + 8 <= buffer.length) {
+    const length = buffer.readUInt32BE(offset);
+    const type = buffer.toString("ascii", offset + 4, offset + 8);
+    const dataStart = offset + 8;
+    const dataEnd = dataStart + length;
+    const data = buffer.subarray(dataStart, dataEnd);
+    offset = dataEnd + 4; // skip 4-byte CRC
+
+    if (type === "IHDR") {
+      width = data.readUInt32BE(0);
+      height = data.readUInt32BE(4);
+      bitDepth = data[8];
+      colorType = data[9];
+      interlace = data[12];
+    } else if (type === "IDAT") {
+      idatChunks.push(data);
+    } else if (type === "IEND") {
+      break;
+    }
+  }
+
+  expect(bitDepth).toBe(8);
+  expect(interlace).toBe(0);
+  expect([2, 6]).toContain(colorType);
+
+  const channels = colorType === 6 ? 4 : 3;
+  const stride = width * channels;
+  const raw = inflateSync(Buffer.concat(idatChunks));
+  const pixels = new Uint8Array(height * stride);
+
+  for (let y = 0; y < height; y++) {
+    const filter = raw[y * (stride + 1)];
+    const srcRow = y * (stride + 1) + 1;
+    const dstRow = y * stride;
+
+    for (let i = 0; i < stride; i++) {
+      const value = raw[srcRow + i];
+      const left = i >= channels ? pixels[dstRow + i - channels] : 0;
+      const up = y > 0 ? pixels[dstRow - stride + i] : 0;
+      const upLeft = y > 0 && i >= channels ? pixels[dstRow - stride + i - channels] : 0;
+
+      let recon: number;
+      if (filter === 0) {
+        recon = value;
+      } else if (filter === 1) {
+        recon = (value + left) & 0xff;
+      } else if (filter === 2) {
+        recon = (value + up) & 0xff;
+      } else if (filter === 3) {
+        recon = (value + ((left + up) >> 1)) & 0xff;
+      } else if (filter === 4) {
+        recon = (value + paethPredictor(left, up, upLeft)) & 0xff;
+      } else {
+        throw new Error(`Unsupported PNG filter type: ${filter}`);
+      }
+      pixels[dstRow + i] = recon;
+    }
+  }
+
+  return { width, height, channels, pixels };
+}
+
+function isOgBackgroundPixel(png: DecodedPng, x: number, y: number): boolean {
+  const idx = (y * png.width + x) * png.channels;
+  return png.pixels[idx] === 0x1c && png.pixels[idx + 1] === 0x1c && png.pixels[idx + 2] === 0x1a;
 }
 
 function assertPrintProFeatureCoverage(
@@ -459,6 +556,64 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(files).toContain("!dist/llms-full.txt");
   });
 
+  it("ships an unclipped 1200x630 social preview PNG with complete OpenGraph and Twitter alt text", () => {
+    expect(existsSync(path.join(ROOT, "docs/assets/og-image.svg"))).toBe(true);
+
+    const publicPng = readFileSync(path.join(ROOT, "public/og-image.png"));
+    const docsPng = readFileSync(path.join(ROOT, "docs/assets/og-image.png"));
+    expect(publicPng.equals(docsPng)).toBe(true);
+
+    const decoded = decodePng(publicPng);
+    expect(decoded.width).toBe(1200);
+    expect(decoded.height).toBe(630);
+
+    // Outer 12 px border must contain zero non-background pixels
+    let outerBorderNonBg = 0;
+    for (let y = 0; y < decoded.height; y++) {
+      for (let x = 0; x < decoded.width; x++) {
+        if (x < 12 || x >= decoded.width - 12 || y < 12 || y >= decoded.height - 12) {
+          if (!isOgBackgroundPixel(decoded, x, y)) {
+            outerBorderNonBg++;
+          }
+        }
+      }
+    }
+    expect(outerBorderNonBg).toBe(0);
+
+    // Right margin past the dashed frame (x = 1179..1199) must contain zero non-background pixels
+    let rightPastFrameNonBg = 0;
+    for (let y = 0; y < decoded.height; y++) {
+      for (let x = 1179; x < decoded.width; x++) {
+        if (!isOgBackgroundPixel(decoded, x, y)) {
+          rightPastFrameNonBg++;
+        }
+      }
+    }
+    expect(rightPastFrameNonBg).toBe(0);
+
+    // Inner 48 px safe zone to the left of the right dashed frame (x = 1126..1170)
+    // must remain clear of text or graphics
+    let rightSafeMarginNonBg = 0;
+    for (let y = 30; y < decoded.height - 30; y++) {
+      for (let x = 1126; x <= 1170; x++) {
+        if (!isOgBackgroundPixel(decoded, x, y)) {
+          rightSafeMarginNonBg++;
+        }
+      }
+    }
+    expect(rightSafeMarginNonBg).toBe(0);
+
+    const indexHtml = readFileSync(path.join(ROOT, "index.html"), "utf8");
+    const ogAltMatch = indexHtml.match(/<meta\s+property="og:image:alt"\s+content="([^"]+)"/i);
+    const twitterAltMatch = indexHtml.match(/<meta\s+name="twitter:image:alt"\s+content="([^"]+)"/i);
+    expect(ogAltMatch?.[1]).toBeTruthy();
+    expect(twitterAltMatch?.[1]).toBeTruthy();
+    expect(twitterAltMatch?.[1]).toBe(ogAltMatch?.[1]);
+    expect(ogAltMatch?.[1]).toMatch(/RUN STITCHCODE/);
+    expect(ogAltMatch?.[1]).toMatch(/offline/i);
+    expect(ogAltMatch?.[1]).toMatch(/QR Code Studio/i);
+  });
+
   it("validates built dist/ SEO artifacts when present", () => {
     const distIndex = path.join(ROOT, "dist/index.html");
     if (!existsSync(distIndex)) {
@@ -473,6 +628,12 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
 
     const parsed = JSON.parse(matches[0][1]) as JsonLdGraph;
     assertValidJsonLdGraph(parsed, PACKAGE_JSON.version, DEFAULT_SITE_URL);
+
+    const distOgPng = readFileSync(path.join(ROOT, "dist/og-image.png"));
+    const publicOgPng = readFileSync(path.join(ROOT, "public/og-image.png"));
+    expect(distOgPng.equals(publicOgPng)).toBe(true);
+    expect(html).toMatch(/<meta\s+property="og:image:alt"\s+content="[^"]*RUN STITCHCODE[^"]*"/i);
+    expect(html).toMatch(/<meta\s+name="twitter:image:alt"\s+content="[^"]*RUN STITCHCODE[^"]*"/i);
 
     const distSitemap = readFileSync(path.join(ROOT, "dist/sitemap.xml"), "utf8");
     expect(distSitemap).toContain(`<loc>${DEFAULT_SITE_URL}</loc>`);
