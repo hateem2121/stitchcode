@@ -788,4 +788,82 @@ describe("App component & progressive disclosure", () => {
       expect(bgInput.value).toBe("#ffffff");
     });
   }, 15_000);
+
+  it("opens compact theme popover, switches themes, supports keyboard navigation, and restores focus on Escape and outside click", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    // Brand link is protected against shrinking/truncation
+    const brandLink = document.querySelector('header a[href="#top"]') as HTMLElement;
+    expect(brandLink).not.toBeNull();
+    expect(brandLink).toHaveClass("shrink-0");
+    expect(brandLink.querySelector(".truncate")).toBeNull();
+
+    // Header and MobilePreviewBar expose landscape unpinning and exact sticky offsets
+    const header = document.querySelector("header") as HTMLElement;
+    expect(header.className).toContain("[@media(max-height:450px)]:static");
+    const mobileBar = screen.getByTestId("mobile-preview-bar");
+    expect(mobileBar.className).toContain("top-[57px]");
+    expect(mobileBar.className).toContain("sm:top-[61px]");
+    expect(mobileBar.className).toContain("[@media(max-height:500px)]:static");
+
+    // Compact theme trigger has aria-expanded and aria-controls
+    const trigger = screen.getByRole("button", { name: /^Color theme:/i });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    const controlsId = trigger.getAttribute("aria-controls");
+    expect(controlsId).toBeTruthy();
+
+    // Open popover and verify all 6 themes + Surprise me are listed
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const menu = document.getElementById(controlsId!);
+    expect(menu).not.toBeNull();
+    expect(menu).toHaveAttribute("role", "menu");
+
+    const themeOptions = screen.getAllByRole("menuitemradio");
+    expect(themeOptions).toHaveLength(6);
+    expect(screen.getByRole("menuitemradio", { name: "Comelea Alpine" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    expect(screen.getByRole("menuitem", { name: /Surprise me/i })).toBeInTheDocument();
+
+    // Selecting a theme updates data-theme, persists to localStorage, closes popover, and restores focus
+    await user.click(screen.getByRole("menuitemradio", { name: "Charcoal & Coral" }));
+    expect(document.documentElement.dataset.theme).toBe("charcoal");
+    expect(window.localStorage.getItem("stitchcode:theme")).toBe("charcoal");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(trigger);
+
+    // Keyboard open with ArrowDown, navigate with ArrowDown/End/Home, dismiss with Escape -> focus returns
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const openMenu = document.getElementById(controlsId!)!;
+    const firstOption = screen.getByRole("menuitemradio", { name: "Comelea Alpine" });
+    const shuffleOption = screen.getByRole("menuitem", { name: /Surprise me/i });
+
+    fireEvent.keyDown(openMenu, { key: "End" });
+    expect(document.activeElement).toBe(shuffleOption);
+    fireEvent.keyDown(openMenu, { key: "Home" });
+    expect(document.activeElement).toBe(firstOption);
+    fireEvent.keyDown(openMenu, { key: "Escape" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(trigger);
+
+    // Surprise me switches away from charcoal and restores focus
+    await user.click(trigger);
+    await user.click(screen.getByRole("menuitem", { name: /Surprise me/i }));
+    expect(document.documentElement.dataset.theme).not.toBe("charcoal");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(trigger);
+
+    // Clicking outside closes the popover and restores focus to trigger
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    await user.click(document.body);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(document.activeElement).toBe(trigger);
+  }, 15_000);
 });
