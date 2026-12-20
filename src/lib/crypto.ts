@@ -56,25 +56,28 @@ function bytesToB64(bytes: Uint8Array): string {
   return btoa(binary);
 }
 
-function b64ToBytes(b64: string): Uint8Array {
+function b64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(b64);
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
   return out;
 }
 
-async function aesKey(raw: Uint8Array): Promise<CryptoKey> {
-  return crypto.subtle.importKey("raw", raw as unknown as ArrayBuffer, ENC, false, [
+async function aesKey(raw: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
+  return crypto.subtle.importKey("raw", raw, ENC, false, [
     "encrypt",
     "decrypt",
   ]);
 }
 
 /** AES-GCM encrypt → iv | ciphertext+tag */
-async function sealBytes(key: CryptoKey, plain: Uint8Array): Promise<Uint8Array> {
+async function sealBytes(
+  key: CryptoKey,
+  plain: Uint8Array<ArrayBuffer>,
+): Promise<Uint8Array<ArrayBuffer>> {
   const iv = crypto.getRandomValues(new Uint8Array(IV_LEN));
   const ct = new Uint8Array(
-    await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain as unknown as ArrayBuffer),
+    await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, plain),
   );
   const out = new Uint8Array(iv.length + ct.length);
   out.set(iv, 0);
@@ -83,35 +86,38 @@ async function sealBytes(key: CryptoKey, plain: Uint8Array): Promise<Uint8Array>
 }
 
 /** AES-GCM decrypt of sealBytes() output; throws on auth failure */
-async function unsealBytes(key: CryptoKey, packed: Uint8Array): Promise<Uint8Array> {
+async function unsealBytes(
+  key: CryptoKey,
+  packed: Uint8Array<ArrayBuffer>,
+): Promise<Uint8Array<ArrayBuffer>> {
   if (packed.byteLength <= IV_LEN) throw new Error("Ciphertext too short");
   const iv = packed.subarray(0, IV_LEN);
   const ct = packed.subarray(IV_LEN);
   const plain = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: iv as unknown as ArrayBuffer },
+    { name: "AES-GCM", iv },
     key,
-    ct as unknown as ArrayBuffer,
+    ct,
   );
   return new Uint8Array(plain);
 }
 
 /** AES-GCM encrypt → base64(iv | ciphertext+tag) */
-async function seal(key: CryptoKey, plain: Uint8Array): Promise<string> {
+async function seal(key: CryptoKey, plain: Uint8Array<ArrayBuffer>): Promise<string> {
   return bytesToB64(await sealBytes(key, plain));
 }
 
 /** AES-GCM decrypt of seal() output; throws on auth failure */
-async function unseal(key: CryptoKey, packed: string): Promise<Uint8Array> {
+async function unseal(key: CryptoKey, packed: string): Promise<Uint8Array<ArrayBuffer>> {
   return unsealBytes(key, b64ToBytes(packed));
 }
 
 /** passphrase → wrapping key: PBKDF2(600k) → HKDF-SHA256 (domain-separated).
  *  HKDF keys can't be derived directly from PBKDF2 (not in the spec's allowed
  *  derivedKeyAlgorithm set) — go through raw bits instead. */
-async function passphraseToKek(pass: string, salt: Uint8Array): Promise<CryptoKey> {
+async function passphraseToKek(pass: string, salt: Uint8Array<ArrayBuffer>): Promise<CryptoKey> {
   const material = await crypto.subtle.importKey(
     "raw",
-    new TextEncoder().encode(pass) as unknown as ArrayBuffer,
+    new TextEncoder().encode(pass),
     "PBKDF2",
     false,
     ["deriveBits"],
@@ -120,7 +126,7 @@ async function passphraseToKek(pass: string, salt: Uint8Array): Promise<CryptoKe
     {
       name: "PBKDF2",
       hash: "SHA-256",
-      salt: salt as unknown as ArrayBuffer,
+      salt,
       iterations: PBKDF2_ITERATIONS,
     },
     material,
@@ -131,8 +137,8 @@ async function passphraseToKek(pass: string, salt: Uint8Array): Promise<CryptoKe
     {
       name: "HKDF",
       hash: "SHA-256",
-      salt: salt as unknown as ArrayBuffer,
-      info: HKDF_INFO as unknown as ArrayBuffer,
+      salt,
+      info: HKDF_INFO,
     },
     intermediate,
     ENC,
@@ -290,6 +296,13 @@ interface BlobRecord {
   ct: Uint8Array | string;
 }
 
+function isArrayBuffer(value: unknown): value is ArrayBuffer {
+  return (
+    value instanceof ArrayBuffer ||
+    Object.prototype.toString.call(value) === "[object ArrayBuffer]"
+  );
+}
+
 function isCiphertextPayload(
   ct: unknown,
 ): ct is Uint8Array | ArrayBufferView | ArrayBuffer | string {
@@ -297,7 +310,7 @@ function isCiphertextPayload(
     typeof ct === "string" ||
     ct instanceof Uint8Array ||
     ArrayBuffer.isView(ct) ||
-    ct instanceof ArrayBuffer
+    isArrayBuffer(ct)
   );
 }
 
@@ -310,18 +323,29 @@ function isBlobRecord(value: unknown): value is BlobRecord {
   );
 }
 
-async function unsealBlobCt(key: CryptoKey, ct: unknown): Promise<Uint8Array> {
+function toArrayBufferBytes(view: ArrayBufferView): Uint8Array<ArrayBuffer> {
+  if (view.buffer instanceof ArrayBuffer) {
+    return new Uint8Array(view.buffer, view.byteOffset, view.byteLength);
+  }
+  const copy = new Uint8Array(view.byteLength);
+  copy.set(new Uint8Array(view.buffer, view.byteOffset, view.byteLength));
+  return copy;
+}
+
+async function unsealBlobCt(key: CryptoKey, ct: unknown): Promise<Uint8Array<ArrayBuffer>> {
   if (typeof ct === "string") {
     return unseal(key, ct);
   }
-  if (ct instanceof Uint8Array) {
-    return unsealBytes(key, ct);
-  }
   if (ArrayBuffer.isView(ct)) {
-    return unsealBytes(key, new Uint8Array(ct.buffer, ct.byteOffset, ct.byteLength));
+    return unsealBytes(key, toArrayBufferBytes(ct));
   }
   if (ct instanceof ArrayBuffer) {
     return unsealBytes(key, new Uint8Array(ct));
+  }
+  if (isArrayBuffer(ct)) {
+    const copy = new Uint8Array(ct.byteLength);
+    copy.set(new Uint8Array(ct));
+    return unsealBytes(key, copy);
   }
   throw new Error("Invalid ciphertext payload");
 }
@@ -330,7 +354,7 @@ export type VaultStatus = "ready" | "locked";
 
 /* session cache — the DEK material, derived/imported once per session */
 let sessionDek: CryptoKey | null = null;
-let sessionDekRaw: Uint8Array | null = null;
+let sessionDekRaw: Uint8Array<ArrayBuffer> | null = null;
 let vaultState: VaultStatus = "ready";
 let wrapMode: WrapMeta["mode"] = "device";
 let opened = false;
@@ -340,7 +364,7 @@ export function isPassphraseProtected(): boolean {
   return wrapMode === "passphrase";
 }
 
-function getDeviceWrapKey(): Uint8Array {
+function getDeviceWrapKey(): Uint8Array<ArrayBuffer> {
   const existing = localStorage.getItem(DEVICE_WRAP_KEY_LS);
   if (existing) {
     try {
@@ -354,7 +378,7 @@ function getDeviceWrapKey(): Uint8Array {
   return fresh;
 }
 
-async function cacheDek(raw: Uint8Array): Promise<void> {
+async function cacheDek(raw: Uint8Array<ArrayBuffer>): Promise<void> {
   sessionDekRaw = raw;
   sessionDek = await aesKey(raw);
 }
@@ -391,10 +415,7 @@ async function legacyBlobPassword(): Promise<string> {
     location.hostname,
   ].join("|");
   const digest = new Uint8Array(
-    await crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(parts) as unknown as ArrayBuffer,
-    ),
+    await crypto.subtle.digest("SHA-256", new TextEncoder().encode(parts)),
   );
   return bytesToB64(digest);
 }
@@ -407,7 +428,7 @@ async function legacyDecrypt(blobB64: string, password: string): Promise<string>
   const ct = raw.slice(28);
   const material = await crypto.subtle.importKey(
     "raw",
-    new TextEncoder().encode(password) as unknown as ArrayBuffer,
+    new TextEncoder().encode(password),
     "PBKDF2",
     false,
     ["deriveKey"],
@@ -416,7 +437,7 @@ async function legacyDecrypt(blobB64: string, password: string): Promise<string>
     {
       name: "PBKDF2",
       hash: "SHA-256",
-      salt: salt as unknown as ArrayBuffer,
+      salt,
       iterations: 350_000,
     },
     material,
@@ -425,9 +446,9 @@ async function legacyDecrypt(blobB64: string, password: string): Promise<string>
     ["encrypt", "decrypt"],
   );
   const plain = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: iv as unknown as ArrayBuffer },
+    { name: "AES-GCM", iv },
     key,
-    ct as unknown as ArrayBuffer,
+    ct,
   );
   return new TextDecoder().decode(plain);
 }

@@ -41,7 +41,7 @@ export function rgbOps(hex: string): string {
 }
 
 /** Encode a Latin-1 string to raw single-byte `Uint8Array`. */
-export function toLatin1Bytes(str: string): Uint8Array {
+export function toLatin1Bytes(str: string): Uint8Array<ArrayBuffer> {
   const bytes = new Uint8Array(str.length);
   for (let i = 0; i < str.length; i++) bytes[i] = str.charCodeAt(i) & 0xff;
   return bytes;

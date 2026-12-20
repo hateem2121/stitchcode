@@ -230,9 +230,7 @@ export function PreviewPanel({
         widthMm: safePdfWidthMm,
         cropMarks: style.pdfCropMarks,
       });
-      const copy = new Uint8Array(pdfBytes.byteLength);
-      copy.set(pdfBytes);
-      downloadBlob(new Blob([copy], { type: "application/pdf" }), `${filenameBase}.pdf`);
+      downloadBlob(new Blob([pdfBytes], { type: "application/pdf" }), `${filenameBase}.pdf`);
       toast(
         "success",
         `Vector PDF saved at ${safePdfWidthMm} mm${style.pdfCropMarks ? " + crop marks" : ""}`,
@@ -249,9 +247,7 @@ export function PreviewPanel({
         widthMm: safePdfWidthMm,
         cropMarks: style.pdfCropMarks,
       });
-      const copy = new Uint8Array(epsBytes.byteLength);
-      copy.set(epsBytes);
-      downloadBlob(new Blob([copy], { type: "application/postscript" }), `${filenameBase}.eps`);
+      downloadBlob(new Blob([epsBytes], { type: "application/postscript" }), `${filenameBase}.eps`);
       toast(
         "success",
         `Vector EPS saved at ${safePdfWidthMm} mm${style.pdfCropMarks ? " + crop marks" : ""}`,

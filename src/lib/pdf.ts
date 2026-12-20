@@ -71,7 +71,7 @@ export function renderPDF(
   m: QRMatrix,
   o: QRRenderOptions,
   pdfOpts: VectorPrintOptions,
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   const { stream, geometry } = buildVectorPrintStream(
     m,
     o,
