@@ -418,6 +418,42 @@ describe("PreviewPanel component", () => {
     revokeUrlSpy.mockRestore();
   });
 
+  it("scopes sticky positioning to lg+ and structures card with scrollable body and pinned export dock", () => {
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          setStyle={vi.fn()}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+          proMode
+        />
+      </ToastProvider>,
+    );
+
+    const previewCard = document.getElementById("preview");
+    expect(previewCard).not.toBeNull();
+    expect(previewCard).toHaveClass("flex", "flex-col");
+
+    const wrapper = previewCard!.parentElement!;
+    expect(wrapper).toHaveClass("lg:sticky", "lg:top-[92px]");
+    expect(wrapper).not.toHaveClass("sticky");
+
+    const scrollBody = screen.getByTestId("preview-scroll-body");
+    expect(scrollBody).toHaveClass("flex-1", "min-h-0", "overflow-y-auto", "overscroll-contain");
+
+    const exportDock = screen.getByTestId("preview-export-dock");
+    expect(exportDock).toHaveClass("shrink-0");
+    expect(exportDock).toContainElement(screen.getByRole("button", { name: /Save image/i }));
+    expect(exportDock).toContainElement(screen.getByRole("button", { name: /Save SVG/i }));
+    expect(exportDock).toContainElement(screen.getByRole("button", { name: /Save PDF/i }));
+    expect(exportDock).toContainElement(screen.getByRole("button", { name: /Save EPS/i }));
+  });
+
   it("clamps custom print width to [20, 300] mm on blur and Enter in Print Pro mode", () => {
     let currentStyle = { ...DEFAULT_STYLE };
     const setStyle = vi.fn((fn: (s: typeof DEFAULT_STYLE) => typeof DEFAULT_STYLE) => {

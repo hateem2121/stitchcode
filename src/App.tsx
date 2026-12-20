@@ -23,6 +23,11 @@ import { RecentBuilds } from "./components/RecentBuilds";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
 import { usePrefersReducedMotion } from "./lib/usePrefersReducedMotion";
+import {
+  useScanVerification,
+  type ScanVerification,
+  type SubstrateId,
+} from "./lib/useScanVerification";
 import { Anatomy, Checklist, FAQ } from "./components/Sections";
 import {
   openVault,
@@ -357,12 +362,14 @@ function MobilePreviewBar({
   logoGrid,
   logoN,
   hasValidationErrors,
+  verification,
 }: {
   matrix: QRMatrix | null;
   style: StyleState;
   logoGrid: Uint8Array | null;
   logoN: number;
   hasValidationErrors: boolean;
+  verification: ScanVerification;
 }) {
   const reduced = usePrefersReducedMotion();
   const effectiveMatrix = hasValidationErrors ? null : matrix;
@@ -373,10 +380,53 @@ function MobilePreviewBar({
       style,
       logoGrid,
       logoN,
-      style.transparentBg ? "#ffffff" : style.bg,
+      style.transparentBg ? "transparent" : style.bg,
     );
     return sanitizeSvg(renderSVG(effectiveMatrix, opts, 96));
   }, [effectiveMatrix, style, logoGrid, logoN]);
+
+  const status = useMemo(() => {
+    if (hasValidationErrors || !effectiveMatrix) {
+      return {
+        textClass: "text-danger",
+        dotClass: "bg-danger",
+        label: "fix errors",
+      };
+    }
+    if (verification.passed < verification.checks.length) {
+      return {
+        textClass: "text-warn",
+        dotClass: "bg-warn",
+        label: "check notes",
+      };
+    }
+    if (verification.decode?.status === "testing") {
+      return {
+        textClass: "text-warn",
+        dotClass: "bg-warn pulse-dot",
+        label: "checking...",
+      };
+    }
+    if (verification.verified) {
+      return {
+        textClass: "text-ok",
+        dotClass: "bg-ok",
+        label: "ready to scan",
+      };
+    }
+    return {
+      textClass: "text-warn",
+      dotClass: "bg-warn",
+      label: "check notes",
+    };
+  }, [
+    hasValidationErrors,
+    effectiveMatrix,
+    verification.passed,
+    verification.checks.length,
+    verification.decode?.status,
+    verification.verified,
+  ]);
 
   const jumpToPreview = () => {
     document
@@ -393,7 +443,10 @@ function MobilePreviewBar({
     >
       <div className="flex min-w-0 items-center gap-2.5">
         <div
-          className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[6px] border border-ink bg-white p-0.5"
+          data-testid="mobile-preview-thumb"
+          className={`flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[6px] border border-ink p-0.5 ${
+            style.transparentBg ? "bg-checkerboard" : "bg-white"
+          }`}
           style={effectiveMatrix && !style.transparentBg ? { background: style.bg } : undefined}
         >
           {effectiveMatrix && thumbSvg ? (
@@ -411,19 +464,14 @@ function MobilePreviewBar({
             Live QR preview
           </span>
           <span
-            className={`mt-0.5 flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.08em] ${
-              hasValidationErrors || !effectiveMatrix ? "text-danger" : "text-ok"
-            }`}
+            data-testid="mobile-preview-status"
+            className={`mt-0.5 flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.08em] ${status.textClass}`}
           >
             <span
-              className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                hasValidationErrors || !effectiveMatrix ? "bg-danger" : "bg-ok"
-              }`}
+              className={`h-1.5 w-1.5 shrink-0 rounded-full ${status.dotClass}`}
               aria-hidden="true"
             />
-            <span className="truncate">
-              {hasValidationErrors || !effectiveMatrix ? "fix errors" : "ready to scan"}
-            </span>
+            <span className="truncate">{status.label}</span>
           </span>
         </div>
       </div>
@@ -463,6 +511,7 @@ function Workbench() {
   const [type, setType] = useState<QRType>("url");
   const [forms, setForms] = useState<FormState>(DEFAULT_FORMS);
   const [style, setStyle] = useState<StyleState>(DEFAULT_STYLE);
+  const [substrate, setSubstrate] = useState<SubstrateId>("white");
 
   const proMode = studioMode === "pro";
 
@@ -598,6 +647,19 @@ function Workbench() {
     matrix && logoN > 0
       ? Math.round(((logoN * logoN) / (matrix.size * matrix.size)) * 100)
       : null;
+
+  /* shared live scan verification state read by both PreviewPanel and MobilePreviewBar */
+  const verification = useScanVerification({
+    payload,
+    matrix: validationErrors.length > 0 ? null : matrix,
+    style,
+    logoGrid,
+    logoN,
+    substrate,
+    inlaySafety,
+    inlayClamped,
+    enabled: !(proMode && workspace === "batch"),
+  });
 
   /* autosave history (debounced). The updater is PURE — ids and timestamps
      are created outside it, and persistence happens in the effect below. */
@@ -795,6 +857,7 @@ function Workbench() {
                 logoGrid={logoGrid}
                 logoN={logoN}
                 hasValidationErrors={validationErrors.length > 0}
+                verification={verification}
               />
               {/* on desktop the live proof sits side-by-side with content & style controls */}
               <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
@@ -831,6 +894,9 @@ function Workbench() {
                     validationErrors={validationErrors}
                     onAutoFix={autoFix}
                     proMode={proMode}
+                    substrate={substrate}
+                    onSubstrateChange={setSubstrate}
+                    verification={verification}
                   />
                 </div>
               </div>

@@ -431,15 +431,48 @@ describe("App component & progressive disclosure", () => {
     }
   }, 15_000);
 
-  it("renders compact mobile preview bar with live status updates and jump-to-preview action", async () => {
+  it("renders compact mobile preview bar with synced live status updates, checkerboard transparency, and jump-to-preview action", async () => {
     const user = userEvent.setup();
+    const styleMod = await import("./lib/style");
+    const decodeSpy = vi
+      .spyOn(styleMod, "verifyQRCanvasDecode")
+      .mockResolvedValue({ status: "pass", ms: 12 });
+
     render(<App />);
     await act(async () => {});
 
     const bar = screen.getByTestId("mobile-preview-bar");
+    const status = screen.getByTestId("mobile-preview-status");
+    const thumb = screen.getByTestId("mobile-preview-thumb");
     expect(bar).toBeInTheDocument();
-    expect(bar).toHaveTextContent(/ready to scan/i);
     expect(bar.querySelector("svg")).not.toBeNull();
+
+    // Immediately on mount while debounced decode runs, shows warning "checking..."
+    expect(status).toHaveTextContent(/checking\.\.\./i);
+    expect(status).toHaveClass("text-warn");
+
+    // Once decode passes and all scan checks pass, transitions to green "ready to scan"
+    await waitFor(
+      () => {
+        expect(status).toHaveTextContent(/ready to scan/i);
+        expect(status).toHaveClass("text-ok");
+      },
+      { timeout: 2500 },
+    );
+    expect(decodeSpy).toHaveBeenCalled();
+
+    // Enabling Transparent paper applies bg-checkerboard to the mobile thumbnail
+    expect(thumb).toHaveClass("bg-white");
+    expect(thumb).not.toHaveClass("bg-checkerboard");
+    await user.click(screen.getByLabelText(/transparent paper/i));
+    expect(thumb).toHaveClass("bg-checkerboard");
+    expect(thumb).not.toHaveClass("bg-white");
+
+    // Low-contrast white ink on white paper immediately switches to warning "check notes"
+    const fgInput = screen.getByLabelText("Code colour hex value");
+    fireEvent.change(fgInput, { target: { value: "#ffffff" } });
+    expect(status).toHaveTextContent(/check notes/i);
+    expect(status).toHaveClass("text-warn");
 
     // Clicking jump button scrolls smoothly to #preview
     const previewEl = document.getElementById("preview");
@@ -449,9 +482,10 @@ describe("App component & progressive disclosure", () => {
     await user.click(screen.getByRole("button", { name: /jump to qr preview and export/i }));
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
 
-    // Switching to invalid Wi-Fi updates mobile bar status to "fix errors"
+    // Switching to invalid Wi-Fi updates mobile bar status to danger "fix errors"
     await user.click(screen.getByRole("tab", { name: /wi-fi/i }));
-    expect(bar).toHaveTextContent(/fix errors/i);
+    expect(status).toHaveTextContent(/fix errors/i);
+    expect(status).toHaveClass("text-danger");
 
     // Switching to Batch CSV hides the single-code mobile preview bar
     await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
