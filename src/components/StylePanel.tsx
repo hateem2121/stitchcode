@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { ArrowDownUp, Check, Upload, Trash2, TriangleAlert, Palette, Sparkles } from "lucide-react";
 import type { ECLevel, DotStyle, CornerStyle, LogoEdge, FrameStyle } from "../lib/qr";
-import { contrastRatio, EC_INFO, frameCaptionInk, INLAY_AREA_SAFE, INLAY_AREA_WARN, isValidHex } from "../lib/qr";
+import { contrastRatio, EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN, resolveFrameColors } from "../lib/qr";
 import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
 import { sanitizePdfText } from "../lib/pdf";
 import {
@@ -498,15 +498,14 @@ export function StylePanel({
                 ]}
               />
               {style.frameStyle !== "none" && (() => {
-                const effectiveFrameFill =
-                  style.frameColor && isValidHex(style.frameColor) ? style.frameColor : style.fg;
                 const effectiveBg = style.transparentBg ? "transparent" : style.bg;
-                const autoCaptionInk = frameCaptionInk(effectiveFrameFill, effectiveBg);
+                const { fill: effectiveFrameFill, ink: effectiveCaptionInk } = resolveFrameColors({
+                  fg: style.fg,
+                  bg: effectiveBg,
+                  frameColor: style.frameColor,
+                  frameTextColor: style.frameTextColor,
+                });
                 const isAutoCaption = style.frameTextColor === null;
-                const effectiveCaptionInk =
-                  style.frameTextColor && isValidHex(style.frameTextColor)
-                    ? style.frameTextColor
-                    : autoCaptionInk;
                 const frameContrast = contrastRatio(effectiveFrameFill, effectiveCaptionInk);
                 const lowContrast = frameContrast < 4.5;
                 const normalizedCaption = style.frameText.trim().toUpperCase();
