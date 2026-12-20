@@ -3,7 +3,7 @@
  * exports. Keeps level-6 DEFLATE compression off the main UI thread while preserving
  * exact ZIP output and supporting bounded backpressure via per-entry `ack` replies.
  */
-import { Zip, ZipDeflate, ZipPassThrough } from "fflate";
+import { createBatchZipStream, type BatchZipStream } from "./batchZipStream";
 
 export type BatchZipWorkerRequest =
   | { type: "init" }
@@ -23,16 +23,11 @@ interface WorkerGlobalScopeLike {
 
 const scope = globalThis as unknown as WorkerGlobalScopeLike;
 
-let zipStream: Zip | null = null;
-let chunks: Uint8Array[] = [];
-let totalZipBytes = 0;
-let zipError: Error | null = null;
+let zipStream: BatchZipStream | null = null;
 
 function resetStream(): void {
+  zipStream?.reset();
   zipStream = null;
-  chunks = [];
-  totalZipBytes = 0;
-  zipError = null;
 }
 
 function postWorkerError(err: unknown): void {
@@ -47,16 +42,7 @@ scope.onmessage = (event: MessageEvent<BatchZipWorkerRequest>) => {
 
   if (msg.type === "init") {
     resetStream();
-    zipStream = new Zip((err, chunk) => {
-      if (err) {
-        zipError = err;
-        return;
-      }
-      if (chunk.byteLength > 0) {
-        chunks.push(chunk);
-        totalZipBytes += chunk.byteLength;
-      }
-    });
+    zipStream = createBatchZipStream();
     return;
   }
 
@@ -72,13 +58,7 @@ scope.onmessage = (event: MessageEvent<BatchZipWorkerRequest>) => {
     }
     try {
       const bytes = new Uint8Array(msg.data);
-      const entry =
-        msg.mode === "deflate"
-          ? new ZipDeflate(msg.name, { level: 6 })
-          : new ZipPassThrough(msg.name);
-      zipStream.add(entry);
-      entry.push(bytes, true);
-      if (zipError) throw zipError;
+      zipStream.add(msg.name, bytes, msg.mode);
       scope.postMessage({ type: "ack", id: msg.id });
     } catch (err) {
       postWorkerError(err);
@@ -92,14 +72,7 @@ scope.onmessage = (event: MessageEvent<BatchZipWorkerRequest>) => {
       return;
     }
     try {
-      zipStream.end();
-      if (zipError) throw zipError;
-      const out = new Uint8Array(totalZipBytes);
-      let offset = 0;
-      for (const chunk of chunks) {
-        out.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
+      const out = zipStream.finish();
       resetStream();
       scope.postMessage({ type: "done", buffer: out.buffer }, [out.buffer]);
     } catch (err) {

@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from "vitest";
-import { Zip, ZipDeflate, ZipPassThrough, unzipSync, strFromU8 } from "fflate";
+import { Zip, unzipSync, strFromU8, strToU8 } from "fflate";
+import { createBatchZipStream, type BatchZipStream } from "./batchZipStream";
 import { DEFAULT_STYLE } from "./style";
 import { validateGs1Fields } from "./payloads";
 import * as decodeMod from "./decode";
@@ -481,9 +482,7 @@ describe("batch.ts", () => {
         pendingAcks: number[] = [];
         url: URL | string;
         workerOptions?: WorkerOptions;
-        private zipStream: Zip | null = null;
-        private chunks: Uint8Array[] = [];
-        private totalBytes = 0;
+        private zipStream: BatchZipStream | null = null;
         private addCount = 0;
 
         constructor(url: URL | string, opts?: WorkerOptions) {
@@ -515,21 +514,14 @@ describe("batch.ts", () => {
           this.posted.push({ message, transfer });
 
           if (message.type === "init") {
-            this.chunks = [];
-            this.totalBytes = 0;
-            this.zipStream = new Zip((_err, chunk) => {
-              if (chunk.byteLength > 0) {
-                this.chunks.push(chunk);
-                this.totalBytes += chunk.byteLength;
-              }
-            });
+            this.zipStream?.reset();
+            this.zipStream = createBatchZipStream();
             return;
           }
 
           if (message.type === "abort") {
+            this.zipStream?.reset();
             this.zipStream = null;
-            this.chunks = [];
-            this.totalBytes = 0;
             return;
           }
 
@@ -554,12 +546,7 @@ describe("batch.ts", () => {
 
             if (this.zipStream) {
               const bytes = new Uint8Array(message.data);
-              const entry =
-                message.mode === "deflate"
-                  ? new ZipDeflate(message.name, { level: 6 })
-                  : new ZipPassThrough(message.name);
-              this.zipStream.add(entry);
-              entry.push(bytes, true);
+              this.zipStream.add(message.name, bytes, message.mode);
             }
 
             if (options?.manualAck) {
@@ -578,15 +565,8 @@ describe("batch.ts", () => {
           if (message.type === "end") {
             queueMicrotask(() => {
               if (this.terminated || !this.zipStream) return;
-              this.zipStream.end();
-              const out = new Uint8Array(this.totalBytes);
-              let offset = 0;
-              for (const chunk of this.chunks) {
-                out.set(chunk, offset);
-                offset += chunk.byteLength;
-              }
+              const out = this.zipStream.finish();
               this.zipStream = null;
-              this.chunks = [];
               this.onmessage?.({
                 data: { type: "done", buffer: out.buffer },
               } as MessageEvent<BatchZipWorkerResponse>);
@@ -866,6 +846,298 @@ describe("batch.ts", () => {
         expect(Object.keys(entries).sort()).toEqual(["fallback-2.svg", "manifest.csv"]);
       } finally {
         vi.unstubAllGlobals();
+      }
+    });
+  });
+
+  describe("createBatchZipStream", () => {
+    it("streams deflated and stored entries into a tight Uint8Array<ArrayBuffer>", () => {
+      const stream = createBatchZipStream();
+      const textPayload = strToU8("hello ".repeat(40));
+      const binaryPayload = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+
+      stream.addDeflated("notes.txt", textPayload);
+      stream.addStored("image.png", binaryPayload);
+
+      const zip = stream.finish();
+      expect(zip).toBeInstanceOf(Uint8Array);
+      expect(zip.buffer).toBeInstanceOf(ArrayBuffer);
+      expect(zip.byteOffset).toBe(0);
+      expect(zip.byteLength).toBe(zip.buffer.byteLength);
+
+      const entries = unzipSync(zip);
+      expect(Object.keys(entries).sort()).toEqual(["image.png", "notes.txt"]);
+      expect(strFromU8(entries["notes.txt"])).toBe("hello ".repeat(40));
+      expect(Array.from(entries["image.png"])).toEqual(Array.from(binaryPayload));
+
+      // Verify compression method in ZIP Central Directory headers: 8 = deflate, 0 = store
+      const view = new DataView(zip.buffer);
+      let eocd = -1;
+      for (let i = zip.byteLength - 22; i >= 0; i--) {
+        if (view.getUint32(i, true) === 0x06054b50) {
+          eocd = i;
+          break;
+        }
+      }
+      expect(eocd).toBeGreaterThanOrEqual(0);
+      const entryCount = view.getUint16(eocd + 10, true);
+      let pos = view.getUint32(eocd + 16, true);
+      const methods: Record<string, number> = {};
+      for (let i = 0; i < entryCount; i++) {
+        expect(view.getUint32(pos, true)).toBe(0x02014b50);
+        const method = view.getUint16(pos + 10, true);
+        const nameLen = view.getUint16(pos + 28, true);
+        const extraLen = view.getUint16(pos + 30, true);
+        const commentLen = view.getUint16(pos + 32, true);
+        const name = strFromU8(zip.subarray(pos + 46, pos + 46 + nameLen));
+        methods[name] = method;
+        pos += 46 + nameLen + extraLen + commentLen;
+      }
+      expect(methods["notes.txt"]).toBe(8);
+      expect(methods["image.png"]).toBe(0);
+    });
+
+    it("resets stream state on reset() and finish()", () => {
+      const stream = createBatchZipStream();
+      stream.addDeflated("a.txt", strToU8("abc"));
+      stream.reset();
+
+      expect(() => stream.addDeflated("b.txt", strToU8("def"))).toThrow(
+        "ZIP stream is not initialized",
+      );
+      expect(() => stream.addStored("c.bin", new Uint8Array([1, 2]))).toThrow(
+        "ZIP stream is not initialized",
+      );
+      expect(() => stream.finish()).toThrow("ZIP stream is not initialized");
+
+      const finished = createBatchZipStream();
+      finished.addStored("only.bin", new Uint8Array([9, 8, 7]));
+      const zip = finished.finish();
+      expect(Array.from(unzipSync(zip)["only.bin"])).toEqual([9, 8, 7]);
+      expect(() => finished.finish()).toThrow("ZIP stream is not initialized");
+    });
+
+    it("propagates errors reported by the fflate.Zip callback on add and finish", async () => {
+      vi.resetModules();
+      try {
+        let failOnEnd = false;
+        vi.doMock("fflate", () => {
+          class FakeZip {
+            private cb: (err: Error | null, data: Uint8Array, final: boolean) => void;
+            constructor(cb: (err: Error | null, data: Uint8Array, final: boolean) => void) {
+              this.cb = cb;
+            }
+            add(entry: { ondata?: (err: Error | null, data: Uint8Array, final: boolean) => void }) {
+              entry.ondata = (err, data, final) => {
+                this.cb(err, data, final);
+              };
+            }
+            end() {
+              if (failOnEnd) {
+                this.cb(new Error("Simulated ZIP end failure"), new Uint8Array(0), true);
+              }
+            }
+          }
+          class FakeEntry {
+            ondata?: (err: Error | null, data: Uint8Array, final: boolean) => void;
+            push() {
+              if (!failOnEnd) {
+                this.ondata?.(new Error("Simulated ZIP entry failure"), new Uint8Array(0), true);
+              }
+            }
+          }
+          return {
+            Zip: FakeZip,
+            ZipDeflate: FakeEntry,
+            ZipPassThrough: FakeEntry,
+          };
+        });
+
+        const { createBatchZipStream: createMockedStream } = await import("./batchZipStream");
+
+        const addFailStream = createMockedStream();
+        expect(() => addFailStream.addDeflated("bad.svg", new Uint8Array([1, 2, 3]))).toThrow(
+          "Simulated ZIP entry failure",
+        );
+
+        failOnEnd = true;
+        const endFailStream = createMockedStream();
+        endFailStream.addStored("ok.png", new Uint8Array([4, 5, 6]));
+        expect(() => endFailStream.finish()).toThrow("Simulated ZIP end failure");
+      } finally {
+        vi.doUnmock("fflate");
+        vi.resetModules();
+      }
+    });
+  });
+
+  describe("batchZip.worker message flow", () => {
+    interface WorkerScopeHarness {
+      dispatch: (msg: BatchZipWorkerRequest) => void;
+      posted: Array<{ message: BatchZipWorkerResponse; transfer?: Transferable[] }>;
+      cleanup: () => void;
+    }
+
+    async function loadWorkerHarness(): Promise<WorkerScopeHarness> {
+      vi.resetModules();
+      const scope = globalThis as unknown as {
+        onmessage: ((event: MessageEvent<BatchZipWorkerRequest>) => void) | null;
+        postMessage: (message: BatchZipWorkerResponse, transfer?: Transferable[]) => void;
+      };
+      const prevOnMessage = scope.onmessage;
+      const prevPostMessage = scope.postMessage;
+      const posted: Array<{ message: BatchZipWorkerResponse; transfer?: Transferable[] }> = [];
+
+      scope.onmessage = null;
+      scope.postMessage = (message: BatchZipWorkerResponse, transfer?: Transferable[]) => {
+        posted.push({ message, transfer });
+      };
+
+      await import("./batchZip.worker");
+      const getHandler = () => scope.onmessage;
+      const handler = getHandler();
+      if (!handler) {
+        scope.onmessage = prevOnMessage;
+        scope.postMessage = prevPostMessage;
+        throw new Error("batchZip.worker did not register onmessage handler");
+      }
+
+      return {
+        dispatch(msg: BatchZipWorkerRequest) {
+          handler({ data: msg } as MessageEvent<BatchZipWorkerRequest>);
+        },
+        posted,
+        cleanup() {
+          scope.onmessage = prevOnMessage;
+          scope.postMessage = prevPostMessage;
+        },
+      };
+    }
+
+    it("handles init, deflate/store add with acks, and end with transferable ArrayBuffer", async () => {
+      const harness = await loadWorkerHarness();
+      try {
+        harness.dispatch({ type: "init" });
+        const svgBytes = strToU8("<svg/>");
+        const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+
+        harness.dispatch({
+          type: "add",
+          id: 1,
+          name: "code.svg",
+          data: svgBytes.slice().buffer,
+          mode: "deflate",
+        });
+        harness.dispatch({
+          type: "add",
+          id: 2,
+          name: "code.png",
+          data: pngBytes.slice().buffer,
+          mode: "store",
+        });
+        harness.dispatch({ type: "end" });
+
+        expect(harness.posted).toHaveLength(3);
+        expect(harness.posted[0].message).toEqual({ type: "ack", id: 1 });
+        expect(harness.posted[1].message).toEqual({ type: "ack", id: 2 });
+
+        const doneRecord = harness.posted[2];
+        expect(doneRecord.message.type).toBe("done");
+        if (doneRecord.message.type === "done") {
+          expect(doneRecord.message.buffer).toBeInstanceOf(ArrayBuffer);
+          expect(doneRecord.transfer).toEqual([doneRecord.message.buffer]);
+          const entries = unzipSync(new Uint8Array(doneRecord.message.buffer));
+          expect(Object.keys(entries).sort()).toEqual(["code.png", "code.svg"]);
+          expect(strFromU8(entries["code.svg"])).toBe("<svg/>");
+          expect(Array.from(entries["code.png"])).toEqual(Array.from(pngBytes));
+        }
+      } finally {
+        harness.cleanup();
+      }
+    });
+
+    it("reports 'ZIP stream is not initialized' when add or end arrives before init or after abort", async () => {
+      const harness = await loadWorkerHarness();
+      try {
+        harness.dispatch({
+          type: "add",
+          id: 1,
+          name: "early.svg",
+          data: new Uint8Array([1]).buffer,
+          mode: "deflate",
+        });
+        harness.dispatch({ type: "end" });
+
+        expect(harness.posted).toEqual([
+          { message: { type: "error", message: "ZIP stream is not initialized" }, transfer: undefined },
+          { message: { type: "error", message: "ZIP stream is not initialized" }, transfer: undefined },
+        ]);
+
+        harness.posted.length = 0;
+        harness.dispatch({ type: "init" });
+        harness.dispatch({ type: "abort" });
+        harness.dispatch({
+          type: "add",
+          id: 2,
+          name: "after-abort.svg",
+          data: new Uint8Array([2]).buffer,
+          mode: "store",
+        });
+        harness.dispatch({ type: "end" });
+
+        expect(harness.posted).toEqual([
+          { message: { type: "error", message: "ZIP stream is not initialized" }, transfer: undefined },
+          { message: { type: "error", message: "ZIP stream is not initialized" }, transfer: undefined },
+        ]);
+      } finally {
+        harness.cleanup();
+      }
+    });
+
+    it("posts an error response and resets the stream when compression fails inside the worker", async () => {
+      vi.resetModules();
+      try {
+        vi.doMock("./batchZipStream", () => ({
+          createBatchZipStream: () => ({
+            add() {
+              throw new Error("Simulated worker deflate error");
+            },
+            addDeflated() {
+              throw new Error("Simulated worker deflate error");
+            },
+            addStored() {
+              throw new Error("Simulated worker deflate error");
+            },
+            finish() {
+              return new Uint8Array(0);
+            },
+            reset: vi.fn(),
+          }),
+        }));
+
+        const harness = await loadWorkerHarness();
+        try {
+          harness.dispatch({ type: "init" });
+          harness.dispatch({
+            type: "add",
+            id: 1,
+            name: "boom.svg",
+            data: new Uint8Array([1, 2, 3]).buffer,
+            mode: "deflate",
+          });
+          // After the error, the worker resets its stream, so a subsequent end must report uninitialized.
+          harness.dispatch({ type: "end" });
+
+          expect(harness.posted).toEqual([
+            { message: { type: "error", message: "Simulated worker deflate error" }, transfer: undefined },
+            { message: { type: "error", message: "ZIP stream is not initialized" }, transfer: undefined },
+          ]);
+        } finally {
+          harness.cleanup();
+        }
+      } finally {
+        vi.doUnmock("./batchZipStream");
+        vi.resetModules();
       }
     });
   });
