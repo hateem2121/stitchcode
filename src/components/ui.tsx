@@ -219,7 +219,7 @@ export function IndustrialCard({
       className={`relative overflow-hidden rounded-[14px] border-[1.5px] border-ink bg-surface shadow-brutal-sm ${className}`}
     >
       {/* top accent stripe with geometric cue */}
-      <div className="flex h-[7px] w-full items-stretch" style={{ background: stripe }}>
+      <div className="flex h-[7px] w-full shrink-0 items-stretch" style={{ background: stripe }}>
         <div className="h-full w-10 bg-ink/85" />
         <div className="ml-1 h-full w-2.5 bg-ink/40" />
         <div className="ml-1 h-full w-1.5 bg-ink/25" />
