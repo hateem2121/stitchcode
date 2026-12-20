@@ -6,6 +6,7 @@ import * as qrMod from "./qr";
 import {
   BATCH_MAX_ROWS,
   parseBatchTable,
+  resolveRowPayload,
   sanitizeFilename,
   generateBatchZip,
   type BatchMapping,
@@ -162,6 +163,53 @@ describe("batch.ts", () => {
     expect(results[3].error).toMatch(/valid calendar date/i);
     expect(results[4].status).toBe("error");
     expect(results[4].error).toMatch(/valid calendar date/i);
+  });
+
+  it("rejects uncleaned GS1 domains with query strings, fragments, credentials, or dotless hosts in resolveRowPayload", () => {
+    const baseMapping: BatchMapping = {
+      mode: "gs1",
+      payloadCol: 0,
+      filenameCol: null,
+      captionCol: null,
+      gs1GtinCol: 0,
+    };
+
+    const queryRes = resolveRowPayload(["9506000134352"], {
+      ...baseMapping,
+      gs1Domain: "https://brand.com/products?ref=qr",
+    });
+    expect(queryRes.ok).toBe(false);
+    if (!queryRes.ok) expect(queryRes.error).toMatch(/query string/i);
+
+    const fragRes = resolveRowPayload(["9506000134352"], {
+      ...baseMapping,
+      gs1Domain: "id.example.com#frag",
+    });
+    expect(fragRes.ok).toBe(false);
+    if (!fragRes.ok) expect(fragRes.error).toMatch(/hash fragment/i);
+
+    const credRes = resolveRowPayload(["9506000134352"], {
+      ...baseMapping,
+      gs1Domain: "https://user:pass@id.example.com",
+    });
+    expect(credRes.ok).toBe(false);
+    if (!credRes.ok) expect(credRes.error).toMatch(/username or password/i);
+
+    const dotlessRes = resolveRowPayload(["9506000134352"], {
+      ...baseMapping,
+      gs1Domain: "notadomain",
+    });
+    expect(dotlessRes.ok).toBe(false);
+    if (!dotlessRes.ok) expect(dotlessRes.error).toMatch(/full domain name with a dot/i);
+
+    const cleanPrefixRes = resolveRowPayload(["9506000134352"], {
+      ...baseMapping,
+      gs1Domain: "https://brand.com/products",
+    });
+    expect(cleanPrefixRes).toEqual({
+      ok: true,
+      payload: "https://brand.com/products/01/09506000134352",
+    });
   });
 
   it("classifies DecodeUnavailableError as decoded='error' rather than false 'fail'", async () => {

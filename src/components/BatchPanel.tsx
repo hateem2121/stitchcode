@@ -17,7 +17,7 @@ import {
   type BatchMapping,
   type BatchRowResult,
 } from "../lib/batch";
-import { validateGs1Domain } from "../lib/payloads";
+import { suggestCleanGs1Domain, validateGs1Domain } from "../lib/payloads";
 import { downloadBlob } from "../lib/qr";
 import type { StyleState } from "../lib/style";
 import { IndustrialCard, Pill, Seg, SelectField, Tele, useToast } from "./ui";
@@ -82,6 +82,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
   };
 
   const gs1DomainError = mode === "gs1" ? validateGs1Domain(gs1Domain) : null;
+  const gs1DomainSuggestion = mode === "gs1" && gs1DomainError ? suggestCleanGs1Domain(gs1Domain) : null;
 
   const loadDemo = (kind: "raw" | "gs1") => {
     setHasHeader(true);
@@ -350,9 +351,20 @@ export function BatchPanel({ style }: { style: StyleState }) {
                     }`}
                   />
                   {gs1DomainError && (
-                    <p id={gs1DomainErrorId} role="alert" className="mt-1.5 px-1 text-[11.5px] font-bold text-danger">
-                      {gs1DomainError}
-                    </p>
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1">
+                      <p id={gs1DomainErrorId} role="alert" className="text-[11.5px] font-bold leading-snug text-danger">
+                        {gs1DomainError}
+                      </p>
+                      {gs1DomainSuggestion && (
+                        <button
+                          type="button"
+                          onClick={() => setGs1Domain(gs1DomainSuggestion)}
+                          className="inline-flex max-w-full cursor-pointer items-center rounded-full border-[1.5px] border-ink bg-ink px-2.5 py-1 text-left font-mono text-[10.5px] font-bold break-all text-bg shadow-brutal-sm transition-colors hover:bg-ink/90 active:scale-95"
+                        >
+                          Use {gs1DomainSuggestion}
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">

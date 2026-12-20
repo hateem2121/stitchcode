@@ -24,6 +24,7 @@ import {
   buildGs1DigitalLink,
   formatGs1Expiry,
   normalizeGtin14,
+  suggestCleanGs1Domain,
   validateGs1Domain,
 } from "../lib/payloads";
 import { IndustrialCard, Seg, Tele, Tip, useToast } from "./ui";
@@ -162,6 +163,7 @@ export function ContentForms({
   const order = proMode ? PRO_ORDER : BASE_ORDER;
   const ideas = proMode ? [...IDEAS, PRO_IDEA] : IDEAS;
   const gs1Check = type === "gs1" && forms.gs1.gtin.trim() ? normalizeGtin14(forms.gs1.gtin) : null;
+  const gs1DomainSuggestion = type === "gs1" ? suggestCleanGs1Domain(forms.gs1.domain) : null;
   const gs1HasError =
     type === "gs1" &&
     (Boolean(validateGs1Domain(forms.gs1.domain)) ||
@@ -556,6 +558,17 @@ export function ContentForms({
                     }}
                     onBlur={() => touch("gs1.domain")}
                     error={fieldError("gs1.domain")}
+                    errorAction={
+                      gs1DomainSuggestion
+                        ? {
+                            label: `Use ${gs1DomainSuggestion}`,
+                            onClick: () => {
+                              touch("gs1.domain");
+                              patch((f) => ({ ...f, gs1: { ...f.gs1, domain: gs1DomainSuggestion } }));
+                            },
+                          }
+                        : undefined
+                    }
                     placeholder="id.example.com"
                     tip="Your brand's GS1 Digital Link resolver domain. We add https:// automatically."
                   />
@@ -663,6 +676,7 @@ function TextInput({
   onChange,
   onBlur,
   error,
+  errorAction,
   placeholder,
   tip,
   helper,
@@ -675,6 +689,7 @@ function TextInput({
   onChange: (v: string) => void;
   onBlur?: () => void;
   error?: string;
+  errorAction?: { label: string; onClick: () => void };
   placeholder?: string;
   tip?: string;
   helper?: string;
@@ -718,9 +733,24 @@ function TextInput({
         }`}
       />
       {hasError ? (
-        <p id={errorId} role="alert" className="mt-1.5 px-1 text-[11.5px] font-bold text-danger">
-          {error}
-        </p>
+        errorAction ? (
+          <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1">
+            <p id={errorId} role="alert" className="text-[11.5px] font-bold leading-snug text-danger">
+              {error}
+            </p>
+            <button
+              type="button"
+              onClick={errorAction.onClick}
+              className="inline-flex max-w-full cursor-pointer items-center rounded-full border-[1.5px] border-ink bg-ink px-2.5 py-1 text-left font-mono text-[10.5px] font-bold break-all text-bg shadow-brutal-sm transition-colors hover:bg-ink/90 active:scale-95"
+            >
+              {errorAction.label}
+            </button>
+          </div>
+        ) : (
+          <p id={errorId} role="alert" className="mt-1.5 px-1 text-[11.5px] font-bold text-danger">
+            {error}
+          </p>
+        )
       ) : (
         helper && (
           <p id={helperId} className="mt-1.5 px-1 text-[11.5px] font-medium text-ink-muted">

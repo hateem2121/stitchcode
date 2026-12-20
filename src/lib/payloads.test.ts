@@ -7,6 +7,7 @@ import {
   normalizeGtin14,
   normalizeUrl,
   sanitizeText,
+  suggestCleanGs1Domain,
   validate,
   validateFields,
   validateGs1Domain,
@@ -544,10 +545,83 @@ describe("payloads.ts", () => {
     it("validates GS1 brand website domains with plain-language messages", () => {
       expect(validateGs1Domain("id.example.com")).toBeNull();
       expect(validateGs1Domain("https://id.runapparel.com")).toBeNull();
+      expect(validateGs1Domain("id.example.com/resolver")).toBeNull();
+      expect(validateGs1Domain("https://id.example.com/resolver/v2/")).toBeNull();
+      expect(validateGs1Domain("example.xn--p1ai")).toBeNull();
+
       expect(validateGs1Domain("")).toMatch(/brand website domain/i);
       expect(validateGs1Domain("   ")).toMatch(/brand website domain/i);
       expect(validateGs1Domain("not a domain")).toMatch(/valid website domain/i);
       expect(validateGs1Domain("javascript:alert(1)")).toMatch(/valid website domain/i);
+
+      // Query strings, hash fragments, credentials, and dotless/invalid hosts
+      expect(validateGs1Domain("id.example.com/foo?bar=1")).toBe(
+        "Remove the query string (?bar=1) from your brand domain.",
+      );
+      expect(validateGs1Domain("id.example.com?")).toMatch(/query string/i);
+      expect(validateGs1Domain("id.example.com#frag")).toBe(
+        "Remove the hash fragment (#frag) from your brand domain.",
+      );
+      expect(validateGs1Domain("id.example.com#")).toMatch(/hash fragment/i);
+      expect(validateGs1Domain("id.example.com/foo?bar=1#frag")).toMatch(
+        /query string and hash fragment/i,
+      );
+      expect(validateGs1Domain("https://user:pass@id.example.com/foo")).toMatch(
+        /username or password/i,
+      );
+      expect(validateGs1Domain("user@id.example.com/foo")).toMatch(
+        /username or password/i,
+      );
+      expect(validateGs1Domain("mailto:user@example.com")).toMatch(/valid website domain/i);
+      expect(validateGs1Domain("notadomain")).toMatch(/full domain name with a dot/i);
+      expect(validateGs1Domain("localhost")).toMatch(/full domain name with a dot/i);
+      expect(validateGs1Domain("notadomain?bar=1")).toMatch(/full domain name with a dot/i);
+      expect(validateGs1Domain("127.0.0.1")).toMatch(/valid website domain/i);
+      expect(validateGs1Domain("-bad.example.com")).toMatch(/valid website domain/i);
+      expect(validateGs1Domain("example.1")).toMatch(/valid website domain/i);
+    });
+
+    it("suggests clean GS1 base domains only for fixable multi-label hosts", () => {
+      expect(suggestCleanGs1Domain("id.example.com/foo?bar=1")).toBe("id.example.com/foo");
+      expect(suggestCleanGs1Domain("id.example.com#frag")).toBe("id.example.com");
+      expect(suggestCleanGs1Domain("https://brand.com/products?ref=qr")).toBe(
+        "https://brand.com/products",
+      );
+      expect(suggestCleanGs1Domain("http://brand.com/resolver/?a=1#top")).toBe(
+        "http://brand.com/resolver",
+      );
+      expect(suggestCleanGs1Domain("https://user:pass@id.example.com/foo?bar=1")).toBe(
+        "https://id.example.com/foo",
+      );
+      expect(suggestCleanGs1Domain("user@id.example.com/resolver")).toBe(
+        "id.example.com/resolver",
+      );
+
+      // Already valid or unfixable inputs return null
+      expect(suggestCleanGs1Domain("id.example.com")).toBeNull();
+      expect(suggestCleanGs1Domain("id.example.com/resolver")).toBeNull();
+      expect(suggestCleanGs1Domain("notadomain")).toBeNull();
+      expect(suggestCleanGs1Domain("notadomain?bar=1")).toBeNull();
+      expect(suggestCleanGs1Domain("")).toBeNull();
+      expect(suggestCleanGs1Domain("javascript:alert(1)")).toBeNull();
+    });
+
+    it("hardens buildGs1DigitalLink to return empty string for invalid GS1 domains while preserving valid path prefixes", () => {
+      const baseGs1 = {
+        domain: "id.example.com/resolver",
+        gtin: "9506000134352",
+        cpv: "",
+        lot: "LOT42",
+        serial: "",
+        expiry: "",
+      };
+      expect(buildGs1DigitalLink(baseGs1)).toBe(
+        "https://id.example.com/resolver/01/09506000134352/10/LOT42",
+      );
+      expect(buildGs1DigitalLink({ ...baseGs1, domain: "id.example.com/foo?bar=1" })).toBe("");
+      expect(buildGs1DigitalLink({ ...baseGs1, domain: "id.example.com#frag" })).toBe("");
+      expect(buildGs1DigitalLink({ ...baseGs1, domain: "user:pass@id.example.com" })).toBe("");
+      expect(buildGs1DigitalLink({ ...baseGs1, domain: "notadomain" })).toBe("");
     });
   });
 });

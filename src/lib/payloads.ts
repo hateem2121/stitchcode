@@ -207,16 +207,99 @@ export function formatGs1Expiry(raw: string): string {
   return "";
 }
 
+const DNS_LABEL_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const DNS_TLD_RE = /^(?:[a-z]{2,}|xn--[a-z0-9-]{1,58}[a-z0-9])$/;
+
+function isValidGs1Hostname(hostname: string): boolean {
+  if (!hostname || hostname.length > 253) return false;
+  const labels = hostname.split(".");
+  if (labels.length < 2) return false;
+  for (const label of labels) {
+    if (!DNS_LABEL_RE.test(label)) return false;
+  }
+  return DNS_TLD_RE.test(labels[labels.length - 1]);
+}
+
+function formatUrlPartSnippet(part: string, maxLen = 28): string {
+  return part.length > maxLen ? `${part.slice(0, maxLen - 1)}…` : part;
+}
+
+interface ParsedGs1Domain {
+  url: URL;
+  hasExplicitScheme: boolean;
+  hasCredentials: boolean;
+  hasQuery: boolean;
+  hasHash: boolean;
+}
+
+function parseGs1DomainUrl(raw: string): ParsedGs1Domain | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const normalized = normalizeUrl(trimmed);
+  if (!normalized || /\s/.test(normalized)) return null;
+  let url: URL;
+  try {
+    url = new URL(normalized);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "http:" && url.protocol !== "https:") return null;
+  const beforeHash = normalized.split("#", 1)[0];
+  return {
+    url,
+    hasExplicitScheme: /^https?:\/\//i.test(trimmed),
+    hasCredentials: Boolean(url.username || url.password),
+    hasQuery: Boolean(url.search) || beforeHash.includes("?"),
+    hasHash: Boolean(url.hash) || normalized.includes("#"),
+  };
+}
+
 /** Validates a GS1 brand website domain and returns a plain-language error or null when valid. */
 export function validateGs1Domain(raw: string): string | null {
   if (!raw.trim()) {
     return "Enter your brand website domain (e.g. id.example.com)";
   }
-  const u = normalizeUrl(raw);
-  if (!u || /\s/.test(u) || !isValidHref(u)) {
+  const parsed = parseGs1DomainUrl(raw);
+  if (!parsed) {
     return "Enter a valid website domain (e.g. id.example.com)";
   }
+  const { url, hasCredentials, hasQuery, hasHash } = parsed;
+  if (!url.hostname.includes(".")) {
+    return "Enter a full domain name with a dot (e.g. id.example.com).";
+  }
+  if (!isValidGs1Hostname(url.hostname)) {
+    return "Enter a valid website domain (e.g. id.example.com).";
+  }
+  if (hasCredentials) {
+    return "Remove the username or password from your brand domain.";
+  }
+  if (hasQuery && hasHash) {
+    return "Remove the query string and hash fragment from your brand domain.";
+  }
+  if (hasQuery) {
+    const snippet = formatUrlPartSnippet(url.search || "?");
+    return `Remove the query string (${snippet}) from your brand domain.`;
+  }
+  if (hasHash) {
+    const snippet = formatUrlPartSnippet(url.hash || "#");
+    return `Remove the hash fragment (${snippet}) from your brand domain.`;
+  }
   return null;
+}
+
+/**
+ * Derives a clean suggested GS1 base domain (preserving explicit scheme and optional
+ * path prefix, without credentials, query string, or hash fragment) when a rejected
+ * input still has a valid multi-label DNS host. Returns null if already valid or unfixable.
+ */
+export function suggestCleanGs1Domain(raw: string): string | null {
+  if (validateGs1Domain(raw) === null) return null;
+  const parsed = parseGs1DomainUrl(raw);
+  if (!parsed || !isValidGs1Hostname(parsed.url.hostname)) return null;
+  const cleanPath = parsed.url.pathname.replace(/\/+$/, "");
+  const schemePrefix = parsed.hasExplicitScheme ? `${parsed.url.protocol}//` : "";
+  const cleaned = `${schemePrefix}${parsed.url.host}${cleanPath}`;
+  return validateGs1Domain(cleaned) === null ? cleaned : null;
 }
 
 /**
@@ -224,6 +307,7 @@ export function validateGs1Domain(raw: string): string | null {
  * `https://<domain>/01/<gtin14>[/22/<cpv>][/10/<lot>][/21/<serial>][?17=<YYMMDD>]`
  */
 export function buildGs1DigitalLink(g: Gs1Form): string {
+  if (validateGs1Domain(g.domain) !== null) return "";
   const base = normalizeUrl(g.domain).replace(/\/+$/, "");
   const gtin = normalizeGtin14(g.gtin);
   if (!base || !gtin.ok) return "";

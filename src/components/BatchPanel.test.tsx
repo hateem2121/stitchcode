@@ -159,4 +159,38 @@ describe("BatchPanel component", () => {
     createUrlSpy.mockRestore();
     revokeUrlSpy.mockRestore();
   });
+
+  it("blocks Batch GS1 export on query strings and dotless hosts, and recovers via one-click cleanup", () => {
+    render(
+      <ToastProvider>
+        <BatchPanel style={DEFAULT_STYLE} />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /GS1 hangtag demo/i }));
+    const domainInput = screen.getByLabelText(/Brand website domain/i);
+    const buildBtn = screen.getByRole("button", { name: /Build & download ZIP/i });
+
+    // Query string blocks export and offers one-click cleanup
+    fireEvent.change(domainInput, { target: { value: "https://brand.com/products?ref=qr" } });
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Remove the query string (?ref=qr) from your brand domain.");
+    expect(domainInput).toHaveAttribute("aria-invalid", "true");
+    expect(domainInput).toHaveAttribute("aria-describedby", alert.id);
+    expect(buildBtn).toBeDisabled();
+
+    const cleanupBtn = screen.getByRole("button", { name: "Use https://brand.com/products" });
+    fireEvent.click(cleanupBtn);
+    expect(domainInput).toHaveValue("https://brand.com/products");
+    expect(domainInput).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(buildBtn).toBeEnabled();
+
+    // Dotless host blocks export with no cleanup button
+    fireEvent.change(domainInput, { target: { value: "notadomain" } });
+    expect(screen.getByRole("alert")).toHaveTextContent(/full domain name with a dot/i);
+    expect(domainInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByRole("button", { name: /^Use /i })).not.toBeInTheDocument();
+    expect(buildBtn).toBeDisabled();
+  });
 });

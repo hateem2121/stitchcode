@@ -170,7 +170,7 @@ interface BatchRunOptions {
   onProgress?: (done: number, total: number) => void;
 }
 
-function resolveRowPayload(row: string[], mapping: BatchMapping): { ok: true; payload: string } | { ok: false; error: string } {
+export function resolveRowPayload(row: string[], mapping: BatchMapping): { ok: true; payload: string } | { ok: false; error: string } {
   if (mapping.mode === "gs1") {
     const domain = (mapping.gs1Domain ?? "").trim();
     const domainError = validateGs1Domain(domain);

@@ -333,6 +333,71 @@ describe("ContentForms component", () => {
     expect(screen.queryByRole("button", { name: /Copy link/i })).not.toBeInTheDocument();
   });
 
+  it("shows GS1 domain validation errors with ARIA bindings and one-click cleanup for query strings, fragments, and dotless hosts", () => {
+    function StatefulGs1Form() {
+      const [state, setState] = useState<FormState>(() => ({
+        ...DEFAULT_FORMS,
+        gs1: {
+          domain: "id.example.com",
+          gtin: "9506000134352",
+          cpv: "",
+          lot: "LOT42",
+          serial: "",
+          expiry: "",
+        },
+      }));
+      return (
+        <ToastProvider>
+          <ContentForms
+            type="gs1"
+            setType={vi.fn()}
+            forms={state}
+            patch={setState}
+            proMode
+            validation={validateFields("gs1", state, "M")}
+          />
+        </ToastProvider>
+      );
+    }
+
+    render(<StatefulGs1Form />);
+    const domainInput = screen.getByRole("textbox", { name: /Brand website domain/i });
+
+    // Query string: inline alert, aria-invalid, aria-describedby, blocked preview, one-click cleanup
+    fireEvent.change(domainInput, { target: { value: "id.example.com/foo?bar=1" } });
+    const queryAlert = screen.getByRole("alert");
+    expect(queryAlert).toHaveTextContent("Remove the query string (?bar=1) from your brand domain.");
+    expect(domainInput).toHaveAttribute("aria-invalid", "true");
+    expect(domainInput).toHaveAttribute("aria-describedby", queryAlert.id);
+    expect(screen.queryByRole("button", { name: /Copy link/i })).not.toBeInTheDocument();
+
+    const cleanQueryBtn = screen.getByRole("button", { name: "Use id.example.com/foo" });
+    fireEvent.click(cleanQueryBtn);
+    expect(domainInput).toHaveValue("id.example.com/foo");
+    expect(domainInput).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("https://id.example.com/foo/01/09506000134352/10/LOT42"),
+    ).toBeInTheDocument();
+
+    // Fragment: fragment-specific alert and one-click cleanup
+    fireEvent.change(domainInput, { target: { value: "id.example.com#frag" } });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Remove the hash fragment (#frag) from your brand domain.",
+    );
+    expect(screen.queryByRole("button", { name: /Copy link/i })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Use id.example.com" }));
+    expect(domainInput).toHaveValue("id.example.com");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+
+    // Dotless host: dotless-host error with NO cleanup button and blocked preview
+    fireEvent.change(domainInput, { target: { value: "notadomain" } });
+    expect(screen.getByRole("alert")).toHaveTextContent(/full domain name with a dot/i);
+    expect(domainInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByRole("button", { name: /^Use /i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Copy link/i })).not.toBeInTheDocument();
+  });
+
   it("renders semantic url, email, and tel input types across forms", () => {
     const { rerender } = render(
       <ToastProvider>
