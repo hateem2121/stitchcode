@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { History, Pencil, Pin, RotateCcw, Trash2 } from "lucide-react";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
 import { renderStyledSVG } from "../lib/style";
@@ -49,6 +49,13 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
   );
 }
 
+type PendingFocusTarget =
+  | { type: "rename"; id: string }
+  | { type: "delete"; id: string }
+  | { type: "restore"; id: string }
+  | { type: "heading" }
+  | { type: "empty" };
+
 export interface RecentBuildsProps {
   history: HistoryItem[];
   onRestore: (item: HistoryItem) => void;
@@ -70,6 +77,12 @@ export function RecentBuilds({
   const [draftLabel, setDraftLabel] = useState("");
   const inputRef = useRef<HTMLInputElement | null>(null);
   const skipBlurCommitRef = useRef(false);
+  const renameButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const deleteButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const restoreButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const emptyStateRef = useRef<HTMLDivElement | null>(null);
+  const pendingFocusRef = useRef<PendingFocusTarget | null>(null);
 
   useEffect(() => {
     if (editingId && inputRef.current) {
@@ -78,30 +91,101 @@ export function RecentBuilds({
     }
   }, [editingId]);
 
+  useLayoutEffect(() => {
+    const target = pendingFocusRef.current;
+    if (!target) return;
+
+    if (target.type === "rename" && editingId === target.id) {
+      return;
+    }
+
+    pendingFocusRef.current = null;
+
+    let element: HTMLElement | null = null;
+    if (target.type === "rename") {
+      element = renameButtonRefs.current.get(target.id) ?? null;
+    } else if (target.type === "delete") {
+      element =
+        deleteButtonRefs.current.get(target.id) ??
+        restoreButtonRefs.current.get(target.id) ??
+        null;
+    } else if (target.type === "restore") {
+      element = restoreButtonRefs.current.get(target.id) ?? null;
+    } else if (target.type === "empty") {
+      element = emptyStateRef.current;
+    } else if (target.type === "heading") {
+      element = headingRef.current;
+    }
+
+    if (!element?.isConnected) {
+      element = headingRef.current?.isConnected
+        ? headingRef.current
+        : emptyStateRef.current?.isConnected
+          ? emptyStateRef.current
+          : null;
+    }
+
+    element?.focus();
+  }, [history, editingId]);
+
   const startRename = (item: HistoryItem) => {
     skipBlurCommitRef.current = false;
     setEditingId(item.id);
     setDraftLabel(getHistoryLabel(item));
   };
 
-  const commitRename = (id: string) => {
+  const commitRename = (id: string, restoreFocus = false) => {
     if (skipBlurCommitRef.current) {
       skipBlurCommitRef.current = false;
       return;
+    }
+    if (restoreFocus) {
+      skipBlurCommitRef.current = true;
+      pendingFocusRef.current = { type: "rename", id };
     }
     onRename(id, draftLabel);
     setEditingId(null);
   };
 
-  const cancelRename = () => {
+  const cancelRename = (id: string) => {
     skipBlurCommitRef.current = true;
+    pendingFocusRef.current = { type: "rename", id };
     setEditingId(null);
+  };
+
+  const handleRemove = (id: string) => {
+    const index = history.findIndex((item) => item.id === id);
+    if (history.length <= 1) {
+      pendingFocusRef.current = { type: "empty" };
+    } else if (index !== -1) {
+      const neighbor = history[index + 1] ?? history[index - 1];
+      pendingFocusRef.current = neighbor
+        ? { type: "delete", id: neighbor.id }
+        : { type: "heading" };
+    } else {
+      pendingFocusRef.current = { type: "heading" };
+    }
+    onRemove(id);
+  };
+
+  const handleClearAll = () => {
+    const pinnedItems = history.filter((item) => item.pinned);
+    if (pinnedItems.length === 0) {
+      pendingFocusRef.current = { type: "empty" };
+    } else if (pinnedItems.length < history.length) {
+      pendingFocusRef.current = { type: "restore", id: pinnedItems[0].id };
+    }
+    onClearAll();
   };
 
   if (history.length === 0) {
     return (
       <Reveal className="mt-10">
-        <div className="flex items-center gap-3 rounded-[12px] border-[1.5px] border-dashed border-line bg-surface2/40 px-5 py-4">
+        <div
+          ref={emptyStateRef}
+          tabIndex={-1}
+          className="flex items-center gap-3 rounded-[12px] border-[1.5px] border-dashed border-line bg-surface2/40 px-5 py-4"
+        >
           <History size={16} className="shrink-0 text-accent2" />
           <p className="font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
             Your builds will land here — autosaved on this device only
@@ -117,7 +201,11 @@ export function RecentBuilds({
     <Reveal className="mt-10">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink">
+          <h3
+            ref={headingRef}
+            tabIndex={-1}
+            className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink"
+          >
             <History size={16} className="text-accent2" /> Recent builds
             <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full border border-line bg-surface2 px-2 font-mono text-[10.5px] font-bold text-ink">
               {history.length}
@@ -133,7 +221,7 @@ export function RecentBuilds({
         <Pill
           variant="ghost"
           className="px-3.5! py-1.5! text-[10.5px]!"
-          onClick={onClearAll}
+          onClick={handleClearAll}
         >
           <Trash2 size={12} aria-hidden="true" />{" "}
           {pinnedCount > 0 ? "Clear unpinned" : "Clear all"}
@@ -156,6 +244,13 @@ export function RecentBuilds({
               {/* Top QR preview with sibling Pin toggle so buttons never nest */}
               <div className="relative">
                 <button
+                  ref={(el) => {
+                    if (el) {
+                      restoreButtonRefs.current.set(item.id, el);
+                    } else {
+                      restoreButtonRefs.current.delete(item.id);
+                    }
+                  }}
                   type="button"
                   onClick={() => onRestore(item)}
                   title="Restore this build"
@@ -211,10 +306,10 @@ export function RecentBuilds({
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
                           e.preventDefault();
-                          commitRename(item.id);
+                          commitRename(item.id, true);
                         } else if (e.key === "Escape") {
                           e.preventDefault();
-                          cancelRename();
+                          cancelRename(item.id);
                         }
                       }}
                       aria-label={`Edit name for ${displayLabel} (${typeLabel})`}
@@ -230,6 +325,13 @@ export function RecentBuilds({
                         {displayLabel}
                       </span>
                       <button
+                        ref={(el) => {
+                          if (el) {
+                            renameButtonRefs.current.set(item.id, el);
+                          } else {
+                            renameButtonRefs.current.delete(item.id);
+                          }
+                        }}
                         type="button"
                         onClick={() => startRename(item)}
                         aria-label={`Rename ${displayLabel} (${typeLabel})`}
@@ -247,8 +349,15 @@ export function RecentBuilds({
                     {typeLabel} · {timeAgo(item.ts)}
                   </span>
                   <button
+                    ref={(el) => {
+                      if (el) {
+                        deleteButtonRefs.current.set(item.id, el);
+                      } else {
+                        deleteButtonRefs.current.delete(item.id);
+                      }
+                    }}
                     type="button"
-                    onClick={() => onRemove(item.id)}
+                    onClick={() => handleRemove(item.id)}
                     aria-label={`Delete ${displayLabel} (${typeLabel})`}
                     title="Delete build"
                     className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-danger/10 hover:text-danger"
