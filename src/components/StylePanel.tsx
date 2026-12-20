@@ -107,9 +107,12 @@ export function StylePanel({
         {/* colours */}
         <div className="grid grid-cols-2 gap-3">
           <ColorField label="Code colour" value={style.fg} onChange={(v) => patch({ fg: v })} />
-          <div className={style.transparentBg ? "pointer-events-none opacity-45" : ""}>
-            <ColorField label="Paper colour" value={style.bg} onChange={(v) => patch({ bg: v })} />
-          </div>
+          <ColorField
+            label="Paper colour"
+            value={style.bg}
+            onChange={(v) => patch({ bg: v })}
+            disabled={style.transparentBg}
+          />
         </div>
         <div className="mt-2.5 flex flex-wrap items-center gap-3">
           <button
