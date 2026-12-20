@@ -105,4 +105,22 @@ describe("Anatomy component", () => {
       expect(screen.getByText(pattern)).toBeInTheDocument();
     }
   });
+
+  it("applies both qr-live and relative classes to the Anatomy overlay wrapper", () => {
+    const { container } = render(<Anatomy />);
+
+    const qrLiveWrappers = container.querySelectorAll(".qr-live");
+    expect(qrLiveWrappers).toHaveLength(1);
+
+    const overlayWrapper = qrLiveWrappers[0];
+    expect(overlayWrapper).toHaveClass("qr-live", "relative");
+    expect(overlayWrapper.querySelector("svg")).toBeInTheDocument();
+
+    const hotspotButtons = overlayWrapper.querySelectorAll("button[aria-label]");
+    expect(hotspotButtons).toHaveLength(7);
+
+    // Inner SVG frame should not duplicate qr-live
+    const svgFrame = overlayWrapper.firstElementChild;
+    expect(svgFrame).not.toHaveClass("qr-live");
+  });
 });
