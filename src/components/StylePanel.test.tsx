@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { describe, it, expect } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { StylePanel } from "./StylePanel";
 import { DEFAULT_STYLE, type StyleState } from "../lib/style";
 import { ToastProvider } from "./ui";
@@ -167,5 +168,57 @@ describe("StylePanel — Frame & caption colors, presets, and contrast", () => {
     expect(screen.getByLabelText("Frame colour hex value")).toHaveValue("#ffff00");
     expect(screen.getByLabelText("Caption colour hex value")).toHaveValue("#1c1c1a");
     expect(screen.getByText(/Easy to read/i)).toBeInTheDocument();
+  });
+
+  it("disables both Paper colour inputs when Transparent paper is active and re-enables them on uncheck or Swap colours", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    const codePicker = screen.getByLabelText("Code colour colour picker");
+    const codeHex = screen.getByLabelText("Code colour hex value");
+    const paperPicker = screen.getByLabelText("Paper colour colour picker");
+    const paperHex = screen.getByLabelText("Paper colour hex value");
+    const transparentCheckbox = screen.getByRole("checkbox", { name: /Transparent paper/i });
+    const swapBtn = screen.getByRole("button", { name: /Swap colours/i });
+
+    expect(codePicker).not.toBeDisabled();
+    expect(codeHex).not.toBeDisabled();
+    expect(paperPicker).not.toBeDisabled();
+    expect(paperHex).not.toBeDisabled();
+
+    // Enabling Transparent paper disables both Paper colour inputs while leaving Code colour enabled
+    await user.click(transparentCheckbox);
+    expect(transparentCheckbox).toBeChecked();
+    expect(codePicker).not.toBeDisabled();
+    expect(codeHex).not.toBeDisabled();
+    expect(paperPicker).toBeDisabled();
+    expect(paperHex).toBeDisabled();
+
+    // Tab from Code colour hex value skips disabled Paper colour inputs and lands on Swap colours
+    (codeHex as HTMLInputElement).focus();
+    await user.tab();
+    expect(document.activeElement).toBe(swapBtn);
+
+    // Quick colours preset updates displayed Paper colour hex while keeping inputs disabled
+    await user.click(screen.getByRole("button", { name: /Deep blue/i }));
+    expect(paperHex).toHaveValue("#eef2fb");
+    expect(paperPicker).toBeDisabled();
+    expect(paperHex).toBeDisabled();
+
+    // Unchecking Transparent paper re-enables both Paper colour inputs
+    await user.click(transparentCheckbox);
+    expect(transparentCheckbox).not.toBeChecked();
+    expect(paperPicker).not.toBeDisabled();
+    expect(paperHex).not.toBeDisabled();
+
+    // Re-enabling Transparent paper then clicking Swap colours resets transparentBg and re-enables Paper colour
+    await user.click(transparentCheckbox);
+    expect(paperPicker).toBeDisabled();
+    expect(paperHex).toBeDisabled();
+
+    await user.click(swapBtn);
+    expect(transparentCheckbox).not.toBeChecked();
+    expect(paperPicker).not.toBeDisabled();
+    expect(paperHex).not.toBeDisabled();
   });
 });

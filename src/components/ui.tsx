@@ -470,11 +470,13 @@ export function ColorField({
   value,
   onChange,
   headerRight,
+  disabled = false,
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   headerRight?: ReactNode;
+  disabled?: boolean;
 }) {
   const [text, setText] = useState(value);
   // Mirror external value changes during render (no effect round-trip).
@@ -484,21 +486,26 @@ export function ColorField({
     setText(value);
   }
   return (
-    <div>
+    <div className={disabled ? "opacity-45" : undefined}>
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="block text-[12px] font-bold text-ink-dim">{label}</span>
         {headerRight}
       </div>
       <div className="flex min-h-[44px] items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface px-2 py-1 focus-within:shadow-brutal-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink has-[:focus-visible]:outline-offset-2">
         <label
-          className="relative h-7 w-9 shrink-0 cursor-pointer overflow-hidden rounded-full border border-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink has-[:focus-visible]:outline-offset-2"
+          className={`relative h-7 w-9 shrink-0 overflow-hidden rounded-full border border-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink has-[:focus-visible]:outline-offset-2 ${
+            disabled ? "cursor-not-allowed" : "cursor-pointer"
+          }`}
           style={{ background: value }}
         >
           <input
             type="color"
             value={normalizeHexColor(value) ?? "#000000"}
             onChange={(e) => onChange(e.target.value)}
-            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+            disabled={disabled}
+            className={`absolute inset-0 h-full w-full opacity-0 ${
+              disabled ? "cursor-not-allowed" : "cursor-pointer"
+            }`}
             aria-label={`${label} colour picker`}
           />
         </label>
@@ -513,10 +520,13 @@ export function ColorField({
             }
           }}
           onBlur={() => setText(value)}
+          disabled={disabled}
           spellCheck={false}
           aria-label={`${label} hex value`}
           placeholder="#1c1c1a"
-          className="min-h-[34px] w-full rounded-full bg-transparent px-1 py-1 font-mono text-[12.5px] font-bold uppercase text-ink"
+          className={`min-h-[34px] w-full rounded-full bg-transparent px-1 py-1 font-mono text-[12.5px] font-bold uppercase text-ink${
+            disabled ? " cursor-not-allowed" : ""
+          }`}
         />
       </div>
     </div>
