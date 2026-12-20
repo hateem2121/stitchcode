@@ -49,7 +49,7 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
   );
 }
 
-export interface RecentBuildsProps {
+interface RecentBuildsProps {
   history: HistoryItem[];
   onRestore: (item: HistoryItem) => void;
   onTogglePin: (id: string) => void;

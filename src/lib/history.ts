@@ -25,7 +25,7 @@ export const HISTORY_LABEL_MAX_LENGTH = 80;
 /** Identity of a build for autosave dedupe — includes a logo fingerprint
  *  (length + head/tail) so swapping the picture with identical settings still
  *  saves, without stringifying a multi-megabyte data URL on every keystroke. */
-export function historySignature(item: Pick<HistoryItem, "payload" | "style">): string {
+function historySignature(item: Pick<HistoryItem, "payload" | "style">): string {
   const { logo, ...rest } = item.style;
   const logoSig = logo ? `${logo.length}:${logo.slice(0, 64)}:${logo.slice(-32)}` : "";
   return JSON.stringify({ p: item.payload, s: rest, logo: logoSig });

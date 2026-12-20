@@ -22,7 +22,7 @@ import {
 } from "./qr";
 import { sanitizePdfText, stripUnsupportedPdfChars } from "./pdf";
 
-export interface EPSExportOptions {
+interface EPSExportOptions {
   /** Target physical trim width in millimetres (clamped to 20–300 mm). */
   widthMm: number;
   /** Draw registration crop marks & 3 mm bleed around the trim box. */

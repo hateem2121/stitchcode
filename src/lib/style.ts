@@ -99,7 +99,7 @@ export const DEFAULT_STYLE: StyleState = {
 };
 
 /** Minimum ISO 18004 quiet zone (in modules) enforced on all exports. */
-export const MIN_EXPORT_MARGIN = 4;
+const MIN_EXPORT_MARGIN = 4;
 
 /** Allowed PNG export pixel width range to prevent canvas memory exhaustion. */
 export const MIN_EXPORT_PX = 128;
@@ -126,7 +126,7 @@ export function logoResolution(mode: StyleState["logoMode"]): number {
   return mode === "stitch" ? 3 : 1;
 }
 
-export interface LogoRegion {
+interface LogoRegion {
   /** Final logo region width in modules (clamped to maxSafeInlayN in inlay mode). */
   n: number;
   /** Unclamped logo region width in modules before inlay safety clamping. */
@@ -158,7 +158,7 @@ export function resolveLogoRegion(
   };
 }
 
-export interface LogoRasterizeParams {
+interface LogoRasterizeParams {
   mode: StyleState["logoMode"];
   threshold: number;
   bg: string;
@@ -231,12 +231,12 @@ export function toExportRenderOptions(
   return { ...opts, margin: exportMargin(opts.margin) };
 }
 
-export type DecodeVerificationResult =
+type DecodeVerificationResult =
   | { status: "pass"; ms: number }
   | { status: "fail" }
   | { status: "error" };
 
-export interface VerifyQRCanvasDecodeOptions {
+interface VerifyQRCanvasDecodeOptions {
   px: number;
   /** Background colour used when `renderOpts.bg === "transparent"`. */
   fallbackBg: string;

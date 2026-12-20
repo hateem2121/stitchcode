@@ -484,7 +484,7 @@ export function buildMergedRuns(
  * `[cx, cx+cw]×[cy, cy+ch]`. Used so transparent Stitch mode punches out light
  * QR data-module centers cleanly across SVG, Canvas, and PDF without masks.
  */
-export function subtractRect(
+function subtractRect(
   rx: number,
   ry: number,
   rw: number,
@@ -513,7 +513,7 @@ export function subtractRect(
   return out;
 }
 
-export function clampDotGain(dotGain?: number): number {
+function clampDotGain(dotGain?: number): number {
   if (!dotGain || !Number.isFinite(dotGain)) return 0;
   return Math.max(0, Math.min(0.12, dotGain));
 }
@@ -604,14 +604,14 @@ export function frameCaptionInk(fg: string, bg: string): string {
   return luminance(fg) < 0.4 ? "#ffffff" : "#1c1c1a";
 }
 
-export interface FrameRect {
+interface FrameRect {
   x: number;
   y: number;
   w: number;
   h: number;
 }
 
-export interface FrameLayout {
+interface FrameLayout {
   style: Exclude<FrameStyle, "none">;
   caption: string;
   cornerRadius: number;
@@ -674,7 +674,7 @@ export function computeFrameLayout(
 /* Shared QR draw plan (1-to-1 SVG + Canvas + PDF parity)              */
 /* ------------------------------------------------------------------ */
 
-export type SeamRole = "none" | "background" | "module" | "halftone";
+type SeamRole = "none" | "background" | "module" | "halftone";
 
 export type DrawCommand =
   | {
@@ -715,7 +715,7 @@ export type DrawCommand =
       fill: string;
     };
 
-export interface QRDrawPlan {
+interface QRDrawPlan {
   layout: LayoutMetrics;
   commands: DrawCommand[];
 }

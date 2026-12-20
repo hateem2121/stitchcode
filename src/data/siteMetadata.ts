@@ -10,7 +10,7 @@ interface SitemapEntry {
   readonly priority?: string;
 }
 
-export interface CapabilityItem {
+interface CapabilityItem {
   readonly id: string;
   readonly tier: "studio" | "pro";
   readonly title: string;
@@ -20,21 +20,17 @@ export interface CapabilityItem {
   readonly studioSummaryDetail?: string;
 }
 
-export interface PayloadFormatItem {
-  readonly id: string;
+interface PayloadFormatItem {
   readonly name: string;
   readonly detail: string;
-  readonly tier: "studio" | "pro";
 }
 
-export interface ExportFormatItem {
-  readonly id: string;
+interface ExportFormatItem {
   readonly name: string;
   readonly detail: string;
-  readonly tier: "studio" | "pro";
 }
 
-export interface UseCaseItem {
+interface UseCaseItem {
   readonly title: string;
   readonly summary: string;
   readonly detail: string;
@@ -63,59 +59,47 @@ const SITE_INFO = {
 } as const;
 
 export const PAYLOAD_FORMATS: readonly PayloadFormatItem[] = [
-  { id: "url", name: "Link (URL)", detail: "Web links and landing pages", tier: "studio" },
-  { id: "text", name: "Text", detail: "Plain UTF-8 notes and identifiers", tier: "studio" },
-  { id: "wifi", name: "Wi-Fi", detail: "SSID, security type, and password", tier: "studio" },
-  { id: "vcard", name: "Contact Card (vCard)", detail: "Name, organization, phone, email, and URL", tier: "studio" },
-  { id: "email", name: "Email", detail: "mailto link with subject and body", tier: "studio" },
-  { id: "sms", name: "SMS / Message", detail: "Phone number with prefilled message", tier: "studio" },
-  { id: "phone", name: "Phone Number", detail: "Direct tel: dialer payload", tier: "studio" },
+  { name: "Link (URL)", detail: "Web links and landing pages" },
+  { name: "Text", detail: "Plain UTF-8 notes and identifiers" },
+  { name: "Wi-Fi", detail: "SSID, security type, and password" },
+  { name: "Contact Card (vCard)", detail: "Name, organization, phone, email, and URL" },
+  { name: "Email", detail: "mailto link with subject and body" },
+  { name: "SMS / Message", detail: "Phone number with prefilled message" },
+  { name: "Phone Number", detail: "Direct tel: dialer payload" },
   {
-    id: "gs1",
     name: "GS1 Digital Link 1.6/1.7 (Print Pro)",
     detail:
       "8th payload tab built for Sunrise 2027 with GTIN-8/12/13/14 check-digit validation, canonical /01/<GTIN-14>/22/<CPV>/10/<LOT>/21/<SERIAL>?17=<YYMMDD> URI builder, and one-tap Garment hangtag starter",
-    tier: "pro",
   },
 ] as const;
 
-export const EXPORT_FORMATS: readonly ExportFormatItem[] = [
+const EXPORT_FORMATS: readonly ExportFormatItem[] = [
   {
-    id: "svg",
     name: "Compact Vector SVG",
     detail:
       "Resolution-independent true vector SVG with merged contiguous dark-module paths, transparent paper support, and even-odd hollow finder rings ready for Illustrator, Figma, or Inkscape.",
-    tier: "studio",
   },
   {
-    id: "png",
     name: "High-Resolution PNG",
     detail: "Crisp raster exports up to 2048×2048 px with 300-DPI physical size guidance.",
-    tier: "studio",
   },
   {
-    id: "proof",
     name: "Print Proof Sheet",
     detail: "Crop-marked, true-size proof sheet enforcing a 2 cm minimum print width for physical scanner sign-off.",
-    tier: "studio",
   },
   {
-    id: "pdf",
     name: "Zero-Dependency Vector PDF 1.4 (Print Pro)",
     detail:
       "Pure TypeScript vector PDF 1.4 writer with exact-millimetre MediaBox/TrimBox (20–300 mm), optional 3 mm bleed, 8 registration crop marks, even-odd hollow finders, merged module paths, and Helvetica-Bold captions.",
-    tier: "pro",
   },
   {
-    id: "batch",
     name: "Offline Batch CSV/TSV to ZIP (Print Pro)",
     detail:
       "Generate up to 500 QR codes locally (SVG, PNG, PDF, or SVG+PNG) into a DEFLATE ZIP archive with raw URL or GS1 Digital Link mapping, logo raster caching, optional live decode verification, and formula-safe manifest.csv.",
-    tier: "pro",
   },
 ] as const;
 
-export const CAPABILITIES: readonly CapabilityItem[] = [
+const CAPABILITIES: readonly CapabilityItem[] = [
   {
     id: "offline",
     tier: "studio",
@@ -213,7 +197,7 @@ export const PRINT_PRO_CAPABILITIES: readonly CapabilityItem[] = CAPABILITIES.fi
   (item) => item.tier === "pro",
 );
 
-export const B2B_USE_CASES: readonly UseCaseItem[] = [
+const B2B_USE_CASES: readonly UseCaseItem[] = [
   {
     title: "Garment Hangtags & Packaging",
     summary:

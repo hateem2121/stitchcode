@@ -326,7 +326,7 @@ async function unsealBlobCt(key: CryptoKey, ct: unknown): Promise<Uint8Array> {
   throw new Error("Invalid ciphertext payload");
 }
 
-export type VaultStatus = "ready" | "locked";
+type VaultStatus = "ready" | "locked";
 
 /* session cache — the DEK material, derived/imported once per session */
 let sessionDek: CryptoKey | null = null;
