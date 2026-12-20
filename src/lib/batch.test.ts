@@ -721,19 +721,24 @@ describe("batch.ts", () => {
           verifyDecode: false,
         });
 
-        // Allow microtasks/timers to enqueue up to the backpressure cap
-        await new Promise((r) => setTimeout(r, 40));
-        expect(instances).toHaveLength(1);
+        // Wait until the backpressure cap (4 unacknowledged entries) is reached
+        await vi.waitFor(() => {
+          expect(instances).toHaveLength(1);
+          expect(instances[0].posted.filter((p) => p.message.type === "add")).toHaveLength(4);
+          expect(instances[0].pendingAcks).toHaveLength(4);
+        });
         const worker = instances[0];
-        const inFlightBeforeAck = worker.posted.filter((p) => p.message.type === "add").length;
-        expect(inFlightBeforeAck).toBe(4);
+        // Confirm a 5th entry is not posted while 4 remain unacknowledged
+        await new Promise((r) => setTimeout(r, 20));
+        expect(worker.posted.filter((p) => p.message.type === "add")).toHaveLength(4);
         expect(worker.pendingAcks).toHaveLength(4);
 
         // Acknowledge one entry -> 5th entry should be posted, still bounded to 4 in flight
         worker.flushNextAck();
-        await new Promise((r) => setTimeout(r, 30));
-        expect(worker.posted.filter((p) => p.message.type === "add").length).toBe(5);
-        expect(worker.pendingAcks).toHaveLength(4);
+        await vi.waitFor(() => {
+          expect(worker.posted.filter((p) => p.message.type === "add")).toHaveLength(5);
+          expect(worker.pendingAcks).toHaveLength(4);
+        });
 
         // Drain all remaining acks until batch completes
         const drainTimer = setInterval(() => worker.flushAllAcks(), 5);
@@ -771,9 +776,11 @@ describe("batch.ts", () => {
         });
 
         // Wait until blocked on backpressure at 4 in-flight entries
-        await new Promise((r) => setTimeout(r, 40));
+        await vi.waitFor(() => {
+          expect(instances).toHaveLength(1);
+          expect(instances[0].pendingAcks).toHaveLength(4);
+        });
         const worker = instances[0];
-        expect(worker.pendingAcks).toHaveLength(4);
         expect(worker.terminated).toBe(false);
 
         ac.abort();
