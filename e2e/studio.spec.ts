@@ -359,4 +359,114 @@ test.describe("StitchCode Studio E2E", () => {
     expect(guards.consoleErrors).toEqual([]);
     expect(guards.pageErrors).toEqual([]);
   });
+
+  for (const viewport of [
+    { width: 320, height: 568 },
+    { width: 375, height: 667 },
+    { width: 390, height: 844 },
+  ]) {
+    test(`#style controls have zero horizontal overflow or clipping at ${viewport.width}x${viewport.height}`, async ({
+      page,
+    }) => {
+      const guards = attachTelemetryGuards(page);
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+      await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+      // Enable Print Pro mode, load sample logo, and select Bottom frame
+      await page.getByRole("radio", { name: "Print Pro", exact: true }).click();
+      await page.getByRole("button", { name: /Try a sample/i }).click();
+      await expect(page.getByRole("button", { name: /Remove/i })).toBeVisible();
+      await page.getByRole("radio", { name: "Bottom", exact: true }).click();
+      await expect(page.getByLabel("Frame caption text")).toBeVisible();
+
+      const metrics = await page.evaluate(() => {
+        const styleCard = document.querySelector("#style") as HTMLElement | null;
+        if (!styleCard) throw new Error("#style card not found");
+
+        const styleRect = styleCard.getBoundingClientRect();
+        const docOverflow =
+          document.documentElement.scrollWidth - document.documentElement.clientWidth;
+        const cardOverflow = styleCard.scrollWidth - styleCard.clientWidth;
+
+        const logoImg = styleCard.querySelector(
+          'img[alt="Logo merged into the code"]',
+        ) as HTMLElement | null;
+        const logoRow = logoImg?.parentElement as HTMLElement | null;
+        const logoDropzone = logoRow?.parentElement as HTMLElement | null;
+        const logoRowOverflow = logoRow ? logoRow.scrollWidth - logoRow.clientWidth : -1;
+        const logoDropzoneOverflow = logoDropzone
+          ? logoDropzone.scrollWidth - logoDropzone.clientWidth
+          : -1;
+
+        const hexInputs = Array.from(
+          styleCard.querySelectorAll<HTMLInputElement>('input[aria-label$="hex value"]'),
+        ).map((input) => ({
+          label: input.getAttribute("aria-label") ?? "",
+          overflow: input.scrollWidth - input.clientWidth,
+          rightOverflow: Math.ceil(input.getBoundingClientRect().right - styleRect.right),
+        }));
+
+        const radioGroups = Array.from(
+          styleCard.querySelectorAll<HTMLElement>('[role="radiogroup"]'),
+        ).map((group) => {
+          const groupRect = group.getBoundingClientRect();
+          const radios = Array.from(group.querySelectorAll<HTMLElement>('[role="radio"]')).map(
+            (radio) => {
+              const radioRect = radio.getBoundingClientRect();
+              const labelSpan = radio.querySelector("span.relative") as HTMLElement | null;
+              return {
+                text: (radio.textContent ?? "").trim(),
+                radioOverflow: radio.scrollWidth - radio.clientWidth,
+                labelOverflow: labelSpan ? labelSpan.scrollWidth - labelSpan.clientWidth : 0,
+                clipsRight: Math.ceil(radioRect.right - groupRect.right),
+                clipsLeft: Math.ceil(groupRect.left - radioRect.left),
+              };
+            },
+          );
+          return {
+            overflow: group.scrollWidth - group.clientWidth,
+            rightOverflow: Math.ceil(groupRect.right - styleRect.right),
+            radios,
+          };
+        });
+
+        return {
+          docOverflow,
+          cardOverflow,
+          logoRowOverflow,
+          logoDropzoneOverflow,
+          hexInputs,
+          radioGroups,
+        };
+      });
+
+      expect(metrics.docOverflow).toBeLessThanOrEqual(0);
+      expect(metrics.cardOverflow).toBeLessThanOrEqual(0);
+      expect(metrics.logoRowOverflow).toBeLessThanOrEqual(0);
+      expect(metrics.logoDropzoneOverflow).toBeLessThanOrEqual(0);
+
+      expect(metrics.hexInputs.length).toBeGreaterThanOrEqual(4);
+      for (const hex of metrics.hexInputs) {
+        expect(hex.overflow, `${hex.label} hex input should not truncate`).toBeLessThanOrEqual(0);
+        expect(hex.rightOverflow, `${hex.label} hex input should stay inside #style`).toBeLessThanOrEqual(0);
+      }
+
+      expect(metrics.radioGroups.length).toBeGreaterThanOrEqual(5);
+      for (const group of metrics.radioGroups) {
+        expect(group.overflow, "radiogroup should not overflow horizontally").toBeLessThanOrEqual(0);
+        expect(group.rightOverflow, "radiogroup should fit inside #style").toBeLessThanOrEqual(0);
+        for (const radio of group.radios) {
+          expect(radio.radioOverflow, `radio "${radio.text}" should not overflow`).toBeLessThanOrEqual(0);
+          expect(radio.labelOverflow, `radio label "${radio.text}" should not clip`).toBeLessThanOrEqual(0);
+          expect(radio.clipsRight, `radio "${radio.text}" should not clip on right`).toBeLessThanOrEqual(0);
+          expect(radio.clipsLeft, `radio "${radio.text}" should not clip on left`).toBeLessThanOrEqual(0);
+        }
+      }
+
+      expect(guards.outbound).toEqual([]);
+      expect(guards.consoleErrors).toEqual([]);
+      expect(guards.pageErrors).toEqual([]);
+    });
+  }
 });

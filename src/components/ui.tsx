@@ -374,9 +374,15 @@ export function Seg<T extends string>({
     }
   };
 
+  const multiRow = options.length >= 4;
+
   return (
     <div
-      className={`inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1 ${className}`}
+      className={`${
+        multiRow
+          ? "grid w-full grid-cols-2 gap-1 rounded-[16px] sm:inline-flex sm:gap-0 sm:rounded-full"
+          : "inline-flex w-full rounded-full"
+      } border-[1.5px] border-ink bg-surface2 p-1 ${className}`}
       role="radiogroup"
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
@@ -396,7 +402,7 @@ export function Seg<T extends string>({
             tabIndex={active ? 0 : -1}
             title={o.title}
             onClick={() => onChange(o.value)}
-            className={`relative flex-1 rounded-full px-2 py-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.05em] transition-colors ${
+            className={`relative min-w-0 flex-1 rounded-full px-1.5 py-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.05em] transition-colors sm:px-2 ${
               active ? "text-bg" : "text-ink-dim hover:text-ink"
             }`}
           >
@@ -524,7 +530,7 @@ export function ColorField({
           spellCheck={false}
           aria-label={`${label} hex value`}
           placeholder="#1c1c1a"
-          className={`min-h-[34px] w-full rounded-full bg-transparent px-1 py-1 font-mono text-[12.5px] font-bold uppercase text-ink${
+          className={`min-h-[34px] min-w-0 w-full rounded-full bg-transparent px-1 py-1 font-mono text-[12.5px] font-bold uppercase text-ink${
             disabled ? " cursor-not-allowed" : ""
           }`}
         />

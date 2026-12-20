@@ -24,6 +24,7 @@ describe("ColorField focus-visible accessibility", () => {
     expect(pillContainer?.className).toContain("has-[:focus-visible]:outline-offset-2");
 
     expect(hexInput.className).not.toContain("outline-none");
+    expect(hexInput.className).toContain("min-w-0");
   });
 
   it("normalizes 3-char and trimmed hex inputs, formats native picker value, and skips onChange for invalid input", () => {
@@ -164,6 +165,34 @@ describe("Seg component", () => {
 
     fireEvent.keyDown(group, { key: "Home" });
     expect(onChange).toHaveBeenLastCalledWith("square");
+  });
+
+  it("switches to a responsive two-column mobile grid when given 4 or more options and preserves keyboard navigation", () => {
+    const onChange = vi.fn();
+    const fourOptions = [
+      { value: "none" as const, label: "None" },
+      { value: "bottom" as const, label: "Bottom" },
+      { value: "top" as const, label: "Top" },
+      { value: "box" as const, label: "Box" },
+    ];
+    render(
+      <Seg aria-label="Frame & caption" value="none" onChange={onChange} options={fourOptions} />,
+    );
+
+    const group = screen.getByRole("radiogroup", { name: "Frame & caption" });
+    expect(group.className).toContain("grid-cols-2");
+    expect(group.className).toContain("rounded-[16px]");
+    expect(group.className).toContain("sm:inline-flex");
+    expect(group.className).toContain("sm:rounded-full");
+
+    const bottom = screen.getByRole("radio", { name: "Bottom" });
+    expect(bottom.className).toContain("min-w-0");
+    expect(bottom.className).toContain("px-1.5");
+    expect(bottom.className).toContain("sm:px-2");
+
+    fireEvent.keyDown(group, { key: "ArrowRight" });
+    expect(onChange).toHaveBeenLastCalledWith("bottom");
+    expect(document.activeElement).toBe(bottom);
   });
 });
 

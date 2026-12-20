@@ -105,7 +105,7 @@ export function StylePanel({
         </div>
 
         {/* colours */}
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <ColorField label="Code colour" value={style.fg} onChange={(v) => patch({ fg: v })} />
           <ColorField
             label="Paper colour"
@@ -289,13 +289,13 @@ export function StylePanel({
             />
           </div>
           {style.logo && (
-            <div className="mt-3 flex items-center gap-3">
+            <div className="mt-3 flex flex-col gap-3 sm:flex-row sm:items-start">
               <img
                 src={style.logo}
                 alt="Logo merged into the code"
-                className="h-11 w-11 rounded-[8px] border-[1.5px] border-ink object-contain"
+                className="h-11 w-11 shrink-0 rounded-[8px] border-[1.5px] border-ink object-contain"
               />
-              <div className="flex-1 space-y-3">
+              <div className="min-w-0 flex-1 space-y-3">
                 <div>
                   <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
                     <span id={mixStyleId}>Mix style</span>
@@ -335,7 +335,7 @@ export function StylePanel({
                   onChange={(v) => patch({ logoScale: v / 100 })}
                   format={(v) => `${v}%`}
                 />
-                <div className="-mt-1 flex items-center gap-1.5">
+                <div className="-mt-1 flex flex-wrap items-center gap-1.5">
                   {[25, 50, 75, 100].map((p) => (
                     <button
                       key={p}
