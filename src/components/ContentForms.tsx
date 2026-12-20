@@ -1,5 +1,4 @@
-import { useEffect, useId, useRef, useState, type HTMLInputTypeAttribute } from "react";
-import { Tabs } from "radix-ui";
+import { useEffect, useId, useRef, useState, type HTMLInputTypeAttribute, type KeyboardEvent } from "react";
 import {
   Link as LinkIcon,
   Type as TypeIcon,
@@ -155,6 +154,8 @@ export function ContentForms({
 }) {
   const toast = useToast();
   const wifiSecurityLabelId = useId();
+  const tabsId = useId();
+  const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const [touched, setTouched] = useState<Partial<Record<ValidationField, boolean>>>({});
   const [copiedUri, setCopiedUri] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
@@ -221,6 +222,22 @@ export function ContentForms({
     toast("success", `${idea.label} loaded into the form`);
   };
 
+  /* WAI-ARIA tabs pattern: roving focus + arrow/Home/End navigation */
+  const onTabKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const idx = order.indexOf(type);
+    if (idx < 0) return;
+    let next = -1;
+    if (e.key === "ArrowRight") next = (idx + 1) % order.length;
+    else if (e.key === "ArrowLeft") next = (idx - 1 + order.length) % order.length;
+    else if (e.key === "Home") next = 0;
+    else if (e.key === "End") next = order.length - 1;
+    if (next >= 0) {
+      e.preventDefault();
+      setType(order[next]);
+      tabRefs.current[next]?.focus();
+    }
+  };
+
   return (
     <IndustrialCard id="content" stripe="var(--t-accent2)">
       <div className="p-5">
@@ -250,26 +267,41 @@ export function ContentForms({
           </span>
         </div>
 
-        <Tabs.Root value={type} onValueChange={(v) => setType(v as QRType)}>
-          <Tabs.List
+        <div>
+          <div
+            role="tablist"
+            aria-label="QR code type"
+            aria-orientation="horizontal"
+            onKeyDown={onTabKeyDown}
             className={`mb-5 grid grid-cols-4 gap-1.5 ${proMode ? "sm:grid-cols-8" : "sm:grid-cols-7"}`}
           >
-            {order.map((t) => {
+            {order.map((t, i) => {
               const Ico = TYPE_ICONS[t];
+              const active = t === type;
               return (
-                <Tabs.Trigger
+                <button
                   key={t}
-                  value={t}
-                  className="group flex flex-col items-center gap-1 rounded-[10px] border-[1.5px] border-line bg-surface2/60 px-1 py-2 text-ink-muted transition-[color,background-color,border-color,box-shadow] data-[state=active]:border-ink data-[state=active]:bg-ink data-[state=active]:text-bg data-[state=active]:shadow-brutal-accent"
+                  ref={(el) => {
+                    tabRefs.current[i] = el;
+                  }}
+                  type="button"
+                  role="tab"
+                  id={`${tabsId}-tab-${t}`}
+                  aria-selected={active}
+                  aria-controls={`${tabsId}-panel-${t}`}
+                  tabIndex={active ? 0 : -1}
+                  data-state={active ? "active" : "inactive"}
+                  onClick={() => setType(t)}
+                  className="group flex cursor-pointer flex-col items-center gap-1 rounded-[10px] border-[1.5px] border-line bg-surface2/60 px-1 py-2 text-ink-muted transition-[color,background-color,border-color,box-shadow] data-[state=active]:border-ink data-[state=active]:bg-ink data-[state=active]:text-bg data-[state=active]:shadow-brutal-accent"
                 >
                   <Ico size={15} />
                   <span className="text-micro font-extrabold uppercase tracking-[0.06em]">
                     {QR_TYPE_META[t].short}
                   </span>
-                </Tabs.Trigger>
+                </button>
               );
             })}
-          </Tabs.List>
+          </div>
 
           {/* quick ideas — one tap to fill the form */}
           <div className="mb-5 flex flex-wrap items-center gap-1.5">
@@ -292,7 +324,13 @@ export function ContentForms({
             })}
           </div>
 
-          <Tabs.Content value={type} className="space-y-3.5 focus-visible:outline-hidden">
+          <div
+            role="tabpanel"
+            id={`${tabsId}-panel-${type}`}
+            aria-labelledby={`${tabsId}-tab-${type}`}
+            tabIndex={0}
+            className="space-y-3.5 focus-visible:outline-hidden"
+          >
             {type === "url" && (
               <>
                 <TextInput
@@ -652,8 +690,8 @@ export function ContentForms({
                 {msg}
               </Note>
             ))}
-          </Tabs.Content>
-        </Tabs.Root>
+          </div>
+        </div>
       </div>
     </IndustrialCard>
   );

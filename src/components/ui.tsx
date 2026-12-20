@@ -1,17 +1,19 @@
 import {
+  cloneElement,
   createContext,
+  isValidElement,
   useCallback,
   useContext,
   useEffect,
   useId,
   useRef,
   useState,
+  type ReactElement,
   type ReactNode,
   type Ref,
 } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence, type HTMLMotionProps } from "motion/react";
-import { Select as RadixSelect, Tooltip as RadixTooltip } from "radix-ui";
 import { Check, ChevronDown, Info, TriangleAlert, CircleCheck, X } from "lucide-react";
 import { normalizeHexColor } from "../lib/qr";
 import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
@@ -647,6 +649,41 @@ export function SpecCell({
 /* ------------------------------------------------------------------ */
 /* Accessible help popover / tooltip                                   */
 /* ------------------------------------------------------------------ */
+function computeFloatingPos(
+  rect: DOMRect,
+  {
+    maxWidth,
+    minWidth = 0,
+    offset = 8,
+    minSpaceBelow = 150,
+    align = "center",
+  }: {
+    maxWidth: number;
+    minWidth?: number;
+    offset?: number;
+    minSpaceBelow?: number;
+    align?: "center" | "start";
+  },
+): { top: number; left: number; width: number; maxHeight: number; placement: "bottom" | "top" } {
+  const vw = window.visualViewport?.width ?? window.innerWidth;
+  const vh = window.visualViewport?.height ?? window.innerHeight;
+  const width = Math.max(minWidth, Math.min(maxWidth, vw - 24));
+  const clampedWidth = Math.min(width, Math.max(0, vw - 24));
+  const spaceBelow = vh - rect.bottom;
+  const spaceAbove = rect.top;
+  const placement: "bottom" | "top" =
+    spaceBelow < minSpaceBelow && spaceAbove > spaceBelow ? "top" : "bottom";
+  const rawLeft =
+    align === "center" ? rect.left + rect.width / 2 - clampedWidth / 2 : rect.left;
+  const left = Math.max(12, Math.min(rawLeft, vw - clampedWidth - 12));
+  const top = placement === "bottom" ? rect.bottom + offset : rect.top - offset;
+  const availableHeight = Math.max(
+    120,
+    (placement === "bottom" ? spaceBelow : spaceAbove) - offset - 12,
+  );
+  return { top, left, width: clampedWidth, maxHeight: availableHeight, placement };
+}
+
 function HelpPopover({ text, label }: { text: string; label?: string }) {
   const [pinned, setPinned] = useState(false);
   const [hovered, setHovered] = useState(false);
@@ -671,16 +708,13 @@ function HelpPopover({ text, label }: { text: string; label?: string }) {
   const updatePos = useCallback(() => {
     const el = triggerRef.current;
     if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const vw = window.visualViewport?.width ?? window.innerWidth;
-    const vh = window.visualViewport?.height ?? window.innerHeight;
-    const popWidth = Math.min(264, vw - 24);
-    const spaceBelow = vh - rect.bottom;
-    const placement: "bottom" | "top" = spaceBelow < 150 && rect.top > spaceBelow ? "top" : "bottom";
-    const rawLeft = rect.left + rect.width / 2 - popWidth / 2;
-    const left = Math.max(12, Math.min(rawLeft, vw - popWidth - 12));
-    const top = placement === "bottom" ? rect.bottom + 8 : rect.top - 8;
-    setPos({ top, left, placement });
+    const next = computeFloatingPos(el.getBoundingClientRect(), {
+      maxWidth: 264,
+      offset: 8,
+      minSpaceBelow: 150,
+      align: "center",
+    });
+    setPos({ top: next.top, left: next.left, placement: next.placement });
   }, []);
 
   const close = useCallback(
@@ -812,6 +846,118 @@ function HelpPopover({ text, label }: { text: string; label?: string }) {
   );
 }
 
+function PortalTooltip({ text, children }: { text: string; children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number; placement: "bottom" | "top" }>({
+    top: 0,
+    left: 0,
+    placement: "bottom",
+  });
+  const wrapperRef = useRef<HTMLSpanElement>(null);
+  const closeTimer = useRef<number | null>(null);
+  const tooltipId = useId();
+
+  const clearCloseTimer = useCallback(() => {
+    if (closeTimer.current !== null) {
+      window.clearTimeout(closeTimer.current);
+      closeTimer.current = null;
+    }
+  }, []);
+
+  const updatePos = useCallback(() => {
+    const el = wrapperRef.current;
+    if (!el) return;
+    const next = computeFloatingPos(el.getBoundingClientRect(), {
+      maxWidth: 240,
+      offset: 6,
+      minSpaceBelow: 64,
+      align: "center",
+    });
+    setPos({ top: next.top, left: next.left, placement: next.placement });
+  }, []);
+
+  const show = useCallback(() => {
+    clearCloseTimer();
+    updatePos();
+    setOpen(true);
+  }, [clearCloseTimer, updatePos]);
+
+  const scheduleHide = useCallback(() => {
+    clearCloseTimer();
+    closeTimer.current = window.setTimeout(() => setOpen(false), 120);
+  }, [clearCloseTimer]);
+
+  const hideNow = useCallback(() => {
+    clearCloseTimer();
+    setOpen(false);
+  }, [clearCloseTimer]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        hideNow();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", updatePos, true);
+    window.addEventListener("resize", updatePos);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", updatePos, true);
+      window.removeEventListener("resize", updatePos);
+    };
+  }, [open, hideNow, updatePos]);
+
+  useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
+
+  let triggerNode: ReactNode = children;
+  if (isValidElement<{ "aria-describedby"?: string }>(children)) {
+    const existing = children.props["aria-describedby"];
+    const describedBy = open
+      ? [existing, tooltipId].filter(Boolean).join(" ")
+      : existing;
+    triggerNode = cloneElement(children as ReactElement<{ "aria-describedby"?: string }>, {
+      "aria-describedby": describedBy,
+    });
+  }
+
+  return (
+    <>
+      <span
+        ref={wrapperRef}
+        className="inline-flex"
+        onMouseEnter={show}
+        onMouseLeave={scheduleHide}
+        onFocus={show}
+        onBlur={hideNow}
+      >
+        {triggerNode}
+      </span>
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            id={tooltipId}
+            role="tooltip"
+            onMouseEnter={clearCloseTimer}
+            onMouseLeave={scheduleHide}
+            style={{
+              position: "fixed",
+              top: pos.top,
+              left: pos.left,
+              transform: pos.placement === "top" ? "translateY(-100%)" : undefined,
+            }}
+            className="z-[80] max-w-[240px] rounded-[8px] border-[1.5px] border-ink bg-ink px-3 py-2 text-[11.5px] font-semibold leading-snug text-bg shadow-brutal-accent"
+          >
+            {text}
+          </div>,
+          document.body,
+        )}
+    </>
+  );
+}
+
 export function Tip({
   text,
   children,
@@ -824,26 +970,11 @@ export function Tip({
   if (!children) {
     return <HelpPopover text={text} label={label} />;
   }
-  return (
-    <RadixTooltip.Provider delayDuration={120}>
-      <RadixTooltip.Root>
-        <RadixTooltip.Trigger asChild>{children}</RadixTooltip.Trigger>
-        <RadixTooltip.Portal>
-          <RadixTooltip.Content
-            sideOffset={6}
-            className="z-[80] max-w-[240px] rounded-[8px] border-[1.5px] border-ink bg-ink px-3 py-2 text-[11.5px] font-semibold leading-snug text-bg shadow-brutal-accent"
-          >
-            {text}
-            <RadixTooltip.Arrow className="fill-ink" />
-          </RadixTooltip.Content>
-        </RadixTooltip.Portal>
-      </RadixTooltip.Root>
-    </RadixTooltip.Provider>
-  );
+  return <PortalTooltip text={text}>{children}</PortalTooltip>;
 }
 
 /* ------------------------------------------------------------------ */
-/* Radix select                                                        */
+/* Accessible select (WAI-ARIA combobox + portaled listbox)            */
 /* ------------------------------------------------------------------ */
 export function SelectField<T extends string>({
   label,
@@ -858,42 +989,215 @@ export function SelectField<T extends string>({
   options: Array<{ value: T; label: string }>;
   tip?: string;
 }) {
+  const [open, setOpen] = useState(false);
+  const [activeIndex, setActiveIndex] = useState(0);
+  const [pos, setPos] = useState<{
+    top: number;
+    left: number;
+    width: number;
+    maxHeight: number;
+    placement: "bottom" | "top";
+  }>({
+    top: 0,
+    left: 0,
+    width: 0,
+    maxHeight: 280,
+    placement: "bottom",
+  });
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const listboxRef = useRef<HTMLDivElement>(null);
+  const listboxId = useId();
+  const optionIdPrefix = useId();
+
+  const selectedIndex = options.findIndex((o) => o.value === value);
+  const selectedOption = selectedIndex >= 0 ? options[selectedIndex] : options[0];
+  const safeActiveIndex =
+    options.length > 0 ? Math.max(0, Math.min(activeIndex, options.length - 1)) : -1;
+
+  const updatePos = useCallback(() => {
+    const el = triggerRef.current;
+    if (!el) return;
+    const rect = el.getBoundingClientRect();
+    const next = computeFloatingPos(rect, {
+      maxWidth: Math.max(rect.width, 320),
+      minWidth: rect.width,
+      offset: 6,
+      minSpaceBelow: 180,
+      align: "start",
+    });
+    setPos(next);
+  }, []);
+
+  const openMenu = useCallback(
+    (initialIndex?: number) => {
+      if (options.length === 0) return;
+      updatePos();
+      const idx =
+        initialIndex !== undefined
+          ? Math.max(0, Math.min(initialIndex, options.length - 1))
+          : selectedIndex >= 0
+            ? selectedIndex
+            : 0;
+      setActiveIndex(idx);
+      setOpen(true);
+    },
+    [options.length, selectedIndex, updatePos],
+  );
+
+  const closeMenu = useCallback(() => {
+    setOpen(false);
+  }, []);
+
+  const selectOption = useCallback(
+    (opt: { value: T; label: string }) => {
+      onChange(opt.value);
+      setOpen(false);
+      triggerRef.current?.focus();
+    },
+    [onChange],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (e: PointerEvent) => {
+      const target = e.target as Node | null;
+      if (
+        target &&
+        !triggerRef.current?.contains(target) &&
+        !listboxRef.current?.contains(target)
+      ) {
+        closeMenu();
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("scroll", updatePos, true);
+    window.addEventListener("resize", updatePos);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("scroll", updatePos, true);
+      window.removeEventListener("resize", updatePos);
+    };
+  }, [open, closeMenu, updatePos]);
+
+  const onTriggerKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (options.length === 0) return;
+
+    if (!open) {
+      if (e.key === "ArrowDown" || e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        openMenu();
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        openMenu(selectedIndex >= 0 ? selectedIndex : options.length - 1);
+      }
+      return;
+    }
+
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveIndex((i) => Math.min(i + 1, options.length - 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveIndex((i) => Math.max(i - 1, 0));
+    } else if (e.key === "Home") {
+      e.preventDefault();
+      setActiveIndex(0);
+    } else if (e.key === "End") {
+      e.preventDefault();
+      setActiveIndex(options.length - 1);
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (safeActiveIndex >= 0 && options[safeActiveIndex]) {
+        selectOption(options[safeActiveIndex]);
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeMenu();
+    } else if (e.key === "Tab") {
+      closeMenu();
+    } else if (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      const ch = e.key.toLowerCase();
+      const start = (safeActiveIndex + 1) % options.length;
+      for (let offset = 0; offset < options.length; offset++) {
+        const idx = (start + offset) % options.length;
+        if (options[idx].label.toLowerCase().startsWith(ch)) {
+          setActiveIndex(idx);
+          break;
+        }
+      }
+    }
+  };
+
   return (
     <div>
       <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
         {label}
         {tip && <Tip text={tip} label={label} />}
       </span>
-      <RadixSelect.Root value={value} onValueChange={(v) => onChange(v as T)}>
-        <RadixSelect.Trigger aria-label={label} className="flex w-full items-center justify-between gap-2 rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-2 text-[12.5px] font-bold text-ink shadow-brutal-sm transition-shadow hover:shadow-brutal data-[state=open]:shadow-brutal">
-          <RadixSelect.Value />
-          <RadixSelect.Icon>
-            <ChevronDown size={14} className="text-ink-dim" />
-          </RadixSelect.Icon>
-        </RadixSelect.Trigger>
-        <RadixSelect.Portal>
-          <RadixSelect.Content
-            position="popper"
-            sideOffset={6}
-            className="z-[85] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal"
+      <button
+        ref={triggerRef}
+        type="button"
+        role="combobox"
+        aria-label={label}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listboxId : undefined}
+        aria-activedescendant={
+          open && safeActiveIndex >= 0 ? `${optionIdPrefix}-${safeActiveIndex}` : undefined
+        }
+        data-state={open ? "open" : "closed"}
+        onClick={() => (open ? closeMenu() : openMenu())}
+        onKeyDown={onTriggerKeyDown}
+        className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-2 text-[12.5px] font-bold text-ink shadow-brutal-sm transition-shadow hover:shadow-brutal data-[state=open]:shadow-brutal"
+      >
+        <span className="truncate text-left">{selectedOption?.label ?? ""}</span>
+        <ChevronDown size={14} aria-hidden="true" className="shrink-0 text-ink-dim" />
+      </button>
+      {open &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <div
+            ref={listboxRef}
+            id={listboxId}
+            role="listbox"
+            aria-label={label}
+            style={{
+              position: "fixed",
+              top: pos.top,
+              left: pos.left,
+              minWidth: pos.width,
+              maxWidth: "calc(100vw - 24px)",
+              maxHeight: Math.min(320, pos.maxHeight),
+              transform: pos.placement === "top" ? "translateY(-100%)" : undefined,
+            }}
+            className="z-[85] overflow-y-auto rounded-[12px] border-[1.5px] border-ink bg-surface p-1.5 shadow-brutal"
           >
-            <RadixSelect.Viewport className="p-1.5">
-              {options.map((o) => (
-                <RadixSelect.Item
+            {options.map((o, idx) => {
+              const selected = o.value === value;
+              const highlighted = idx === safeActiveIndex;
+              return (
+                <div
                   key={o.value}
-                  value={o.value}
+                  id={`${optionIdPrefix}-${idx}`}
+                  role="option"
+                  aria-selected={selected}
+                  data-highlighted={highlighted ? "" : undefined}
+                  data-state={selected ? "checked" : "unchecked"}
+                  onMouseEnter={() => setActiveIndex(idx)}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                  }}
+                  onClick={() => selectOption(o)}
                   className="flex cursor-pointer items-center justify-between gap-3 rounded-full px-3 py-2 text-[12.5px] font-bold text-ink-dim outline-hidden data-[highlighted]:bg-accent data-[highlighted]:text-accent-ink data-[state=checked]:text-ink"
                 >
-                  <RadixSelect.ItemText>{o.label}</RadixSelect.ItemText>
-                  <RadixSelect.ItemIndicator>
-                    <Check size={13} />
-                  </RadixSelect.ItemIndicator>
-                </RadixSelect.Item>
-              ))}
-            </RadixSelect.Viewport>
-          </RadixSelect.Content>
-        </RadixSelect.Portal>
-      </RadixSelect.Root>
+                  <span>{o.label}</span>
+                  {selected && <Check size={13} aria-hidden="true" className="shrink-0" />}
+                </div>
+              );
+            })}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

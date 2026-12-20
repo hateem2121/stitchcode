@@ -519,4 +519,67 @@ describe("ContentForms component", () => {
     const textarea = screen.getByPlaceholderText("Type anything you want people to read when they scan…");
     expect(textarea.className).not.toContain("outline-none");
   });
+
+  it("supports keyboard navigation (ArrowRight, ArrowLeft, Home, End) and WAI-ARIA tab semantics on QR type tabs", () => {
+    function StatefulTabs() {
+      const [activeType, setActiveType] = useState<import("../lib/payloads").QRType>("url");
+      return (
+        <ToastProvider>
+          <ContentForms
+            type={activeType}
+            setType={setActiveType}
+            forms={DEFAULT_FORMS}
+            patch={vi.fn()}
+          />
+        </ToastProvider>
+      );
+    }
+
+    render(<StatefulTabs />);
+
+    const tablist = screen.getByRole("tablist", { name: "QR code type" });
+    const tabs = screen.getAllByRole("tab");
+    expect(tabs).toHaveLength(7);
+
+    const urlTab = tabs[0];
+    const textTab = tabs[1];
+    const phoneTab = tabs[6];
+
+    expect(urlTab).toHaveAttribute("aria-selected", "true");
+    expect(urlTab).toHaveAttribute("tabindex", "0");
+    expect(textTab).toHaveAttribute("aria-selected", "false");
+    expect(textTab).toHaveAttribute("tabindex", "-1");
+
+    const panel = screen.getByRole("tabpanel");
+    expect(panel).toHaveAttribute("aria-labelledby", urlTab.id);
+    expect(urlTab).toHaveAttribute("aria-controls", panel.id);
+
+    // ArrowRight moves to Text tab
+    urlTab.focus();
+    fireEvent.keyDown(tablist, { key: "ArrowRight" });
+    expect(textTab).toHaveAttribute("aria-selected", "true");
+    expect(textTab).toHaveAttribute("tabindex", "0");
+    expect(textTab).toHaveFocus();
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-labelledby", textTab.id);
+
+    // End jumps to last tab (Phone)
+    fireEvent.keyDown(tablist, { key: "End" });
+    expect(phoneTab).toHaveAttribute("aria-selected", "true");
+    expect(phoneTab).toHaveFocus();
+
+    // ArrowRight wraps around to first tab (URL)
+    fireEvent.keyDown(tablist, { key: "ArrowRight" });
+    expect(urlTab).toHaveAttribute("aria-selected", "true");
+    expect(urlTab).toHaveFocus();
+
+    // ArrowLeft wraps around to last tab (Phone)
+    fireEvent.keyDown(tablist, { key: "ArrowLeft" });
+    expect(phoneTab).toHaveAttribute("aria-selected", "true");
+    expect(phoneTab).toHaveFocus();
+
+    // Home jumps back to first tab (URL)
+    fireEvent.keyDown(tablist, { key: "Home" });
+    expect(urlTab).toHaveAttribute("aria-selected", "true");
+    expect(urlTab).toHaveFocus();
+  });
 });

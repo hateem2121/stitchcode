@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Dialog as RadixDialog } from "radix-ui";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
 import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2, Search, FileText } from "lucide-react";
 import type { QRMatrix } from "../lib/qr";
@@ -79,6 +79,9 @@ export function PreviewPanel({
   const substrate = externalSubstrate ?? localSubstrate;
   const setSubstrate = onSubstrateChange ?? setLocalSubstrate;
   const [sheet, setSheet] = useState(false);
+  const printTriggerRef = useRef<HTMLButtonElement>(null);
+  const printDialogId = useId();
+  const isSheetOpen = sheet && Boolean(effectiveMatrix);
 
   const localVerification = useScanVerification({
     payload,
@@ -644,32 +647,32 @@ export function PreviewPanel({
               >
                 <Copy size={12} aria-hidden="true" /> Copy SVG
               </Pill>
-              <RadixDialog.Root
-                open={sheet && Boolean(effectiveMatrix)}
-                onOpenChange={setSheet}
+              <Pill
+                ref={printTriggerRef}
+                variant="ghost"
+                onClick={() => setSheet(true)}
+                disabled={!effectiveMatrix}
+                title="Open a ready-to-print sheet"
+                aria-label="Print QR code"
+                aria-haspopup="dialog"
+                aria-expanded={isSheetOpen}
+                aria-controls={isSheetOpen ? printDialogId : undefined}
+                className="w-full px-2! py-1.5! text-[10.5px]!"
               >
-                <RadixDialog.Trigger asChild>
-                  <Pill
-                    variant="ghost"
-                    disabled={!effectiveMatrix}
-                    title="Open a ready-to-print sheet"
-                    aria-label="Print QR code"
-                    className="w-full px-2! py-1.5! text-[10.5px]!"
-                  >
-                    <Printer size={12} aria-hidden="true" /> Print it
-                  </Pill>
-                </RadixDialog.Trigger>
-                {effectiveMatrix && (
-                  <PrintSheet
-                    onOpenChange={setSheet}
-                    matrix={effectiveMatrix}
-                    style={style}
-                    payload={payload}
-                    logoGrid={logoGrid}
-                    logoN={logoN}
-                  />
-                )}
-              </RadixDialog.Root>
+                <Printer size={12} aria-hidden="true" /> Print it
+              </Pill>
+              {isSheetOpen && effectiveMatrix && (
+                <PrintSheet
+                  dialogId={printDialogId}
+                  triggerRef={printTriggerRef}
+                  onOpenChange={setSheet}
+                  matrix={effectiveMatrix}
+                  style={style}
+                  payload={payload}
+                  logoGrid={logoGrid}
+                  logoN={logoN}
+                />
+              )}
               {canShare && (
                 <Pill
                   variant="ghost"
@@ -781,7 +784,12 @@ const TICKS = [
   "-bottom-2 -right-2 border-b border-r",
 ];
 
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
 function PrintSheet({
+  dialogId,
+  triggerRef,
   onOpenChange,
   matrix,
   style,
@@ -789,6 +797,8 @@ function PrintSheet({
   logoGrid,
   logoN,
 }: {
+  dialogId: string;
+  triggerRef: RefObject<HTMLButtonElement | null>;
   onOpenChange: (open: boolean) => void;
   matrix: QRMatrix;
   style: StyleState;
@@ -796,6 +806,9 @@ function PrintSheet({
   logoGrid: Uint8Array | null;
   logoN: number;
 }) {
+  const titleId = useId();
+  const descId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
   const cm = ((clampExportPx(style.exportPx) / 300) * 2.54).toFixed(1);
   /* print exports always carry the 4-module quiet zone; sanitized like
      every other innerHTML sink (the esc() pass in the renderer is layer 1) */
@@ -810,12 +823,55 @@ function PrintSheet({
   const excerpt = payload.length > 64 ? `${payload.slice(0, 61)}…` : payload;
 
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const dialogEl = dialogRef.current;
+    const focusables = dialogEl
+      ? Array.from(dialogEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR))
+      : [];
+    (focusables[0] ?? dialogEl)?.focus();
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onOpenChange(false);
+        return;
+      }
+      if (e.key !== "Tab" || !dialogEl) return;
+      const items = Array.from(dialogEl.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+      if (items.length === 0) {
+        e.preventDefault();
+        dialogEl.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (e.shiftKey) {
+        if (!active || active === first || active === dialogEl || !dialogEl.contains(active)) {
+          e.preventDefault();
+          last.focus();
+        }
+      } else if (!active || active === last || !dialogEl.contains(active)) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+
     const after = () => onOpenChange(false);
+    document.addEventListener("keydown", onKeyDown);
     window.addEventListener("afterprint", after);
     return () => {
+      document.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("afterprint", after);
+      document.body.style.overflow = prevOverflow;
+      const trigger = triggerRef.current;
+      if (trigger && trigger.isConnected && !trigger.disabled) {
+        trigger.focus();
+      }
     };
-  }, [onOpenChange]);
+  }, [onOpenChange, triggerRef]);
 
   const framed = (width: string, key: string) => (
     <div className="print-qr-frame relative min-w-0 max-w-full" key={key}>
@@ -826,96 +882,112 @@ function PrintSheet({
     </div>
   );
 
-  /* Radix Dialog: real focus trap + focus restore + Escape handling */
-  return (
-    <RadixDialog.Portal>
-      <RadixDialog.Overlay className="print-backdrop fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]" />
-      <RadixDialog.Content
+  if (typeof document === "undefined") return null;
+
+  /* Portaled ARIA modal: focus trap + scroll lock + focus restore + Escape handling */
+  return createPortal(
+    <>
+      <div
+        aria-hidden="true"
+        className="print-backdrop fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]"
+      />
+      <div
+        ref={dialogRef}
+        id={dialogId}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        aria-describedby={descId}
+        tabIndex={-1}
         onClick={(e) => {
           if (e.target === e.currentTarget) onOpenChange(false);
         }}
         className="print-overlay fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-hidden"
       >
-          <RadixDialog.Title className="sr-only">Print proof sheet</RadixDialog.Title>
-          <RadixDialog.Description className="sr-only">
-            Paper-size proof of your QR code with a minimum-size scan check.
-          </RadixDialog.Description>
-          <div className="print-toolbar sticky top-4 z-10 mx-auto mb-6 flex w-fit items-center gap-2 rounded-full border-[1.5px] border-bg/30 bg-ink px-2 py-2 shadow-brutal-accent">
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-accent-ink transition-transform hover:scale-[1.03] active:scale-95"
-            >
-              <Printer size={14} /> Print this sheet
-            </button>
-            <RadixDialog.Close
-              type="button"
-              className="rounded-full px-4 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-bg/80 transition-colors hover:text-bg"
-            >
-              Close
-            </RadixDialog.Close>
-          </div>
+        <h2 id={titleId} className="sr-only">
+          Print proof sheet
+        </h2>
+        <p id={descId} className="sr-only">
+          Paper-size proof of your QR code with a minimum-size scan check.
+        </p>
+        <div className="print-toolbar sticky top-4 z-10 mx-auto mb-6 flex w-fit items-center gap-2 rounded-full border-[1.5px] border-bg/30 bg-ink px-2 py-2 shadow-brutal-accent">
+          <button
+            type="button"
+            onClick={() => window.print()}
+            className="inline-flex items-center gap-2 rounded-full bg-accent px-4 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-accent-ink transition-transform hover:scale-[1.03] active:scale-95"
+          >
+            <Printer size={14} /> Print this sheet
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpenChange(false)}
+            className="rounded-full px-4 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-bg/80 transition-colors hover:text-bg"
+          >
+            Close
+          </button>
+        </div>
 
-          <div className="print-paper mx-auto w-full max-w-[620px] border-[1.5px] border-ink bg-white text-neutral-900 shadow-brutal-accent">
-            <div className="p-10">
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <p className="font-display text-[20px] font-black leading-none tracking-tight">
-                    RUN STITCHCODE
-                  </p>
-                  <p className="mt-1.5 font-mono text-micro font-bold uppercase tracking-[0.28em] text-neutral-500">
-                    Print proof
-                  </p>
-                </div>
-                <p className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-neutral-500">{date}</p>
+        <div className="print-paper mx-auto w-full max-w-[620px] border-[1.5px] border-ink bg-white text-neutral-900 shadow-brutal-accent">
+          <div className="p-10">
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <p className="font-display text-[20px] font-black leading-none tracking-tight">
+                  RUN STITCHCODE
+                </p>
+                <p className="mt-1.5 font-mono text-micro font-bold uppercase tracking-[0.28em] text-neutral-500">
+                  Print proof
+                </p>
               </div>
-              <div className="mt-4 border-t-2 border-neutral-900" />
+              <p className="font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-neutral-500">{date}</p>
+            </div>
+            <div className="mt-4 border-t-2 border-neutral-900" />
 
-              <div className="flex justify-center py-10">{framed(`${cm}cm`, "main")}</div>
-              <p className="text-center font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500">
-                {cm} × {cm} cm — your chosen size
-              </p>
+            <div className="flex justify-center py-10">{framed(`${cm}cm`, "main")}</div>
+            <p className="text-center font-mono text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500">
+              {cm} × {cm} cm — your chosen size
+            </p>
 
-              <div className="mt-9 grid grid-cols-[auto_1fr] items-center gap-6 border-t border-dashed border-neutral-300 pt-7">
-                {framed("2cm", "min")}
-                <div>
-                  <p className="font-display text-[13px] font-black uppercase tracking-tight">
-                    Minimum check — 2.0 cm
-                  </p>
-                  <p className="mt-1 text-[12px] font-medium leading-relaxed text-neutral-600">
-                    Scan this small copy from about 25 cm away. If it reads, the code is print-safe at
-                    every size above it.
-                  </p>
-                </div>
-              </div>
-
-              <div className="mt-8 grid grid-cols-2 gap-x-4 gap-y-3 border-t-2 border-neutral-900 pt-4 sm:grid-cols-4">
-                <Meta
-                  label="Code colour"
-                  value={
-                    <span className="flex items-center gap-1.5">
-                      <span
-                        className="inline-block h-3 w-3 rounded-[3px] border border-neutral-400"
-                        style={{ background: style.fg }}
-                      />
-                      {style.fg}
-                      {style.transparentBg ? " · transparent bg" : ""}
-                    </span>
-                  }
-                />
-                <Meta label="Safety" value={`Level ${style.ec}`} />
-                <Meta label="Blank border" value={`${exportMargin(style.margin)} squares`} />
-                <Meta label="Content" value={excerpt} />
-              </div>
-
-              <div className="mt-8 flex items-center justify-between gap-3 font-mono text-micro font-bold uppercase tracking-[0.14em] text-neutral-600">
-                <span>Print at 100% scale — never “fit to page”</span>
-                <span>generated locally · nothing sent</span>
+            <div className="mt-9 grid grid-cols-[auto_1fr] items-center gap-6 border-t border-dashed border-neutral-300 pt-7">
+              {framed("2cm", "min")}
+              <div>
+                <p className="font-display text-[13px] font-black uppercase tracking-tight">
+                  Minimum check — 2.0 cm
+                </p>
+                <p className="mt-1 text-[12px] font-medium leading-relaxed text-neutral-600">
+                  Scan this small copy from about 25 cm away. If it reads, the code is print-safe at
+                  every size above it.
+                </p>
               </div>
             </div>
+
+            <div className="mt-8 grid grid-cols-2 gap-x-4 gap-y-3 border-t-2 border-neutral-900 pt-4 sm:grid-cols-4">
+              <Meta
+                label="Code colour"
+                value={
+                  <span className="flex items-center gap-1.5">
+                    <span
+                      className="inline-block h-3 w-3 rounded-[3px] border border-neutral-400"
+                      style={{ background: style.fg }}
+                    />
+                    {style.fg}
+                    {style.transparentBg ? " · transparent bg" : ""}
+                  </span>
+                }
+              />
+              <Meta label="Safety" value={`Level ${style.ec}`} />
+              <Meta label="Blank border" value={`${exportMargin(style.margin)} squares`} />
+              <Meta label="Content" value={excerpt} />
+            </div>
+
+            <div className="mt-8 flex items-center justify-between gap-3 font-mono text-micro font-bold uppercase tracking-[0.14em] text-neutral-600">
+              <span>Print at 100% scale — never “fit to page”</span>
+              <span>generated locally · nothing sent</span>
+            </div>
           </div>
-        </RadixDialog.Content>
-      </RadixDialog.Portal>
+        </div>
+      </div>
+    </>,
+    document.body,
   );
 }
 

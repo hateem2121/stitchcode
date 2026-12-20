@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { build } from "vite";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -15,6 +16,8 @@ interface OutputChunk {
   isEntry: boolean;
   imports: string[];
   dynamicImports: string[];
+  code?: string;
+  moduleIds?: string[];
 }
 
 type OutputItem = OutputAsset | OutputChunk;
@@ -128,5 +131,32 @@ describe("production bundle chunking", () => {
     ]) {
       expect(swSource).toMatch(pattern);
     }
+  });
+
+  it("excludes radix-ui, @radix-ui, @floating-ui, and react-remove-scroll from package.json and production chunks", () => {
+    const pkg = JSON.parse(readFileSync(resolve(process.cwd(), "package.json"), "utf8")) as {
+      dependencies?: Record<string, string>;
+      devDependencies?: Record<string, string>;
+    };
+    const allDeps = [
+      ...Object.keys(pkg.dependencies ?? {}),
+      ...Object.keys(pkg.devDependencies ?? {}),
+    ];
+    expect(allDeps.filter((dep) => /^@?radix-ui\b/.test(dep))).toEqual([]);
+
+    const forbiddenModulePattern =
+      /node_modules[\\/](?:radix-ui|@radix-ui|@floating-ui|react-remove-scroll)/;
+    const chunks = outputs.filter((item): item is OutputChunk => item.type === "chunk");
+    expect(chunks.length).toBeGreaterThan(0);
+
+    for (const chunk of chunks) {
+      const badModules = (chunk.moduleIds ?? []).filter((id) => forbiddenModulePattern.test(id));
+      expect(badModules, `Chunk ${chunk.fileName} should not bundle radix-ui ecosystem`).toEqual([]);
+      expect(chunk.code ?? "").not.toContain("data-radix-");
+    }
+
+    const vendorUiChunk = chunks.find((c) => /vendor-ui/.test(c.fileName));
+    expect(vendorUiChunk).toBeDefined();
+    expect((vendorUiChunk!.code ?? "").length).toBeLessThan(30_000);
   });
 });

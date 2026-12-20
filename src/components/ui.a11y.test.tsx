@@ -153,6 +153,113 @@ describe("Shared UI primitives accessibility", () => {
     );
   });
 
+  it("child-wrapping Tip opens on hover and focus, links via aria-describedby, and dismisses on Escape", async () => {
+    const user = userEvent.setup();
+    render(
+      <Tip text="Comelea Alpine · Warm paper">
+        <button type="button" aria-label="Switch to Comelea Alpine theme">
+          Alpine
+        </button>
+      </Tip>,
+    );
+
+    const trigger = screen.getByRole("button", { name: "Switch to Comelea Alpine theme" });
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(trigger).not.toHaveAttribute("aria-describedby");
+
+    // Hover opens tooltip and sets aria-describedby
+    await user.hover(trigger);
+    const hoverTooltip = screen.getByRole("tooltip");
+    expect(hoverTooltip).toHaveTextContent("Comelea Alpine · Warm paper");
+    expect(trigger).toHaveAttribute("aria-describedby", hoverTooltip.id);
+
+    // Escape dismisses tooltip and clears aria-describedby
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(trigger).not.toHaveAttribute("aria-describedby");
+
+    // Keyboard focus opens tooltip and Escape dismisses while keeping focus on trigger
+    await user.tab();
+    expect(trigger).toHaveFocus();
+    const focusTooltip = screen.getByRole("tooltip");
+    expect(focusTooltip).toHaveTextContent("Comelea Alpine · Warm paper");
+    expect(trigger).toHaveAttribute("aria-describedby", focusTooltip.id);
+
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("tooltip")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+    expect(trigger).not.toHaveAttribute("aria-describedby");
+  });
+
+  it("SelectField supports mouse and keyboard selection with ARIA combobox/listbox semantics", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const options = [
+      { value: "L" as const, label: "Level L — Compact" },
+      { value: "M" as const, label: "Level M — Balanced" },
+      { value: "Q" as const, label: "Level Q — Tough" },
+      { value: "H" as const, label: "Level H — Max" },
+    ];
+
+    render(
+      <SelectField
+        label="Safety level"
+        value="M"
+        onChange={onChange}
+        options={options}
+      />,
+    );
+
+    const trigger = screen.getByRole("combobox", { name: "Safety level" });
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveAttribute("aria-haspopup", "listbox");
+    expect(trigger).toHaveTextContent("Level M — Balanced");
+
+    // Mouse open & select
+    await user.click(trigger);
+    expect(trigger).toHaveAttribute("aria-expanded", "true");
+    const listbox = screen.getByRole("listbox", { name: "Safety level" });
+    expect(trigger).toHaveAttribute("aria-controls", listbox.id);
+    expect(screen.getByRole("option", { name: "Level M — Balanced" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+
+    await user.click(screen.getByRole("option", { name: "Level H — Max" }));
+    expect(onChange).toHaveBeenCalledWith("H");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveFocus();
+
+    // Keyboard open, navigate with ArrowDown / Home / End / ArrowUp, and select with Enter
+    onChange.mockClear();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+
+    // Active starts at selectedIndex (1 = M); End jumps to H (3), Home jumps to L (0), ArrowDown -> M (1), ArrowDown -> Q (2)
+    await user.keyboard("{End}");
+    const optH = screen.getByRole("option", { name: "Level H — Max" });
+    expect(trigger).toHaveAttribute("aria-activedescendant", optH.id);
+
+    await user.keyboard("{Home}");
+    const optL = screen.getByRole("option", { name: "Level L — Compact" });
+    expect(trigger).toHaveAttribute("aria-activedescendant", optL.id);
+
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    expect(onChange).toHaveBeenCalledWith("Q");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(trigger).toHaveFocus();
+
+    // Escape closes without calling onChange
+    onChange.mockClear();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("listbox")).toBeInTheDocument();
+    await user.keyboard("{ArrowUp}{Escape}");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(trigger).toHaveFocus();
+  });
+
   it("Seg applies aria-label or aria-labelledby on radiogroup and rejects unlabeled usage at compile time", () => {
     const onChange = vi.fn();
     render(

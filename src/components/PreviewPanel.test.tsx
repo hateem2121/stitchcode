@@ -254,6 +254,52 @@ describe("PreviewPanel component", () => {
     await waitFor(() => expect(printBtn).toHaveFocus());
   });
 
+  it("traps keyboard focus inside PrintSheet and locks body scroll while open", async () => {
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://RUN-APPAREL.github.io/stitchcode"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    const printBtn = screen.getByRole("button", { name: "Print QR code" });
+    await user.click(printBtn);
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveAttribute("aria-modal", "true");
+    expect(document.body.style.overflow).toBe("hidden");
+
+    const printSheetBtn = screen.getByRole("button", { name: /Print this sheet/i });
+    const closeBtn = screen.getByRole("button", { name: "Close" });
+
+    // Initial focus moves to first focusable element inside dialog
+    expect(printSheetBtn).toHaveFocus();
+
+    // Tab advances to Close, then wraps back to Print this sheet
+    await user.tab();
+    expect(closeBtn).toHaveFocus();
+    await user.tab();
+    expect(printSheetBtn).toHaveFocus();
+
+    // Shift+Tab from first focusable wraps to Close
+    await user.tab({ shift: true });
+    expect(closeBtn).toHaveFocus();
+
+    // Closing restores body scroll overflow and focus
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(document.body.style.overflow).toBe("");
+    expect(printBtn).toHaveFocus();
+  });
+
   it("displays per-Reed-Solomon-block inlay budget instead of flat area folklore", () => {
     render(
       <ToastProvider>

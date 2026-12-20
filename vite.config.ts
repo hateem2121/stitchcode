@@ -191,7 +191,7 @@ export default defineConfig({
           groups: [
             { name: "vendor-react", test: /node_modules[\\/](react|react-dom|scheduler)[\\/]/ },
             { name: "vendor-motion", test: /node_modules[\\/](motion|framer-motion)[\\/]/ },
-            { name: "vendor-ui", test: /node_modules[\\/](radix-ui|@radix-ui|lucide-react)[\\/]/ },
+            { name: "vendor-ui", test: /node_modules[\\/]lucide-react[\\/]/ },
             { name: "vendor-dompurify", test: /node_modules[\\/]dompurify[\\/]/ },
             {
               name: "vendor-barcode-detector",
