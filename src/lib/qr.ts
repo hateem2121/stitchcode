@@ -5,9 +5,22 @@ import { qrcodegen } from "./qrcodegen/qrcodegen";
 /* ------------------------------------------------------------------ */
 
 export type ECLevel = "L" | "M" | "Q" | "H";
-export type DotStyle = "square" | "rounded" | "dots";
+export type DotStyle =
+  | "square"
+  | "rounded"
+  | "dots"
+  | "classy"
+  | "diamond"
+  | "extra-rounded"
+  | "bars";
+export type EyeFrameStyle = "square" | "rounded" | "extra-rounded" | "leaf" | "circle";
+export type EyeBallStyle = "square" | "rounded" | "dot" | "diamond" | "leaf";
+/** @deprecated Legacy coupled finder style; kept for backwards compatibility. */
 export type CornerStyle = "square" | "rounded";
 export type FrameStyle = "none" | "bottom" | "top" | "box";
+
+/** Per-corner radii in [topLeft, topRight, bottomRight, bottomLeft] order. */
+export type CornerRadii = [number, number, number, number];
 
 export interface QRRenderOptions {
   /** quiet zone, in modules — spec minimum is 4 */
@@ -15,7 +28,12 @@ export interface QRRenderOptions {
   fg: string;
   bg: string;
   dotStyle: DotStyle;
-  cornerStyle: CornerStyle;
+  /** Independent outer 7×7 finder frame shape (falls back to legacy cornerStyle or "square"). */
+  eyeFrameStyle?: EyeFrameStyle;
+  /** Independent inner 3×3 finder eye ball shape (falls back to legacy cornerStyle or "square"). */
+  eyeBallStyle?: EyeBallStyle;
+  /** @deprecated Legacy coupled corner style; mapped to eyeFrameStyle/eyeBallStyle when omitted. */
+  cornerStyle?: CornerStyle;
   /**
    * Logo grid: a binary bitmap (1 = dark) of the uploaded mark.
    * - "inlay": grid is logoN×logoN (one bit per module) and *replaces* the
@@ -684,7 +702,7 @@ export type DrawCommand =
       y: number;
       w: number;
       h: number;
-      rx: number;
+      rx: number | CornerRadii;
       fill: string;
       seam: "none";
     }
@@ -697,12 +715,17 @@ export type DrawCommand =
       seam: "none";
     }
   | {
+      kind: "polygon";
+      points: Array<[number, number]>;
+      fill: string;
+      seam: "none";
+    }
+  | {
       kind: "evenOddFinder";
       x: number;
       y: number;
-      rOuter: number;
-      rInner: number;
-      rCore: number;
+      rOuter: number | CornerRadii;
+      rInner: number | CornerRadii;
       gain: number;
       fill: string;
     };
@@ -712,42 +735,176 @@ export interface QRDrawPlan {
   commands: DrawCommand[];
 }
 
+/** Resolve independent eye frame and eye ball styles, falling back to legacy cornerStyle. */
+export function resolveEyeStyles(
+  o: Pick<QRRenderOptions, "eyeFrameStyle" | "eyeBallStyle" | "cornerStyle">,
+): { eyeFrameStyle: EyeFrameStyle; eyeBallStyle: EyeBallStyle } {
+  const legacy: "square" | "rounded" = o.cornerStyle === "rounded" ? "rounded" : "square";
+  return {
+    eyeFrameStyle: o.eyeFrameStyle ?? legacy,
+    eyeBallStyle: o.eyeBallStyle ?? legacy,
+  };
+}
+
+/** Clamp uniform or per-corner [tl, tr, br, bl] radii to fit within [w, h] without arc overlap. */
+export function normalizeCornerRadii(
+  rx: number | CornerRadii,
+  w: number,
+  h: number,
+): CornerRadii {
+  let [tl, tr, br, bl] = Array.isArray(rx) ? rx : [rx, rx, rx, rx];
+  tl = Math.max(0, tl);
+  tr = Math.max(0, tr);
+  br = Math.max(0, br);
+  bl = Math.max(0, bl);
+  const scale = Math.min(
+    1,
+    tl + tr > 0 ? w / (tl + tr) : 1,
+    bl + br > 0 ? w / (bl + br) : 1,
+    tl + bl > 0 ? h / (tl + bl) : 1,
+    tr + br > 0 ? h / (tr + br) : 1,
+  );
+  return [tl * scale, tr * scale, br * scale, bl * scale];
+}
+
 const DATA_DOT_RADIUS = 0.44;
 const DATA_ROUNDED_OFFSET = 0.06;
 const DATA_ROUNDED_SIZE = 0.88;
 const DATA_ROUNDED_RADIUS = 0.3;
+const DATA_DIAMOND_HALF = 0.48;
+const DATA_BAR_HEIGHT = 0.84;
+const DATA_BAR_END_INSET = 0.06;
 
 const FINDER_OUTER_RADIUS = 2.3;
 const FINDER_INNER_RADIUS = 1.5;
+const FINDER_EXTRA_OUTER_RADIUS = 2.9;
+const FINDER_EXTRA_INNER_RADIUS = 2.0;
+const FINDER_LEAF_OUTER_RADIUS = 2.4;
+const FINDER_LEAF_INNER_RADIUS = 1.5;
 const FINDER_CENTER_RADIUS = 1.05;
+const FINDER_LEAF_CENTER_RADIUS = 1.35;
 
 const STITCH_DOT_RADIUS = 0.27;
 const STITCH_ROUNDED_SIZE = 0.58;
 const STITCH_ROUNDED_RADIUS = 0.17;
 const STITCH_SQUARE_OFFSET = 0.19;
 const STITCH_SQUARE_SIZE = 0.62;
+const STITCH_DIAMOND_HALF = 0.34;
+const STITCH_BAR_WIDTH = 0.68;
+const STITCH_BAR_HEIGHT = 0.52;
 
 export const SVG_HALFTONE_OVERLAP = 0.02;
 const CANVAS_SEAM_OVERLAP_PX = 0.5;
 
-function pushFinderCommand(
+function diamondPoints(cx: number, cy: number, half: number): Array<[number, number]> {
+  return [
+    [cx, cy - half],
+    [cx + half, cy],
+    [cx, cy + half],
+    [cx - half, cy],
+  ];
+}
+
+function pushFinderFrameCommand(
   commands: DrawCommand[],
   ox: number,
   oy: number,
-  o: QRRenderOptions,
+  eyeFrameStyle: EyeFrameStyle,
+  fill: string,
   gain: number,
 ): void {
-  const rounded = o.cornerStyle === "rounded";
+  let rOuter: number | CornerRadii = 0;
+  let rInner: number | CornerRadii = 0;
+
+  if (eyeFrameStyle === "rounded") {
+    rOuter = FINDER_OUTER_RADIUS;
+    rInner = FINDER_INNER_RADIUS;
+  } else if (eyeFrameStyle === "extra-rounded") {
+    rOuter = FINDER_EXTRA_OUTER_RADIUS;
+    rInner = FINDER_EXTRA_INNER_RADIUS;
+  } else if (eyeFrameStyle === "leaf") {
+    rOuter = [0, FINDER_LEAF_OUTER_RADIUS, 0, FINDER_LEAF_OUTER_RADIUS];
+    rInner = [0, FINDER_LEAF_INNER_RADIUS, 0, FINDER_LEAF_INNER_RADIUS];
+  } else if (eyeFrameStyle === "circle") {
+    rOuter = (7 - gain) / 2;
+    rInner = (5 + gain) / 2;
+  }
+
   commands.push({
     kind: "evenOddFinder",
     x: ox,
     y: oy,
-    rOuter: rounded ? FINDER_OUTER_RADIUS : 0,
-    rInner: rounded ? FINDER_INNER_RADIUS : 0,
-    rCore: rounded ? FINDER_CENTER_RADIUS : 0,
+    rOuter,
+    rInner,
     gain,
-    fill: o.fg,
+    fill,
   });
+}
+
+function pushFinderBallCommand(
+  commands: DrawCommand[],
+  ox: number,
+  oy: number,
+  eyeBallStyle: EyeBallStyle,
+  fill: string,
+  gain: number,
+): void {
+  const g = gain / 2;
+  const x = ox + 2 + g;
+  const y = oy + 2 + g;
+  const side = 3 - gain;
+  const cx = ox + 3.5;
+  const cy = oy + 3.5;
+
+  if (eyeBallStyle === "dot") {
+    commands.push({
+      kind: "circle",
+      cx,
+      cy,
+      r: side / 2,
+      fill,
+      seam: "none",
+    });
+  } else if (eyeBallStyle === "diamond") {
+    commands.push({
+      kind: "polygon",
+      points: diamondPoints(cx, cy, side / 2),
+      fill,
+      seam: "none",
+    });
+  } else if (eyeBallStyle === "rounded") {
+    commands.push({
+      kind: "roundRect",
+      x,
+      y,
+      w: side,
+      h: side,
+      rx: FINDER_CENTER_RADIUS,
+      fill,
+      seam: "none",
+    });
+  } else if (eyeBallStyle === "leaf") {
+    commands.push({
+      kind: "roundRect",
+      x,
+      y,
+      w: side,
+      h: side,
+      rx: [0, FINDER_LEAF_CENTER_RADIUS, 0, FINDER_LEAF_CENTER_RADIUS],
+      fill,
+      seam: "none",
+    });
+  } else {
+    commands.push({
+      kind: "rect",
+      x,
+      y,
+      w: side,
+      h: side,
+      fill,
+      seam: "none",
+    });
+  }
 }
 
 function pushLogoCommands(
@@ -931,6 +1088,54 @@ function pushLogoCommands(
               fill,
               seam: "none",
             });
+          } else if (o.dotStyle === "extra-rounded") {
+            const w = Math.max(0.4, STITCH_ROUNDED_SIZE - (dark ? gain : 0));
+            const off = (1 - w) / 2;
+            target.push({
+              kind: "roundRect",
+              x: X + off,
+              y: Y + off,
+              w,
+              h: w,
+              rx: w * 0.45,
+              fill,
+              seam: "none",
+            });
+          } else if (o.dotStyle === "classy") {
+            const w = Math.max(0.4, STITCH_SQUARE_SIZE - (dark ? gain : 0));
+            const off = (1 - w) / 2;
+            const r = w * 0.45;
+            target.push({
+              kind: "roundRect",
+              x: X + off,
+              y: Y + off,
+              w,
+              h: w,
+              rx: [r, 0, r, 0],
+              fill,
+              seam: "none",
+            });
+          } else if (o.dotStyle === "diamond") {
+            const half = Math.max(0.22, STITCH_DIAMOND_HALF - (dark ? g : 0));
+            target.push({
+              kind: "polygon",
+              points: diamondPoints(X + 0.5, Y + 0.5, half),
+              fill,
+              seam: "none",
+            });
+          } else if (o.dotStyle === "bars") {
+            const w = Math.max(0.46, STITCH_BAR_WIDTH - (dark ? gain : 0));
+            const h = Math.max(0.36, STITCH_BAR_HEIGHT - (dark ? gain : 0));
+            target.push({
+              kind: "roundRect",
+              x: X + (1 - w) / 2,
+              y: Y + (1 - h) / 2,
+              w,
+              h,
+              rx: h / 2,
+              fill,
+              seam: "none",
+            });
           } else if (dark) {
             target.push({
               kind: "rect",
@@ -1057,6 +1262,21 @@ export function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
 
   const isSquare = o.dotStyle === "square";
   const isDots = o.dotStyle === "dots";
+  const isBars = o.dotStyle === "bars";
+  const isDiamond = o.dotStyle === "diamond";
+  const isClassy = o.dotStyle === "classy";
+  const isExtraRounded = o.dotStyle === "extra-rounded";
+
+  const hasConnectedNeighbor = (nx: number, ny: number): boolean => {
+    if (nx < 0 || nx >= size || ny < 0 || ny >= size) return false;
+    if (!m.get(nx, ny)) return false;
+    const nf = funcMask[ny * size + nx];
+    if ((nf & FINDER_BIT) !== 0) return false;
+    if (nf === 0 && hasLogo && nx >= logoOx && nx < logoEnd && ny >= logoOx && ny < logoEnd) {
+      return false;
+    }
+    return true;
+  };
 
   for (let y = 0; y < size; y++) {
     const py = y + oy0;
@@ -1110,6 +1330,29 @@ export function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
           });
           x++;
         }
+      } else if (isBars) {
+        const start = x;
+        x++;
+        while (x < size && m.get(x, y)) {
+          const nextFlag = funcMask[maskRow + x];
+          if (nextFlag !== 0) break;
+          if (inLogoY && x >= logoOx && x < logoEnd) break;
+          x++;
+        }
+        const runLen = x - start;
+        const h = Math.max(0.65, DATA_BAR_HEIGHT - gain);
+        const endInset = DATA_BAR_END_INSET + g;
+        const w = Math.max(h, runLen - endInset * 2);
+        commands.push({
+          kind: "roundRect",
+          x: start + ox0 + (runLen - w) / 2,
+          y: py + (1 - h) / 2,
+          w,
+          h,
+          rx: h / 2,
+          fill: o.fg,
+          seam: "none",
+        });
       } else {
         const px_ = x + ox0;
         if (isDots) {
@@ -1121,6 +1364,52 @@ export function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
             fill: o.fg,
             seam: "none",
           });
+        } else if (isDiamond) {
+          const half = Math.max(0.32, DATA_DIAMOND_HALF - g);
+          commands.push({
+            kind: "polygon",
+            points: diamondPoints(px_ + 0.5, py + 0.5, half),
+            fill: o.fg,
+            seam: "none",
+          });
+        } else if (isClassy || isExtraRounded) {
+          const top = hasConnectedNeighbor(x, y - 1);
+          const right = hasConnectedNeighbor(x + 1, y);
+          const bottom = hasConnectedNeighbor(x, y + 1);
+          const left = hasConnectedNeighbor(x - 1, y);
+          const insetL = left ? 0 : g;
+          const insetR = right ? 0 : g;
+          const insetT = top ? 0 : g;
+          const insetB = bottom ? 0 : g;
+          const rw = 1 - insetL - insetR;
+          const rh = 1 - insetT - insetB;
+          const maxR = Math.min(0.48, rw * 0.48, rh * 0.48);
+          const tl = !top && !left ? maxR : 0;
+          const tr = isExtraRounded && !top && !right ? maxR : 0;
+          const br = !bottom && !right ? maxR : 0;
+          const bl = isExtraRounded && !bottom && !left ? maxR : 0;
+          if (tl === 0 && tr === 0 && br === 0 && bl === 0) {
+            commands.push({
+              kind: "rect",
+              x: px_ + insetL,
+              y: py + insetT,
+              w: rw,
+              h: rh,
+              fill: o.fg,
+              seam: gain === 0 ? "module" : "none",
+            });
+          } else {
+            commands.push({
+              kind: "roundRect",
+              x: px_ + insetL,
+              y: py + insetT,
+              w: rw,
+              h: rh,
+              rx: [tl, tr, br, bl],
+              fill: o.fg,
+              seam: "none",
+            });
+          }
         } else {
           const w = Math.max(0.65, DATA_ROUNDED_SIZE - gain);
           const off = gain === 0 ? DATA_ROUNDED_OFFSET : (1 - w) / 2;
@@ -1140,9 +1429,18 @@ export function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
     }
   }
 
-  pushFinderCommand(commands, ox0, oy0, o, gain);
-  pushFinderCommand(commands, ox0 + size - 7, oy0, o, gain);
-  pushFinderCommand(commands, ox0, oy0 + size - 7, o, gain);
+  const { eyeFrameStyle, eyeBallStyle } = resolveEyeStyles(o);
+  const finderOrigins: Array<[number, number]> = [
+    [ox0, oy0],
+    [ox0 + size - 7, oy0],
+    [ox0, oy0 + size - 7],
+  ];
+  for (const [fx, fy] of finderOrigins) {
+    pushFinderBallCommand(commands, fx, fy, eyeBallStyle, o.fg, gain);
+  }
+  for (const [fx, fy] of finderOrigins) {
+    pushFinderFrameCommand(commands, fx, fy, eyeFrameStyle, o.fg, gain);
+  }
 
   if (hasLogo) pushLogoCommands(commands, m, o, funcMask, ox0, oy0, gain);
 
@@ -1166,27 +1464,57 @@ function rectPathD(x: number, y: number, w: number, h: number): string {
   return `M${f(x)} ${f(y)}h${sw}v${sh}h-${sw}z`;
 }
 
-function roundedRectPathD(x: number, y: number, w: number, h: number, r: number): string {
-  const rad = Math.min(r, w / 2, h / 2);
-  if (rad <= 0) return rectPathD(x, y, w, h);
-  const rx = fc(rad);
-  const sw = fc(w - rad * 2);
-  const sh = fc(h - rad * 2);
-  return (
-    `M${f(x + rad)} ${f(y)}` +
-    `h${sw}a${rx} ${rx} 0 0 1 ${rx} ${rx}` +
-    `v${sh}a${rx} ${rx} 0 0 1 -${rx} ${rx}` +
-    `h-${sw}a${rx} ${rx} 0 0 1 -${rx} -${rx}` +
-    `v-${sh}a${rx} ${rx} 0 0 1 ${rx} -${rx}z`
-  );
+function roundedRectPathD(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  r: number | CornerRadii,
+): string {
+  const [tl, tr, br, bl] = normalizeCornerRadii(r, w, h);
+  if (tl <= 0 && tr <= 0 && br <= 0 && bl <= 0) return rectPathD(x, y, w, h);
+  const topLen = w - tl - tr;
+  const rightLen = h - tr - br;
+  const bottomLen = w - br - bl;
+  const leftLen = h - bl - tl;
+  let d = `M${f(x + tl)} ${f(y)}`;
+  if (topLen > 0) d += `h${fc(topLen)}`;
+  if (tr > 0) {
+    const sr = fc(tr);
+    d += `a${sr} ${sr} 0 0 1 ${sr} ${sr}`;
+  }
+  if (rightLen > 0) d += `v${fc(rightLen)}`;
+  if (br > 0) {
+    const sr = fc(br);
+    d += `a${sr} ${sr} 0 0 1 -${sr} ${sr}`;
+  }
+  if (bottomLen > 0) d += `h-${fc(bottomLen)}`;
+  if (bl > 0) {
+    const sr = fc(bl);
+    d += `a${sr} ${sr} 0 0 1 -${sr} -${sr}`;
+  }
+  if (leftLen > 0) d += `v-${fc(leftLen)}`;
+  if (tl > 0) {
+    const sr = fc(tl);
+    d += `a${sr} ${sr} 0 0 1 ${sr} -${sr}`;
+  }
+  return `${d}z`;
+}
+
+function polygonPathD(points: Array<[number, number]>): string {
+  if (points.length === 0) return "";
+  let d = `M${f(points[0][0])} ${f(points[0][1])}`;
+  for (let i = 1; i < points.length; i++) {
+    d += `L${f(points[i][0])} ${f(points[i][1])}`;
+  }
+  return `${d}z`;
 }
 
 function finderPathD(cmd: Extract<DrawCommand, { kind: "evenOddFinder" }>): string {
   const g = cmd.gain / 2;
   return (
     roundedRectPathD(cmd.x + g, cmd.y + g, 7 - cmd.gain, 7 - cmd.gain, cmd.rOuter) +
-    roundedRectPathD(cmd.x + 1 - g, cmd.y + 1 - g, 5 + cmd.gain, 5 + cmd.gain, cmd.rInner) +
-    roundedRectPathD(cmd.x + 2 + g, cmd.y + 2 + g, 3 - cmd.gain, 3 - cmd.gain, cmd.rCore)
+    roundedRectPathD(cmd.x + 1 - g, cmd.y + 1 - g, 5 + cmd.gain, 5 + cmd.gain, cmd.rInner)
   );
 }
 
@@ -1198,6 +1526,9 @@ function commandToPathData(cmd: Exclude<DrawCommand, { kind: "evenOddFinder" }>)
   }
   if (cmd.kind === "roundRect") {
     return roundedRectPathD(cmd.x, cmd.y, cmd.w, cmd.h, cmd.rx);
+  }
+  if (cmd.kind === "polygon") {
+    return polygonPathD(cmd.points);
   }
   const overlap = cmd.seam === "halftone" ? SVG_HALFTONE_OVERLAP : 0;
   return rectPathD(cmd.x, cmd.y, cmd.w + overlap, cmd.h + overlap);
@@ -1238,7 +1569,11 @@ function frameSVG(o: QRRenderOptions, layout: LayoutMetrics): string {
 export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
   const plan = buildDrawPlan(m, o);
   const { layout } = plan;
-  const crisp = o.dotStyle === "square" ? ` shape-rendering="crispEdges"` : "";
+  const { eyeFrameStyle, eyeBallStyle } = resolveEyeStyles(o);
+  const crisp =
+    o.dotStyle === "square" && eyeFrameStyle === "square" && eyeBallStyle === "square"
+      ? ` shape-rendering="crispEdges"`
+      : "";
   const parts: string[] = [];
   let batchFill: string | null = null;
   let batchCmds: string[] = [];
@@ -1306,6 +1641,10 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return promise;
 }
 
+function scaleCornerRadii(rx: number | CornerRadii, s: number): number | CornerRadii {
+  return Array.isArray(rx) ? [rx[0] * s, rx[1] * s, rx[2] * s, rx[3] * s] : rx * s;
+}
+
 function drawCommandCanvas(
   ctx: CanvasRenderingContext2D,
   cmd: DrawCommand,
@@ -1317,9 +1656,20 @@ function drawCommandCanvas(
   if (cmd.kind === "evenOddFinder") {
     const g = cmd.gain / 2;
     ctx.beginPath();
-    ctx.roundRect((cmd.x + g) * s, (cmd.y + g) * s, (7 - cmd.gain) * s, (7 - cmd.gain) * s, cmd.rOuter * s);
-    ctx.roundRect((cmd.x + 1 - g) * s, (cmd.y + 1 - g) * s, (5 + cmd.gain) * s, (5 + cmd.gain) * s, cmd.rInner * s);
-    ctx.roundRect((cmd.x + 2 + g) * s, (cmd.y + 2 + g) * s, (3 - cmd.gain) * s, (3 - cmd.gain) * s, cmd.rCore * s);
+    ctx.roundRect(
+      (cmd.x + g) * s,
+      (cmd.y + g) * s,
+      (7 - cmd.gain) * s,
+      (7 - cmd.gain) * s,
+      scaleCornerRadii(cmd.rOuter, s),
+    );
+    ctx.roundRect(
+      (cmd.x + 1 - g) * s,
+      (cmd.y + 1 - g) * s,
+      (5 + cmd.gain) * s,
+      (5 + cmd.gain) * s,
+      scaleCornerRadii(cmd.rInner, s),
+    );
     ctx.fill("evenodd");
     return;
   }
@@ -1331,7 +1681,18 @@ function drawCommandCanvas(
   }
   if (cmd.kind === "roundRect") {
     ctx.beginPath();
-    ctx.roundRect(cmd.x * s, cmd.y * s, cmd.w * s, cmd.h * s, cmd.rx * s);
+    ctx.roundRect(cmd.x * s, cmd.y * s, cmd.w * s, cmd.h * s, scaleCornerRadii(cmd.rx, s));
+    ctx.fill();
+    return;
+  }
+  if (cmd.kind === "polygon") {
+    if (cmd.points.length === 0) return;
+    ctx.beginPath();
+    ctx.moveTo(cmd.points[0][0] * s, cmd.points[0][1] * s);
+    for (let i = 1; i < cmd.points.length; i++) {
+      ctx.lineTo(cmd.points[i][0] * s, cmd.points[i][1] * s);
+    }
+    ctx.closePath();
     ctx.fill();
     return;
   }

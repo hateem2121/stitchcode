@@ -273,4 +273,32 @@ describe("history labeling, pinning, and eviction protection", () => {
     const trimmedAgain = trimHistoryForQuota([items[0], items[1], items[2]]);
     expect(trimmedAgain.map((x) => x.id)).toEqual(["p1", "p2"]);
   });
+
+  it("hydrates legacy v1.4.0 history items storing only cornerStyle into eyeFrameStyle and eyeBallStyle", () => {
+    const legacyBase = makeItem("legacy-1", null, 1);
+    const { eyeFrameStyle: _ef, eyeBallStyle: _eb, ...legacyStyleRest } = legacyBase.style;
+    void [_ef, _eb];
+    const legacyItem = {
+      ...legacyBase,
+      style: { ...legacyStyleRest, cornerStyle: "rounded" },
+    };
+
+    // Legacy array format
+    const fromArray = unpackHistory([legacyItem]);
+    expect(fromArray).toHaveLength(1);
+    expect(fromArray[0].style.eyeFrameStyle).toBe("rounded");
+    expect(fromArray[0].style.eyeBallStyle).toBe("rounded");
+    expect("cornerStyle" in fromArray[0].style).toBe(false);
+
+    // v2 envelope format
+    const fromV2 = unpackHistory({
+      v: 2,
+      logos: {},
+      items: [{ ...legacyItem, style: { ...legacyItem.style, logoRef: null } }],
+    });
+    expect(fromV2).toHaveLength(1);
+    expect(fromV2[0].style.eyeFrameStyle).toBe("rounded");
+    expect(fromV2[0].style.eyeBallStyle).toBe("rounded");
+    expect("cornerStyle" in fromV2[0].style).toBe(false);
+  });
 });

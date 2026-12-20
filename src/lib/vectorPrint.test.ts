@@ -115,9 +115,29 @@ describe("vectorPrint.ts (shared EPS & PDF print pipeline)", () => {
       const variants: Array<{ opts: QRRenderOptions; widthMm: number; cropMarks: boolean }> = [
         { opts: baseOpts, widthMm: 50, cropMarks: true },
         {
-          opts: { ...baseOpts, dotStyle: "dots", cornerStyle: "rounded", dotGain: 0.04 },
+          opts: { ...baseOpts, dotStyle: "dots", eyeFrameStyle: "rounded", eyeBallStyle: "rounded", dotGain: 0.04 },
           widthMm: 62.5,
           cropMarks: false,
+        },
+        {
+          opts: { ...baseOpts, dotStyle: "classy", eyeFrameStyle: "leaf", eyeBallStyle: "dot", dotGain: 0.05 },
+          widthMm: 50,
+          cropMarks: false,
+        },
+        {
+          opts: { ...baseOpts, dotStyle: "diamond", eyeFrameStyle: "circle", eyeBallStyle: "diamond", dotGain: 0.03 },
+          widthMm: 48,
+          cropMarks: true,
+        },
+        {
+          opts: { ...baseOpts, dotStyle: "extra-rounded", eyeFrameStyle: "extra-rounded", eyeBallStyle: "leaf", dotGain: 0.06 },
+          widthMm: 52,
+          cropMarks: false,
+        },
+        {
+          opts: { ...baseOpts, dotStyle: "bars", eyeFrameStyle: "leaf", eyeBallStyle: "square", dotGain: 0.04 },
+          widthMm: 60,
+          cropMarks: true,
         },
         {
           opts: {

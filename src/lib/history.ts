@@ -1,5 +1,5 @@
 import { summarize, type QRType, type FormState } from "./payloads";
-import type { StyleState } from "./style";
+import { normalizeStyleState, type LegacyStyleInput, type StyleState } from "./style";
 import { vaultGet, vaultSet } from "./crypto";
 
 export interface HistoryItem {
@@ -179,7 +179,7 @@ export function trimHistoryForQuota(history: HistoryItem[]): HistoryItem[] {
   return history;
 }
 
-interface StoredHistoryStyle extends Omit<StyleState, "logo"> {
+interface StoredHistoryStyle extends Omit<LegacyStyleInput, "logo"> {
   logo?: string | null;
   logoRef?: string | null;
 }
@@ -275,6 +275,7 @@ export function unpackHistory(stored: unknown): HistoryItem[] {
       out.push({
         ...(base as HistoryItem),
         ...normalizeOptionalMetadata(rawItem),
+        style: normalizeStyleState(rawItem.style),
       });
     }
     return out;
@@ -308,7 +309,7 @@ export function unpackHistory(stored: unknown): HistoryItem[] {
       out.push({
         ...base,
         ...normalizeOptionalMetadata(rawItem),
-        style: { ...restStyle, logo: rehydratedLogo } as StyleState,
+        style: normalizeStyleState({ ...restStyle, logo: rehydratedLogo }),
       });
     }
     return out;

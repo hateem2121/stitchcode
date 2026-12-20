@@ -6,6 +6,8 @@ import {
   renderSVG,
   type ECLevel,
   type DotStyle,
+  type EyeFrameStyle,
+  type EyeBallStyle,
   type CornerStyle,
   type FrameStyle,
   type QRMatrix,
@@ -44,7 +46,8 @@ export interface StyleState {
   /** when true, exports omit the paper fill (true transparency) */
   transparentBg: boolean;
   dotStyle: DotStyle;
-  cornerStyle: CornerStyle;
+  eyeFrameStyle: EyeFrameStyle;
+  eyeBallStyle: EyeBallStyle;
   /** uploaded mark, as a data URL */
   logo: string | null;
   /**
@@ -93,7 +96,8 @@ export const DEFAULT_STYLE: StyleState = {
   bg: "#ffffff",
   transparentBg: false,
   dotStyle: "square",
-  cornerStyle: "square",
+  eyeFrameStyle: "square",
+  eyeBallStyle: "square",
   logo: null,
   logoMode: "stitch",
   logoScale: 0.34,
@@ -111,6 +115,72 @@ export const DEFAULT_STYLE: StyleState = {
   pdfCropMarks: true,
   exportPx: 1024,
 };
+
+const VALID_DOT_STYLES = new Set<DotStyle>([
+  "square",
+  "rounded",
+  "dots",
+  "classy",
+  "diamond",
+  "extra-rounded",
+  "bars",
+]);
+const VALID_EYE_FRAME_STYLES = new Set<EyeFrameStyle>([
+  "square",
+  "rounded",
+  "extra-rounded",
+  "leaf",
+  "circle",
+]);
+const VALID_EYE_BALL_STYLES = new Set<EyeBallStyle>([
+  "square",
+  "rounded",
+  "dot",
+  "diamond",
+  "leaf",
+]);
+
+export type LegacyStyleInput = Partial<StyleState> & { cornerStyle?: CornerStyle };
+
+/**
+ * Hydrate and normalize a partial or legacy StyleState object.
+ * Legacy v1.4.0 builds that stored only `cornerStyle` map cleanly onto both
+ * `eyeFrameStyle` and `eyeBallStyle`, and the deprecated key is stripped.
+ */
+export function normalizeStyleState(raw: LegacyStyleInput | null | undefined): StyleState {
+  if (!raw || typeof raw !== "object") return { ...DEFAULT_STYLE };
+  const { cornerStyle, ...rest } = raw;
+  const legacyEye: "square" | "rounded" = cornerStyle === "rounded" ? "rounded" : "square";
+
+  const dotStyle: DotStyle =
+    typeof rest.dotStyle === "string" && VALID_DOT_STYLES.has(rest.dotStyle as DotStyle)
+      ? (rest.dotStyle as DotStyle)
+      : DEFAULT_STYLE.dotStyle;
+
+  const eyeFrameStyle: EyeFrameStyle =
+    typeof rest.eyeFrameStyle === "string" &&
+    VALID_EYE_FRAME_STYLES.has(rest.eyeFrameStyle as EyeFrameStyle)
+      ? (rest.eyeFrameStyle as EyeFrameStyle)
+      : cornerStyle !== undefined
+        ? legacyEye
+        : DEFAULT_STYLE.eyeFrameStyle;
+
+  const eyeBallStyle: EyeBallStyle =
+    typeof rest.eyeBallStyle === "string" &&
+    VALID_EYE_BALL_STYLES.has(rest.eyeBallStyle as EyeBallStyle)
+      ? (rest.eyeBallStyle as EyeBallStyle)
+      : cornerStyle !== undefined
+        ? legacyEye
+        : DEFAULT_STYLE.eyeBallStyle;
+
+  return {
+    ...DEFAULT_STYLE,
+    ...rest,
+    dotStyle,
+    eyeFrameStyle,
+    eyeBallStyle,
+  };
+}
 
 /** Clamp an export pixel width to the safe 128–4096 px range. */
 export function clampExportPx(px: number): number {
@@ -201,7 +271,8 @@ export function toRenderOptions(
     fg: s.fg,
     bg: bgOverride ?? (s.transparentBg ? "transparent" : s.bg),
     dotStyle: s.dotStyle,
-    cornerStyle: s.cornerStyle,
+    eyeFrameStyle: s.eyeFrameStyle,
+    eyeBallStyle: s.eyeBallStyle,
     logoGrid,
     logoN,
     logoRes: logoResolution(s.logoMode),

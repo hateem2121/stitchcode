@@ -1,6 +1,6 @@
-import { useId, useRef, useState } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { ArrowDownUp, Check, Upload, Trash2, TriangleAlert, Palette, Sparkles } from "lucide-react";
-import type { ECLevel, DotStyle, CornerStyle, LogoEdge, FrameStyle } from "../lib/qr";
+import type { ECLevel, DotStyle, EyeFrameStyle, EyeBallStyle, LogoEdge, FrameStyle } from "../lib/qr";
 import { contrastRatio, EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN, resolveFrameColors } from "../lib/qr";
 import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
 import { sanitizePdfText } from "../lib/pdf";
@@ -29,6 +29,204 @@ const PRESETS: Array<{ name: string; fg: string; bg: string }> = [
   { name: "Ocean", fg: "#073042", bg: "#dff3f2" },
 ];
 
+const FRAME_TO_BALL: Record<EyeFrameStyle, EyeBallStyle> = {
+  square: "square",
+  rounded: "rounded",
+  "extra-rounded": "rounded",
+  leaf: "leaf",
+  circle: "dot",
+};
+
+const BALL_TO_FRAME: Record<EyeBallStyle, EyeFrameStyle> = {
+  square: "square",
+  rounded: "rounded",
+  dot: "circle",
+  diamond: "square",
+  leaf: "leaf",
+};
+
+const DOT_SHAPE_OPTIONS: Array<{ value: DotStyle; label: string; icon: ReactNode }> = [
+  {
+    value: "square",
+    label: "Square",
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <rect x="4" y="4" width="7" height="7" />
+        <rect x="13" y="4" width="7" height="7" />
+        <rect x="4" y="13" width="7" height="7" />
+        <rect x="13" y="13" width="7" height="7" />
+      </svg>
+    ),
+  },
+  {
+    value: "rounded",
+    label: "Rounded",
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <rect x="4" y="4" width="7" height="7" rx="2" />
+        <rect x="13" y="4" width="7" height="7" rx="2" />
+        <rect x="4" y="13" width="7" height="7" rx="2" />
+        <rect x="13" y="13" width="7" height="7" rx="2" />
+      </svg>
+    ),
+  },
+  {
+    value: "dots",
+    label: "Dots",
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <circle cx="7.5" cy="7.5" r="3.2" />
+        <circle cx="16.5" cy="7.5" r="3.2" />
+        <circle cx="7.5" cy="16.5" r="3.2" />
+        <circle cx="16.5" cy="16.5" r="3.2" />
+      </svg>
+    ),
+  },
+  {
+    value: "classy",
+    label: "Classy",
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M4 4h7v4a3 3 0 0 1-3 3H4V4z" />
+        <path d="M13 4h4a3 3 0 0 1 3 3v4h-7V4z" />
+        <path d="M4 13h7v7H7a3 3 0 0 1-3-3v-4z" />
+        <path d="M13 13h7v4a3 3 0 0 1-3 3h-4v-7z" />
+      </svg>
+    ),
+  },
+  {
+    value: "diamond",
+    label: "Diamond",
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <polygon points="7.5,4 11,7.5 7.5,11 4,7.5" />
+        <polygon points="16.5,4 20,7.5 16.5,11 13,7.5" />
+        <polygon points="7.5,13 11,16.5 7.5,20 4,16.5" />
+        <polygon points="16.5,13 20,16.5 16.5,20 13,16.5" />
+      </svg>
+    ),
+  },
+  {
+    value: "extra-rounded",
+    label: "Extra rounded",
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <rect x="4" y="4" width="7" height="7" rx="3.2" />
+        <rect x="13" y="4" width="7" height="7" rx="3.2" />
+        <rect x="4" y="13" width="7" height="7" rx="3.2" />
+        <rect x="13" y="13" width="7" height="7" rx="3.2" />
+      </svg>
+    ),
+  },
+  {
+    value: "bars",
+    label: "Bars",
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <rect x="4" y="5" width="16" height="3.5" rx="1.75" />
+        <rect x="4" y="10.25" width="16" height="3.5" rx="1.75" />
+        <rect x="4" y="15.5" width="16" height="3.5" rx="1.75" />
+      </svg>
+    ),
+  },
+];
+
+const EYE_FRAME_OPTIONS: Array<{ value: EyeFrameStyle; label: string; icon: ReactNode }> = [
+  {
+    value: "square",
+    label: "Square",
+    icon: (
+      <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true">
+        <rect x="4" y="4" width="16" height="16" />
+      </svg>
+    ),
+  },
+  {
+    value: "rounded",
+    label: "Rounded",
+    icon: (
+      <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true">
+        <rect x="4" y="4" width="16" height="16" rx="3.5" />
+      </svg>
+    ),
+  },
+  {
+    value: "extra-rounded",
+    label: "Extra rounded",
+    icon: (
+      <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true">
+        <rect x="4" y="4" width="16" height="16" rx="6" />
+      </svg>
+    ),
+  },
+  {
+    value: "leaf",
+    label: "Leaf",
+    icon: (
+      <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true">
+        <path d="M4 4h9a7 7 0 0 1 7 7v9h-9a7 7 0 0 1-7-7V4z" />
+      </svg>
+    ),
+  },
+  {
+    value: "circle",
+    label: "Circle",
+    icon: (
+      <svg className="h-6 w-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" aria-hidden="true">
+        <circle cx="12" cy="12" r="8" />
+      </svg>
+    ),
+  },
+];
+
+const EYE_BALL_OPTIONS: Array<{ value: EyeBallStyle; label: string; icon: ReactNode }> = [
+  {
+    value: "square",
+    label: "Square",
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <rect x="6" y="6" width="12" height="12" />
+      </svg>
+    ),
+  },
+  {
+    value: "rounded",
+    label: "Rounded",
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <rect x="6" y="6" width="12" height="12" rx="3" />
+      </svg>
+    ),
+  },
+  {
+    value: "dot",
+    label: "Dot",
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <circle cx="12" cy="12" r="6" />
+      </svg>
+    ),
+  },
+  {
+    value: "diamond",
+    label: "Diamond",
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <polygon points="12,5 19,12 12,19 5,12" />
+      </svg>
+    ),
+  },
+  {
+    value: "leaf",
+    label: "Leaf",
+    icon: (
+      <svg className="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+        <path d="M6 6h6a6 6 0 0 1 6 6v6h-6a6 6 0 0 1-6-6V6z" />
+      </svg>
+    ),
+  },
+];
+
 export function StylePanel({
   style,
   setStyle,
@@ -54,8 +252,10 @@ export function StylePanel({
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
+  const [matchEyes, setMatchEyes] = useState(false);
   const dotShapeId = useId();
-  const cornerStyleId = useId();
+  const eyeFrameId = useId();
+  const eyeBallId = useId();
   const mixStyleId = useId();
   const logoEdgeId = useId();
   const frameStyleId = useId();
@@ -164,40 +364,148 @@ export function StylePanel({
           </div>
         </div>
 
-        {/* module geometry */}
-        <div className="mt-5 space-y-3.5">
+        {/* module & eye geometry */}
+        <div className="mt-5 space-y-4">
           <div>
-            <span id={dotShapeId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+            <span id={dotShapeId} className="mb-2 block text-[12px] font-bold text-ink-dim">
               Dot shape
             </span>
-            <Seg<DotStyle>
+            <div
+              role="group"
               aria-labelledby={dotShapeId}
-              value={style.dotStyle}
-              onChange={(v) => patch({ dotStyle: v })}
-              options={[
-                { value: "square", label: "Square" },
-                { value: "rounded", label: "Rounded" },
-                { value: "dots", label: "Dots" },
-              ]}
-            />
-          </div>
-          <div>
-            <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-              <span id={cornerStyleId}>Corner squares</span>
-              <Tip
-                label="Corner squares"
-                text="The three big squares cameras lock onto first. Square reads fastest — rounding is purely a style choice."
-              />
+              className="grid grid-cols-4 gap-1.5 sm:grid-cols-7"
+            >
+              {DOT_SHAPE_OPTIONS.map((opt) => {
+                const active = style.dotStyle === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => patch({ dotStyle: opt.value })}
+                    className={`flex min-h-[58px] flex-col items-center justify-center gap-1.5 rounded-[12px] border-[1.5px] px-1 py-2 transition-[color,background-color,border-color,box-shadow] ${
+                      active
+                        ? "border-ink bg-ink text-bg shadow-brutal-accent"
+                        : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
+                    }`}
+                  >
+                    {opt.icon}
+                    <span className="text-center font-mono text-[8px] font-bold uppercase leading-tight tracking-[0.04em]">
+                      {opt.label}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
-            <Seg<CornerStyle>
-              aria-labelledby={cornerStyleId}
-              value={style.cornerStyle}
-              onChange={(v) => patch({ cornerStyle: v })}
-              options={[
-                { value: "square", label: "Square" },
-                { value: "rounded", label: "Rounded" },
-              ]}
-            />
+          </div>
+
+          <div>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
+                <span id={eyeFrameId}>Eye frame</span>
+                <Tip
+                  label="Eye frame"
+                  text="The outer rings of the three big corner squares cameras lock onto first. Square reads fastest — rounded or leaf shapes are stylistic."
+                />
+              </div>
+              <button
+                type="button"
+                aria-pressed={matchEyes}
+                onClick={() => {
+                  const next = !matchEyes;
+                  setMatchEyes(next);
+                  if (next) {
+                    patch({ eyeBallStyle: FRAME_TO_BALL[style.eyeFrameStyle] });
+                  }
+                }}
+                title="Keep eye frame and eye ball shapes matched"
+                className={`inline-flex min-h-[24px] items-center gap-1.5 rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                  matchEyes
+                    ? "border-ink bg-ink text-bg shadow-brutal-accent"
+                    : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 rounded-full border ${
+                    matchEyes ? "border-bg bg-bg" : "border-ink-dim"
+                  }`}
+                />
+                Match
+              </button>
+            </div>
+            <div
+              role="group"
+              aria-labelledby={eyeFrameId}
+              className="grid grid-cols-5 gap-1.5"
+            >
+              {EYE_FRAME_OPTIONS.map((opt) => {
+                const active = style.eyeFrameStyle === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      patch(
+                        matchEyes
+                          ? { eyeFrameStyle: opt.value, eyeBallStyle: FRAME_TO_BALL[opt.value] }
+                          : { eyeFrameStyle: opt.value },
+                      )
+                    }
+                    className={`flex min-h-[60px] flex-col items-center justify-center gap-1.5 rounded-[12px] border-[1.5px] px-1.5 py-2 transition-[color,background-color,border-color,box-shadow] ${
+                      active
+                        ? "border-ink bg-ink text-bg shadow-brutal-accent"
+                        : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
+                    }`}
+                  >
+                    {opt.icon}
+                    <span className="text-center font-mono text-[8px] font-bold uppercase leading-tight tracking-[0.04em]">
+                      {opt.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div>
+            <span id={eyeBallId} className="mb-2 block text-[12px] font-bold text-ink-dim">
+              Eye ball
+            </span>
+            <div
+              role="group"
+              aria-labelledby={eyeBallId}
+              className="grid grid-cols-5 gap-1.5"
+            >
+              {EYE_BALL_OPTIONS.map((opt) => {
+                const active = style.eyeBallStyle === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() =>
+                      patch(
+                        matchEyes
+                          ? { eyeBallStyle: opt.value, eyeFrameStyle: BALL_TO_FRAME[opt.value] }
+                          : { eyeBallStyle: opt.value },
+                      )
+                    }
+                    className={`flex min-h-[58px] flex-col items-center justify-center gap-1.5 rounded-[12px] border-[1.5px] px-1.5 py-2 transition-[color,background-color,border-color,box-shadow] ${
+                      active
+                        ? "border-ink bg-ink text-bg shadow-brutal-accent"
+                        : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
+                    }`}
+                  >
+                    {opt.icon}
+                    <span className="text-center font-mono text-[8px] font-bold uppercase leading-tight tracking-[0.04em]">
+                      {opt.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </div>
 

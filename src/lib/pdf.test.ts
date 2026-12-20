@@ -153,7 +153,7 @@ describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
     const rectCmds = plan.commands.filter((c) => c.kind === "rect");
     const finderCmds = plan.commands.filter((c) => c.kind === "evenOddFinder");
     const pdfRects = stream.match(/ re\b/g) ?? [];
-    expect(pdfRects.length).toBe(rectCmds.length + finderCmds.length * 3);
+    expect(pdfRects.length).toBe(rectCmds.length + finderCmds.length * 2);
     const startxref = Number(text.match(/startxref\n(\d+)\n%%EOF/)?.[1]);
     expect(decodeLatin1(bytes.subarray(startxref, startxref + 4))).toBe("xref");
   });
@@ -178,11 +178,11 @@ describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
     const text = decodeLatin1(bytes);
     const stream = text.match(/stream\n([\s\S]*?)\nendstream/)?.[1] ?? "";
 
-    // Every rect command + 3 square subpaths per finder maps 1:1 to PDF `re` operators
+    // Every rect command + 2 square subpaths per hollow evenOddFinder maps 1:1 to PDF `re` operators
     const rectCmds = plan.commands.filter((c) => c.kind === "rect");
     const finderCmds = plan.commands.filter((c) => c.kind === "evenOddFinder");
     const pdfRects = stream.match(/ re\b/g) ?? [];
-    expect(pdfRects.length).toBe(rectCmds.length + finderCmds.length * 3);
+    expect(pdfRects.length).toBe(rectCmds.length + finderCmds.length * 2);
 
     // Opaque stitch emits white (`1 1 1 rg`) only for page background + pass-2 light lattice/functional batch (no redundant htBg)
     const bgFills = stream.match(/^1 1 1 rg$/gm) ?? [];
@@ -232,7 +232,7 @@ describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
       const rectCmds = plan.commands.filter((c) => c.kind === "rect");
       const finderCmds = plan.commands.filter((c) => c.kind === "evenOddFinder");
       const pdfRects = stream.match(/ re\b/g) ?? [];
-      expect(pdfRects.length).toBe(rectCmds.length + finderCmds.length * 3);
+      expect(pdfRects.length).toBe(rectCmds.length + finderCmds.length * 2);
 
       // Inlay only emits white background once (page background; zero redundant inBg fill)
       const bgFills = stream.match(/^1 1 1 rg$/gm) ?? [];
@@ -255,11 +255,11 @@ describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
       const text = decodeLatin1(bytes);
       const stream = text.match(/stream\n([\s\S]*?)\nendstream/)?.[1] ?? "";
 
-      // Non-square modules + rounded finders emit cubic Bézier curves (4 curves per circle/roundRect)
+      // Non-square modules + rounded finders emit cubic Bézier curves (4 curves per circle/roundRect + 2 rings × 4 per finder)
       const curvedCmds = plan.commands.filter((c) => c.kind === "circle" || c.kind === "roundRect");
       const finderCmds = plan.commands.filter((c) => c.kind === "evenOddFinder");
       const bezierOps = stream.match(/ c\n/g) ?? [];
-      expect(bezierOps.length).toBe(curvedCmds.length * 4 + finderCmds.length * 3 * 4);
+      expect(bezierOps.length).toBe(curvedCmds.length * 4 + finderCmds.length * 2 * 4);
       expect(stream).toMatch(/^f\*$/m);
 
       // Consecutive same-color commands are batched: 1 fg non-zero batch + 1 fg even-odd finder batch
@@ -267,6 +267,23 @@ describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
       expect(fgFillOps.length).toBe(2);
 
       // Byte-accurate xref
+      const startxref = Number(text.match(/startxref\n(\d+)\n%%EOF/)?.[1]);
+      expect(decodeLatin1(bytes.subarray(startxref, startxref + 4))).toBe("xref");
+    }
+
+    // Expanded dot shapes (classy, diamond, extra-rounded, bars) + leaf/circle eyes
+    for (const cfg of [
+      { dotStyle: "classy" as const, eyeFrameStyle: "leaf" as const, eyeBallStyle: "dot" as const },
+      { dotStyle: "diamond" as const, eyeFrameStyle: "circle" as const, eyeBallStyle: "diamond" as const },
+      { dotStyle: "extra-rounded" as const, eyeFrameStyle: "extra-rounded" as const, eyeBallStyle: "leaf" as const },
+      { dotStyle: "bars" as const, eyeFrameStyle: "leaf" as const, eyeBallStyle: "square" as const },
+    ]) {
+      const opts: QRRenderOptions = { ...baseOpts, ...cfg, dotGain: 0.04 };
+      const bytes = renderPDF(m, opts, { widthMm: 50, cropMarks: false });
+      const text = decodeLatin1(bytes);
+      const stream = text.match(/stream\n([\s\S]*?)\nendstream/)?.[1] ?? "";
+      expect(stream).toMatch(/^f\*$/m);
+      expect((stream.match(/^0\.11 0\.11 0\.102 rg$/gm) ?? []).length).toBe(2);
       const startxref = Number(text.match(/startxref\n(\d+)\n%%EOF/)?.[1]);
       expect(decodeLatin1(bytes.subarray(startxref, startxref + 4))).toBe("xref");
     }

@@ -85,6 +85,172 @@ export function svgToImageData(
     }
   };
 
+  const parsePathSubpaths = (d: string): Array<Array<[number, number]>> => {
+    const tokens = d.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)/g);
+    if (!tokens) return [];
+    const polys: Array<Array<[number, number]>> = [];
+    let current: Array<[number, number]> = [];
+    let cx = 0;
+    let cy = 0;
+    let sx = 0;
+    let sy = 0;
+    let i = 0;
+    let cmd = "";
+
+    const nextNum = () => Number(tokens[i++]);
+    const isCmd = (t: string | undefined) => t !== undefined && /^[a-zA-Z]$/.test(t);
+
+    while (i < tokens.length) {
+      if (isCmd(tokens[i])) {
+        cmd = tokens[i++];
+      }
+      if (cmd === "M" || cmd === "m") {
+        const x = nextNum();
+        const y = nextNum();
+        if (current.length > 0) polys.push(current);
+        cx = cmd === "M" ? x : cx + x;
+        cy = cmd === "M" ? y : cy + y;
+        sx = cx;
+        sy = cy;
+        current = [[cx, cy]];
+        cmd = cmd === "M" ? "L" : "l";
+      } else if (cmd === "L" || cmd === "l") {
+        const x = nextNum();
+        const y = nextNum();
+        cx = cmd === "L" ? x : cx + x;
+        cy = cmd === "L" ? y : cy + y;
+        current.push([cx, cy]);
+      } else if (cmd === "H" || cmd === "h") {
+        const x = nextNum();
+        cx = cmd === "H" ? x : cx + x;
+        current.push([cx, cy]);
+      } else if (cmd === "V" || cmd === "v") {
+        const y = nextNum();
+        cy = cmd === "V" ? y : cy + y;
+        current.push([cx, cy]);
+      } else if (cmd === "A" || cmd === "a") {
+        const rx = nextNum();
+        nextNum(); // ry (circular arcs have rx === ry)
+        nextNum(); // xAxisRotation
+        const largeArc = nextNum();
+        const sweep = nextNum();
+        const exRaw = nextNum();
+        const eyRaw = nextNum();
+        const x1 = cx;
+        const y1 = cy;
+        const x2 = cmd === "A" ? exRaw : cx + exRaw;
+        const y2 = cmd === "A" ? eyRaw : cy + eyRaw;
+        const dx = (x2 - x1) / 2;
+        const dy = (y2 - y1) / 2;
+        const dist2 = dx * dx + dy * dy;
+        const dist = Math.sqrt(dist2);
+        if (dist > 1e-6 && rx > 1e-6) {
+          const rad = Math.max(rx, dist);
+          const h = Math.sqrt(Math.max(0, rad * rad - dist2));
+          const sign = largeArc !== sweep ? 1 : -1;
+          const arcCx = (x1 + x2) / 2 + sign * (-dy / dist) * h;
+          const arcCy = (y1 + y2) / 2 + sign * (dx / dist) * h;
+          const a1 = Math.atan2(y1 - arcCy, x1 - arcCx);
+          const a2 = Math.atan2(y2 - arcCy, x2 - arcCx);
+          let da = a2 - a1;
+          if (sweep === 1 && da <= 0) da += Math.PI * 2;
+          if (sweep === 0 && da >= 0) da -= Math.PI * 2;
+          const steps = Math.max(4, Math.ceil(Math.abs(da) / (Math.PI / 8)));
+          for (let s = 1; s <= steps; s++) {
+            const ang = a1 + (da * s) / steps;
+            current.push([arcCx + rad * Math.cos(ang), arcCy + rad * Math.sin(ang)]);
+          }
+        } else {
+          current.push([x2, y2]);
+        }
+        cx = x2;
+        cy = y2;
+      } else if (cmd === "Z" || cmd === "z") {
+        if (current.length > 0) {
+          polys.push(current);
+          current = [];
+        }
+        cx = sx;
+        cy = sy;
+      } else {
+        i++;
+      }
+    }
+    if (current.length > 0) polys.push(current);
+    return polys;
+  };
+
+  const paintPolygons = (
+    polys: Array<Array<[number, number]>>,
+    rgb: [number, number, number],
+    evenOdd: boolean,
+  ) => {
+    if (polys.length === 0) return;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const poly of polys) {
+      for (const [, py] of poly) {
+        if (py < minY) minY = py;
+        if (py > maxY) maxY = py;
+      }
+    }
+    const y0 = Math.max(0, Math.floor(minY * scale));
+    const y1 = Math.min(H, Math.ceil(maxY * scale));
+    for (let py = y0; py < y1; py++) {
+      const uy = (py + 0.5) / scale;
+      const crossings: Array<{ x: number; dir: number }> = [];
+      for (const poly of polys) {
+        const n = poly.length;
+        if (n < 3) continue;
+        for (let i = 0; i < n; i++) {
+          const [x1, y1_] = poly[i];
+          const [x2, y2_] = poly[(i + 1) % n];
+          if ((y1_ <= uy && y2_ > uy) || (y2_ <= uy && y1_ > uy)) {
+            const t = (uy - y1_) / (y2_ - y1_);
+            crossings.push({ x: x1 + t * (x2 - x1), dir: y2_ > y1_ ? 1 : -1 });
+          }
+        }
+      }
+      if (crossings.length < 2) continue;
+      crossings.sort((a, b) => a.x - b.x);
+      if (evenOdd) {
+        for (let k = 0; k + 1 < crossings.length; k += 2) {
+          const xStart = Math.max(0, Math.floor(crossings[k].x * scale));
+          const xEnd = Math.min(W, Math.ceil(crossings[k + 1].x * scale));
+          for (let px = xStart; px < xEnd; px++) {
+            const ux = (px + 0.5) / scale;
+            if (ux >= crossings[k].x && ux < crossings[k + 1].x) {
+              const idx = (py * W + px) * 4;
+              data[idx] = rgb[0];
+              data[idx + 1] = rgb[1];
+              data[idx + 2] = rgb[2];
+              data[idx + 3] = 255;
+            }
+          }
+        }
+      } else {
+        let winding = 0;
+        for (let k = 0; k + 1 < crossings.length; k++) {
+          winding += crossings[k].dir;
+          if (winding !== 0) {
+            const xStart = Math.max(0, Math.floor(crossings[k].x * scale));
+            const xEnd = Math.min(W, Math.ceil(crossings[k + 1].x * scale));
+            for (let px = xStart; px < xEnd; px++) {
+              const ux = (px + 0.5) / scale;
+              if (ux >= crossings[k].x && ux < crossings[k + 1].x) {
+                const idx = (py * W + px) * 4;
+                data[idx] = rgb[0];
+                data[idx + 1] = rgb[1];
+                data[idx + 2] = rgb[2];
+                data[idx + 3] = 255;
+              }
+            }
+          }
+        }
+      }
+    }
+  };
+
   const tokenRe = /<(rect|path)\s+([^>]*?)\/>/g;
   let m: RegExpExecArray | null;
   while ((m = tokenRe.exec(svg)) !== null) {
@@ -103,46 +269,11 @@ export function svgToImageData(
     } else if (tag === "path") {
       const d = attrs.match(/\bd="([^"]+)"/)?.[1] ?? "";
       const evenOdd = /fill-rule="evenodd"/.test(attrs);
-      const rects: Array<[number, number, number, number]> = [];
-      const subRe = /M(-?[0-9.]+)[ ,](-?[0-9.]+)h(-?[0-9.]+)v(-?[0-9.]+)h-?[0-9.]+z/gi;
-      let sm: RegExpExecArray | null;
-      while ((sm = subRe.exec(d)) !== null) {
-        rects.push([Number(sm[1]), Number(sm[2]), Number(sm[3]), Number(sm[4])]);
-      }
+      const polys = parsePathSubpaths(d);
       if (!evenOdd) {
-        for (const [x, y, w, h] of rects) paintRect(x, y, w, h, rgb);
-      } else if (rects.length > 0) {
-        let minX = Infinity;
-        let minY = Infinity;
-        let maxX = -Infinity;
-        let maxY = -Infinity;
-        for (const [x, y, w, h] of rects) {
-          minX = Math.min(minX, x);
-          minY = Math.min(minY, y);
-          maxX = Math.max(maxX, x + w);
-          maxY = Math.max(maxY, y + h);
-        }
-        const x0 = Math.max(0, Math.floor(minX * scale));
-        const y0 = Math.max(0, Math.floor(minY * scale));
-        const x1 = Math.min(W, Math.ceil(maxX * scale));
-        const y1 = Math.min(H, Math.ceil(maxY * scale));
-        for (let py = y0; py < y1; py++) {
-          const uy = (py + 0.5) / scale;
-          for (let px = x0; px < x1; px++) {
-            const ux = (px + 0.5) / scale;
-            let count = 0;
-            for (const [x, y, w, h] of rects) {
-              if (ux >= x && ux < x + w && uy >= y && uy < y + h) count++;
-            }
-            if ((count & 1) === 1) {
-              const idx = (py * W + px) * 4;
-              data[idx] = rgb[0];
-              data[idx + 1] = rgb[1];
-              data[idx + 2] = rgb[2];
-              data[idx + 3] = 255;
-            }
-          }
-        }
+        for (const poly of polys) paintPolygons([poly], rgb, false);
+      } else {
+        paintPolygons(polys, rgb, true);
       }
     }
   }

@@ -140,4 +140,69 @@ describe("decode round-trip (render → scan)", () => {
       expect(decoded).toBe(payload);
     });
   }
+
+  for (const dotStyle of [
+    "square",
+    "rounded",
+    "dots",
+    "classy",
+    "diamond",
+    "extra-rounded",
+    "bars",
+  ] as const) {
+    it(`round-trip decodes dotStyle=${dotStyle} rendered by renderSVG`, async () => {
+      const payload = `https://stitchcode.run/dot/${dotStyle}`;
+      const matrix = createMatrix(payload, "Q");
+      const svg = renderSVG(
+        matrix,
+        {
+          margin: 4,
+          fg: "#1c1c1a",
+          bg: "#ffffff",
+          dotStyle,
+          eyeFrameStyle: "square",
+          eyeBallStyle: "square",
+          logoGrid: null,
+          logoN: 0,
+          logoRes: 1,
+          logoMode: "stitch",
+        },
+        512,
+      );
+      const decoded = await decodeQR(svgToImageData(svg, { scale: 12 }));
+      expect(decoded).toBe(payload);
+    });
+  }
+
+  for (const pairing of [
+    { dotStyle: "dots" as const, eyeFrameStyle: "leaf" as const, eyeBallStyle: "dot" as const, dotGain: 0 },
+    { dotStyle: "classy" as const, eyeFrameStyle: "leaf" as const, eyeBallStyle: "dot" as const, dotGain: 0 },
+    { dotStyle: "diamond" as const, eyeFrameStyle: "circle" as const, eyeBallStyle: "diamond" as const, dotGain: 0 },
+    { dotStyle: "extra-rounded" as const, eyeFrameStyle: "extra-rounded" as const, eyeBallStyle: "leaf" as const, dotGain: 0.06 },
+    { dotStyle: "bars" as const, eyeFrameStyle: "rounded" as const, eyeBallStyle: "rounded" as const, dotGain: 0.06 },
+  ]) {
+    it(`round-trip decodes dot=${pairing.dotStyle}, frame=${pairing.eyeFrameStyle}, ball=${pairing.eyeBallStyle}, gain=${pairing.dotGain}`, async () => {
+      const payload = `https://stitchcode.run/eye/${pairing.dotStyle}-${pairing.eyeFrameStyle}-${pairing.eyeBallStyle}`;
+      const matrix = createMatrix(payload, "Q");
+      const svg = renderSVG(
+        matrix,
+        {
+          margin: 4,
+          fg: "#1c1c1a",
+          bg: "#ffffff",
+          dotStyle: pairing.dotStyle,
+          eyeFrameStyle: pairing.eyeFrameStyle,
+          eyeBallStyle: pairing.eyeBallStyle,
+          dotGain: pairing.dotGain,
+          logoGrid: null,
+          logoN: 0,
+          logoRes: 1,
+          logoMode: "stitch",
+        },
+        512,
+      );
+      const decoded = await decodeQR(svgToImageData(svg, { scale: 12 }));
+      expect(decoded).toBe(payload);
+    });
+  }
 });

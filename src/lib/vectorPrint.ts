@@ -12,7 +12,9 @@ import {
   buildDrawPlan,
   computeFrameLayout,
   hexToRgb,
+  normalizeCornerRadii,
   SVG_HALFTONE_OVERLAP,
+  type CornerRadii,
   type DrawCommand,
   type QRMatrix,
   type QRRenderOptions,
@@ -127,31 +129,68 @@ export function vectorRoundedRectPath(
   yTop: number,
   w: number,
   h: number,
-  r: number,
+  r: number | CornerRadii,
   originX: number,
   trimTop: number,
   s: number,
 ): string {
-  const rad = Math.min(r, w / 2, h / 2);
-  if (rad <= 0) return vectorRect(x, yTop, w, h, originX, trimTop, s);
+  const [tl, tr, br, bl] = normalizeCornerRadii(r, w, h);
+  if (tl <= 0 && tr <= 0 && br <= 0 && bl <= 0) {
+    return vectorRect(x, yTop, w, h, originX, trimTop, s);
+  }
   const x0 = originX + x * s;
   const x1 = originX + (x + w) * s;
   const y1 = trimTop - yTop * s; // top in Y-up coordinates
   const y0 = trimTop - (yTop + h) * s; // bottom in Y-up coordinates
-  const rr = rad * s;
-  const c = rr * BEZIER_K;
-  return (
-    `${p(x0 + rr)} ${p(y1)} m\n` +
-    `${p(x1 - rr)} ${p(y1)} l\n` +
-    `${p(x1 - rr + c)} ${p(y1)} ${p(x1)} ${p(y1 - rr + c)} ${p(x1)} ${p(y1 - rr)} c\n` +
-    `${p(x1)} ${p(y0 + rr)} l\n` +
-    `${p(x1)} ${p(y0 + rr - c)} ${p(x1 - rr + c)} ${p(y0)} ${p(x1 - rr)} ${p(y0)} c\n` +
-    `${p(x0 + rr)} ${p(y0)} l\n` +
-    `${p(x0 + rr - c)} ${p(y0)} ${p(x0)} ${p(y0 + rr - c)} ${p(x0)} ${p(y0 + rr)} c\n` +
-    `${p(x0)} ${p(y1 - rr)} l\n` +
-    `${p(x0)} ${p(y1 - rr + c)} ${p(x0 + rr - c)} ${p(y1)} ${p(x0 + rr)} ${p(y1)} c\n` +
-    `h\n`
-  );
+  const rtl = tl * s;
+  const rtr = tr * s;
+  const rbr = br * s;
+  const rbl = bl * s;
+
+  let out = `${p(x0 + rtl)} ${p(y1)} m\n`;
+  if (x1 - rtr > x0 + rtl) {
+    out += `${p(x1 - rtr)} ${p(y1)} l\n`;
+  }
+  if (rtr > 0) {
+    const c = rtr * BEZIER_K;
+    out += `${p(x1 - rtr + c)} ${p(y1)} ${p(x1)} ${p(y1 - rtr + c)} ${p(x1)} ${p(y1 - rtr)} c\n`;
+  }
+  if (y1 - rtr > y0 + rbr) {
+    out += `${p(x1)} ${p(y0 + rbr)} l\n`;
+  }
+  if (rbr > 0) {
+    const c = rbr * BEZIER_K;
+    out += `${p(x1)} ${p(y0 + rbr - c)} ${p(x1 - rbr + c)} ${p(y0)} ${p(x1 - rbr)} ${p(y0)} c\n`;
+  }
+  if (x1 - rbr > x0 + rbl) {
+    out += `${p(x0 + rbl)} ${p(y0)} l\n`;
+  }
+  if (rbl > 0) {
+    const c = rbl * BEZIER_K;
+    out += `${p(x0 + rbl - c)} ${p(y0)} ${p(x0)} ${p(y0 + rbl - c)} ${p(x0)} ${p(y0 + rbl)} c\n`;
+  }
+  if (y1 - rtl > y0 + rbl) {
+    out += `${p(x0)} ${p(y1 - rtl)} l\n`;
+  }
+  if (rtl > 0) {
+    const c = rtl * BEZIER_K;
+    out += `${p(x0)} ${p(y1 - rtl + c)} ${p(x0 + rtl - c)} ${p(y1)} ${p(x0 + rtl)} ${p(y1)} c\n`;
+  }
+  return `${out}h\n`;
+}
+
+export function vectorPolygonPath(
+  points: Array<[number, number]>,
+  originX: number,
+  trimTop: number,
+  s: number,
+): string {
+  if (points.length === 0) return "";
+  let out = `${p(originX + points[0][0] * s)} ${p(trimTop - points[0][1] * s)} m\n`;
+  for (let i = 1; i < points.length; i++) {
+    out += `${p(originX + points[i][0] * s)} ${p(trimTop - points[i][1] * s)} l\n`;
+  }
+  return `${out}h\n`;
 }
 
 export function vectorCirclePath(
@@ -188,6 +227,9 @@ export function vectorCommandPath(
   if (cmd.kind === "roundRect") {
     return vectorRoundedRectPath(cmd.x, cmd.y, cmd.w, cmd.h, cmd.rx, originX, trimTop, s);
   }
+  if (cmd.kind === "polygon") {
+    return vectorPolygonPath(cmd.points, originX, trimTop, s);
+  }
   const overlap = cmd.seam === "halftone" ? SVG_HALFTONE_OVERLAP : 0;
   return vectorRect(cmd.x, cmd.y, cmd.w + overlap, cmd.h + overlap, originX, trimTop, s);
 }
@@ -201,8 +243,7 @@ export function vectorFinderPath(
   const g = cmd.gain / 2;
   return (
     vectorRoundedRectPath(cmd.x + g, cmd.y + g, 7 - cmd.gain, 7 - cmd.gain, cmd.rOuter, originX, trimTop, s) +
-    vectorRoundedRectPath(cmd.x + 1 - g, cmd.y + 1 - g, 5 + cmd.gain, 5 + cmd.gain, cmd.rInner, originX, trimTop, s) +
-    vectorRoundedRectPath(cmd.x + 2 + g, cmd.y + 2 + g, 3 - cmd.gain, 3 - cmd.gain, cmd.rCore, originX, trimTop, s)
+    vectorRoundedRectPath(cmd.x + 1 - g, cmd.y + 1 - g, 5 + cmd.gain, 5 + cmd.gain, cmd.rInner, originX, trimTop, s)
   );
 }
 

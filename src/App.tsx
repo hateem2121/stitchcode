@@ -16,7 +16,7 @@ import { PRINT_PRO_CAPABILITIES } from "./data/siteMetadata";
 import { ToastProvider, Reveal, Pill, Seg, Tele, Tip, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
-import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
+import { DEFAULT_STYLE, normalizeStyleState, toRenderOptions, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { BatchPanel } from "./components/BatchPanel";
 import { RecentBuilds } from "./components/RecentBuilds";
@@ -721,7 +721,7 @@ function Workbench() {
       ...item.forms,
       gs1: { ...DEFAULT_FORMS.gs1, ...(item.forms.gs1 ?? {}) },
     };
-    const mergedStyle: StyleState = { ...DEFAULT_STYLE, ...item.style };
+    const mergedStyle: StyleState = normalizeStyleState(item.style);
     const needsPro =
       item.type === "gs1" ||
       mergedStyle.frameStyle !== "none" ||

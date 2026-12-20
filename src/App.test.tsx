@@ -67,11 +67,13 @@ describe("App component & progressive disclosure", () => {
     const classicBlackBtn = screen.getByText("Classic black").closest("button");
     expect(classicBlackBtn).toHaveAttribute("aria-pressed", "true");
 
-    // Seg radiogroups have accessible names via aria-labelledby
-    const radiogroups = Array.from(document.querySelectorAll('[role="radiogroup"]'));
-    expect(radiogroups.length).toBeGreaterThanOrEqual(2);
-    for (const rg of radiogroups) {
-      const labelledBy = rg.getAttribute("aria-labelledby");
+    // Seg radiogroups and shape swatch groups have accessible names via aria-labelledby
+    const labelledGroups = Array.from(
+      document.querySelectorAll('[role="radiogroup"], [role="group"][aria-labelledby]'),
+    );
+    expect(labelledGroups.length).toBeGreaterThanOrEqual(4);
+    for (const grp of labelledGroups) {
+      const labelledBy = grp.getAttribute("aria-labelledby");
       expect(labelledBy).toBeTruthy();
       expect(document.getElementById(labelledBy!)).not.toBeNull();
     }

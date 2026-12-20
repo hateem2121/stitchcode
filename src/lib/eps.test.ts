@@ -99,18 +99,31 @@ describe("eps.ts (pure-TS vector EPS 3.0)", () => {
         const rectCmds = plan.commands.filter((c) => c.kind === "rect");
         const finderCmds = plan.commands.filter((c) => c.kind === "evenOddFinder");
         const epsRects = text.match(/ re\b/g) ?? [];
-        expect(epsRects.length).toBe(rectCmds.length + finderCmds.length * 3);
+        expect(epsRects.length).toBe(rectCmds.length + finderCmds.length * 2);
       } else {
         const curvedCmds = plan.commands.filter((c) => c.kind === "circle" || c.kind === "roundRect");
         const finderCmds = plan.commands.filter((c) => c.kind === "evenOddFinder");
         const bezierOps = text.match(/ c\n/g) ?? [];
-        expect(bezierOps.length).toBe(curvedCmds.length * 4 + finderCmds.length * 3 * 4);
+        expect(bezierOps.length).toBe(curvedCmds.length * 4 + finderCmds.length * 2 * 4);
       }
 
       expect(text).toMatch(/^f\*$/m);
       // Consecutive same-color commands are batched: 1 fg non-zero batch + 1 fg even-odd finder batch
       const fgFillOps = text.match(/^0\.11 0\.11 0\.102 rg$/gm) ?? [];
       expect(fgFillOps.length).toBe(2);
+    }
+
+    // Expanded dot shapes & independent eye styles
+    for (const cfg of [
+      { dotStyle: "classy" as const, eyeFrameStyle: "leaf" as const, eyeBallStyle: "dot" as const },
+      { dotStyle: "diamond" as const, eyeFrameStyle: "circle" as const, eyeBallStyle: "diamond" as const },
+      { dotStyle: "extra-rounded" as const, eyeFrameStyle: "extra-rounded" as const, eyeBallStyle: "leaf" as const },
+      { dotStyle: "bars" as const, eyeFrameStyle: "leaf" as const, eyeBallStyle: "square" as const },
+    ]) {
+      const opts: QRRenderOptions = { ...baseOpts, ...cfg, dotGain: 0.04 };
+      const text = decodeLatin1(renderEPS(m, opts, { widthMm: 50, cropMarks: false }));
+      expect(text).toMatch(/^f\*$/m);
+      expect((text.match(/^0\.11 0\.11 0\.102 rg$/gm) ?? []).length).toBe(2);
     }
   });
 
@@ -176,7 +189,7 @@ describe("eps.ts (pure-TS vector EPS 3.0)", () => {
     const rectCmds = inlayPlan.commands.filter((c) => c.kind === "rect");
     const finderCmds = inlayPlan.commands.filter((c) => c.kind === "evenOddFinder");
     const epsRects = inlayText.match(/ re\b/g) ?? [];
-    expect(epsRects.length).toBe(rectCmds.length + finderCmds.length * 3);
+    expect(epsRects.length).toBe(rectCmds.length + finderCmds.length * 2);
     expect((inlayText.match(/^1 1 1 rg$/gm) ?? []).length).toBe(1);
   });
 

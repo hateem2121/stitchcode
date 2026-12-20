@@ -263,13 +263,14 @@ describe("Shared UI primitives accessibility", () => {
     expect(hotRed).toHaveAttribute("type", "button");
     expect(hotRed).toHaveAttribute("aria-pressed", "false");
 
-    expect(screen.getByRole("radiogroup", { name: "Dot shape" })).toBeInTheDocument();
-    expect(screen.getByRole("radiogroup", { name: "Corner squares" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Dot shape" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Eye frame" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Eye ball" })).toBeInTheDocument();
     expect(screen.getByRole("radiogroup", { name: "Mix style" })).toBeInTheDocument();
     expect(screen.getByRole("radiogroup", { name: "Picture style" })).toBeInTheDocument();
 
     expect(
-      screen.getByRole("button", { name: "More information about Corner squares" }),
+      screen.getByRole("button", { name: "More information about Eye frame" }),
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: "More information about Your picture in the code" }),

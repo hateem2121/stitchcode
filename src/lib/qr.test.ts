@@ -18,7 +18,9 @@ import {
   SVG_HALFTONE_OVERLAP,
   type LogoEdge,
   type DotStyle,
-  type CornerStyle,
+  type EyeFrameStyle,
+  type EyeBallStyle,
+  type CornerRadii,
   type QRRenderOptions,
 } from "./qr";
 import { DEFAULT_STYLE } from "./style";
@@ -573,7 +575,7 @@ describe("qr.ts", () => {
           y: number;
           w: number;
           h: number;
-          rx: number;
+          rx: CornerRadii;
           fill: string;
         }
       | {
@@ -582,20 +584,23 @@ describe("qr.ts", () => {
           cy: number;
           r: number;
           fill: string;
+        }
+      | {
+          kind: "polygon";
+          points: Array<[number, number]>;
+          fill: string;
         };
 
     const parseSvgOps = (svg: string): RecordedOp[] => {
       const ops: RecordedOp[] = [];
       const tagRe = /<(rect|circle|path)\s+([^>]+?)\/>/g;
       const num = "(-?\\d*\\.?\\d+)";
-      const subCmdRe = new RegExp(
-        `M${num} ${num}(?:` +
-          `h${num}v${num}h-${num}z|` +
-          `a${num} ${num} 0 1 0 ${num} 0a${num} ${num} 0 1 0 -${num} 0z|` +
-          `h${num}a${num} ${num} 0 0 1 ${num} ${num}v${num}a${num} ${num} 0 0 1 -${num} ${num}h-${num}a${num} ${num} 0 0 1 -${num} -${num}v-${num}a${num} ${num} 0 0 1 ${num} -${num}z` +
-          `)`,
-        "g",
+      const rectSubRe = new RegExp(`^M${num} ${num}h${num}v${num}h-${num}z$`);
+      const circleSubRe = new RegExp(
+        `^M${num} ${num}a${num} ${num} 0 1 0 ${num} 0a${num} ${num} 0 1 0 -${num} 0z$`,
       );
+      const polySubRe = new RegExp(`^M${num} ${num}(?:L${num} ${num})+z$`);
+
       let match: RegExpExecArray | null;
       while ((match = tagRe.exec(svg)) !== null) {
         const [, tag, rawAttrs] = match;
@@ -615,13 +620,14 @@ describe("qr.ts", () => {
           });
         } else if (tag === "rect") {
           if ("rx" in attrs) {
+            const r = Number(attrs.rx);
             ops.push({
               kind: "roundRect",
               x: Number(attrs.x ?? 0),
               y: Number(attrs.y ?? 0),
               w: Number(attrs.width),
               h: Number(attrs.height),
-              rx: Number(attrs.rx),
+              rx: [r, r, r, r],
               fill: attrs.fill,
             });
           } else {
@@ -635,46 +641,94 @@ describe("qr.ts", () => {
             });
           }
         } else if (tag === "path" && attrs.d) {
-          subCmdRe.lastIndex = 0;
-          let sub: RegExpExecArray | null;
-          while ((sub = subCmdRe.exec(attrs.d)) !== null) {
-            const mx = Number(sub[1]);
-            const my = Number(sub[2]);
-            if (sub[3] !== undefined) {
-              // Rectangle subpath: M x y h w v h h -w z
+          const subpaths = attrs.d.match(/M[^M]+?z/g) ?? [];
+          for (const sub of subpaths) {
+            const rm = rectSubRe.exec(sub);
+            if (rm) {
               ops.push({
                 kind: "rect",
-                x: mx,
-                y: my,
-                w: Number(sub[3]),
-                h: Number(sub[4]),
+                x: Number(rm[1]),
+                y: Number(rm[2]),
+                w: Number(rm[3]),
+                h: Number(rm[4]),
                 fill: attrs.fill,
               });
-            } else if (sub[6] !== undefined) {
-              // Circle subpath: M (cx-r) cy a r r 0 1 0 d 0 a r r 0 1 0 -d 0 z
-              const r = Number(sub[6]);
+              continue;
+            }
+            const cm = circleSubRe.exec(sub);
+            if (cm) {
+              const r = Number(cm[3]);
               ops.push({
                 kind: "circle",
-                cx: mx + r,
-                cy: my,
+                cx: Number(cm[1]) + r,
+                cy: Number(cm[2]),
                 r,
                 fill: attrs.fill,
               });
-            } else if (sub[12] !== undefined) {
-              // Rounded rect subpath
-              const sw = Number(sub[12]);
-              const rx = Number(sub[13]);
-              const sh = Number(sub[17]);
-              ops.push({
-                kind: "roundRect",
-                x: mx - rx,
-                y: my,
-                w: sw + rx * 2,
-                h: sh + rx * 2,
-                rx,
-                fill: attrs.fill,
-              });
+              continue;
             }
+            if (polySubRe.test(sub)) {
+              const pts: Array<[number, number]> = [];
+              const ptRe = /[ML](-?\d*\.?\d+) (-?\d*\.?\d+)/g;
+              let pm: RegExpExecArray | null;
+              while ((pm = ptRe.exec(sub)) !== null) {
+                pts.push([Number(pm[1]), Number(pm[2])]);
+              }
+              ops.push({ kind: "polygon", points: pts, fill: attrs.fill });
+              continue;
+            }
+            // General per-corner rounded rect subpath
+            const tokens = sub.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)/g) ?? [];
+            let i = 0;
+            const next = () => Number(tokens[i++]);
+            i++; // skip 'M'
+            let cx = next();
+            let cy = next();
+            let minX = cx;
+            let maxX = cx;
+            let minY = cy;
+            let maxY = cy;
+            let tl = 0;
+            let tr = 0;
+            let br = 0;
+            let bl = 0;
+            while (i < tokens.length) {
+              const t = tokens[i++];
+              if (t === "h") {
+                cx += next();
+              } else if (t === "v") {
+                cy += next();
+              } else if (t === "a") {
+                const r = next();
+                next(); // ry
+                next(); // rot
+                next(); // largeArc
+                next(); // sweep
+                const dx = next();
+                const dy = next();
+                if (dx > 0 && dy > 0) tr = r;
+                else if (dx < 0 && dy > 0) br = r;
+                else if (dx < 0 && dy < 0) bl = r;
+                else if (dx > 0 && dy < 0) tl = r;
+                cx += dx;
+                cy += dy;
+              } else if (t === "z") {
+                break;
+              }
+              if (cx < minX) minX = cx;
+              if (cx > maxX) maxX = cx;
+              if (cy < minY) minY = cy;
+              if (cy > maxY) maxY = cy;
+            }
+            ops.push({
+              kind: "roundRect",
+              x: minX,
+              y: minY,
+              w: maxX - minX,
+              h: maxY - minY,
+              rx: [tl, tr, br, bl],
+              fill: attrs.fill,
+            });
           }
         }
       }
@@ -689,7 +743,14 @@ describe("qr.ts", () => {
       const ops: RecordedOp[] = [];
       let fillStyle = "#000000";
       let pendingArc: { cx: number; cy: number; r: number } | null = null;
-      let pendingRoundRects: Array<{ x: number; y: number; w: number; h: number; r: number }> = [];
+      let pendingRoundRects: Array<{
+        x: number;
+        y: number;
+        w: number;
+        h: number;
+        r: number | CornerRadii;
+      }> = [];
+      let pendingPoly: Array<[number, number]> = [];
 
       const spyCtx = {
         get fillStyle() {
@@ -704,12 +765,22 @@ describe("qr.ts", () => {
         beginPath() {
           pendingArc = null;
           pendingRoundRects = [];
+          pendingPoly = [];
         },
         arc(cx: number, cy: number, r: number) {
           pendingArc = { cx, cy, r };
         },
-        roundRect(x: number, y: number, w: number, h: number, r: number) {
+        roundRect(x: number, y: number, w: number, h: number, r: number | CornerRadii) {
           pendingRoundRects.push({ x, y, w, h, r });
+        },
+        moveTo(x: number, y: number) {
+          pendingPoly = [[x, y]];
+        },
+        lineTo(x: number, y: number) {
+          pendingPoly.push([x, y]);
+        },
+        closePath() {
+          // polygon closed
         },
         fill() {
           if (pendingArc) {
@@ -720,18 +791,38 @@ describe("qr.ts", () => {
               r: pendingArc.r,
               fill: fillStyle,
             });
+          } else if (pendingPoly.length > 0) {
+            ops.push({
+              kind: "polygon",
+              points: pendingPoly,
+              fill: fillStyle,
+            });
           } else if (pendingRoundRects.length > 0) {
             for (const { x, y, w, h, r } of pendingRoundRects) {
-              const rad = Math.min(r, w / 2, h / 2);
-              if (rad === 0) {
+              const raw: CornerRadii = Array.isArray(r) ? r : [r, r, r, r];
+              const scale = Math.min(
+                1,
+                raw[0] + raw[1] > 0 ? w / (raw[0] + raw[1]) : 1,
+                raw[2] + raw[3] > 0 ? w / (raw[2] + raw[3]) : 1,
+                raw[0] + raw[3] > 0 ? h / (raw[0] + raw[3]) : 1,
+                raw[1] + raw[2] > 0 ? h / (raw[1] + raw[2]) : 1,
+              );
+              const clamped: CornerRadii = [
+                raw[0] * scale,
+                raw[1] * scale,
+                raw[2] * scale,
+                raw[3] * scale,
+              ];
+              if (clamped.every((v) => v === 0)) {
                 ops.push({ kind: "rect", x, y, w, h, fill: fillStyle });
               } else {
-                ops.push({ kind: "roundRect", x, y, w, h, rx: rad, fill: fillStyle });
+                ops.push({ kind: "roundRect", x, y, w, h, rx: clamped, fill: fillStyle });
               }
             }
           }
           pendingArc = null;
           pendingRoundRects = [];
+          pendingPoly = [];
         },
       };
 
@@ -768,8 +859,22 @@ describe("qr.ts", () => {
       logoMode: "inlay",
     };
 
-    const dotStyles: DotStyle[] = ["square", "rounded", "dots"];
-    const cornerStyles: CornerStyle[] = ["square", "rounded"];
+    const dotStyles: DotStyle[] = [
+      "square",
+      "rounded",
+      "dots",
+      "classy",
+      "diamond",
+      "extra-rounded",
+      "bars",
+    ];
+    const eyePairings: Array<{ frame: EyeFrameStyle; ball: EyeBallStyle }> = [
+      { frame: "square", ball: "square" },
+      { frame: "rounded", ball: "rounded" },
+      { frame: "extra-rounded", ball: "diamond" },
+      { frame: "leaf", ball: "dot" },
+      { frame: "circle", ball: "leaf" },
+    ];
     const logoConfigs: Array<{
       name: string;
       patch: Partial<QRRenderOptions>;
@@ -799,13 +904,14 @@ describe("qr.ts", () => {
     const px = 640;
 
     for (const dotStyle of dotStyles) {
-      for (const cornerStyle of cornerStyles) {
+      for (const eye of eyePairings) {
         for (const logo of logoConfigs) {
-          it(`maintains 1-to-1 SVG/Canvas draw-plan parity for dot=${dotStyle}, corner=${cornerStyle}, logo=${logo.name}`, async () => {
+          it(`maintains 1-to-1 SVG/Canvas draw-plan parity for dot=${dotStyle}, frame=${eye.frame}, ball=${eye.ball}, logo=${logo.name}`, async () => {
             const opts: QRRenderOptions = {
               ...baseOpts,
               dotStyle,
-              cornerStyle,
+              eyeFrameStyle: eye.frame,
+              eyeBallStyle: eye.ball,
               ...logo.patch,
             };
             const total = matrix.size + opts.margin * 2;
@@ -828,12 +934,20 @@ describe("qr.ts", () => {
                 expect(cv.cx / s).toBeCloseTo(sv.cx, 2);
                 expect(cv.cy / s).toBeCloseTo(sv.cy, 2);
                 expect(cv.r / s).toBeCloseTo(sv.r, 2);
+              } else if (sv.kind === "polygon" && cv.kind === "polygon") {
+                expect(cv.points.length).toBe(sv.points.length);
+                for (let pi = 0; pi < sv.points.length; pi++) {
+                  expect(cv.points[pi][0] / s).toBeCloseTo(sv.points[pi][0], 2);
+                  expect(cv.points[pi][1] / s).toBeCloseTo(sv.points[pi][1], 2);
+                }
               } else if (sv.kind === "roundRect" && cv.kind === "roundRect") {
                 expect(cv.x / s).toBeCloseTo(sv.x, 2);
                 expect(cv.y / s).toBeCloseTo(sv.y, 2);
                 expect(cv.w / s).toBeCloseTo(sv.w, 2);
                 expect(cv.h / s).toBeCloseTo(sv.h, 2);
-                expect(cv.rx / s).toBeCloseTo(sv.rx, 2);
+                for (let ri = 0; ri < 4; ri++) {
+                  expect(cv.rx[ri] / s).toBeCloseTo(sv.rx[ri], 2);
+                }
               } else if (sv.kind === "rect" && cv.kind === "rect") {
                 expect(cv.x / s).toBeCloseTo(sv.x, 2);
                 expect(cv.y / s).toBeCloseTo(sv.y, 2);
@@ -857,7 +971,7 @@ describe("qr.ts", () => {
                   expect(cv.w).toBeCloseTo(0.62 * s, 4);
                   expect(cv.h).toBeCloseTo(0.62 * s, 4);
                 } else if (sv.h > 2) {
-                  // Hollow even-odd square finder subpaths (7×7, 5×5, 3×3) — no seam overlap
+                  // Hollow even-odd square finder subpaths (7×7, 5×5) or 3×3 eye ball — no seam overlap
                   expect(cv.w / s).toBeCloseTo(sv.w, 2);
                   expect(cv.h / s).toBeCloseTo(sv.h, 2);
                 } else {
@@ -880,19 +994,19 @@ describe("qr.ts", () => {
 
       const roundedOps = parseSvgOps(renderSVG(matrix, roundedOpts, px));
       const finderRounded = roundedOps.filter((op) => op.kind === "roundRect");
-      expect(finderRounded).toHaveLength(9); // 3 finders × 3 concentric rings
-      expect(finderRounded.map((op) => op.rx)).toEqual([
-        2.3, 1.5, 1.05, 2.3, 1.5, 1.05, 2.3, 1.5, 1.05,
+      expect(finderRounded).toHaveLength(9); // 3 eye balls + 3 outer/inner finder ring pairs
+      expect(finderRounded.map((op) => op.rx[0])).toEqual([
+        1.05, 1.05, 1.05, 2.3, 1.5, 2.3, 1.5, 2.3, 1.5,
       ]);
 
       const squareOps = parseSvgOps(renderSVG(matrix, squareOpts, px));
-      // Square finders are hollow even-odd 7×7, 5×5, 3×3 subpaths with rx=0
+      // Square finders are 3×3 eye balls + hollow even-odd 7×7 & 5×5 subpaths with rx=0
       const finderSquare = squareOps.filter(
         (op): op is Extract<RecordedOp, { kind: "rect" }> =>
           op.kind === "rect" && op.w === op.h && (op.w === 7 || op.w === 5 || op.w === 3),
       );
       expect(finderSquare).toHaveLength(9);
-      expect(finderSquare.map((op) => op.w)).toEqual([7, 5, 3, 7, 5, 3, 7, 5, 3]);
+      expect(finderSquare.map((op) => op.w)).toEqual([3, 3, 3, 7, 5, 7, 5, 7, 5]);
     });
 
     it("skips light stitch lattice dots when bg is transparent in both SVG and Canvas", async () => {
@@ -938,6 +1052,21 @@ describe("qr.ts", () => {
 
       const roundedSvg = renderSVG(matrix, { ...baseOpts, dotStyle: "rounded" }, 512);
       expect(roundedSvg).not.toContain('shape-rendering="crispEdges"');
+
+      // crispEdges is omitted whenever either eye style is non-square, even with square dots
+      const leafFrameSvg = renderSVG(
+        matrix,
+        { ...baseOpts, dotStyle: "square", eyeFrameStyle: "leaf", eyeBallStyle: "square" },
+        512,
+      );
+      expect(leafFrameSvg).not.toContain('shape-rendering="crispEdges"');
+
+      const dotBallSvg = renderSVG(
+        matrix,
+        { ...baseOpts, dotStyle: "square", eyeFrameStyle: "square", eyeBallStyle: "dot" },
+        512,
+      );
+      expect(dotBallSvg).not.toContain('shape-rendering="crispEdges"');
     });
 
     it("merges square modules and full-bleed stitch halftones into compact <path> elements", () => {

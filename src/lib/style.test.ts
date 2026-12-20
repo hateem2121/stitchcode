@@ -6,6 +6,7 @@ import {
   DEFAULT_STYLE,
   exportMargin,
   logoResolution,
+  normalizeStyleState,
   rasterizeLogoGrid,
   renderStyledSVG,
   resolveLogoRegion,
@@ -317,6 +318,48 @@ describe("style.ts", () => {
       );
       expect(highMargin.margin).toBe(6);
       expect(highMargin.bg).toBe("#eeeeee");
+    });
+  });
+
+  describe("normalizeStyleState (legacy cornerStyle hydration)", () => {
+    it("maps legacy cornerStyle='rounded' to both eyeFrameStyle and eyeBallStyle and strips cornerStyle", () => {
+      const hydrated = normalizeStyleState({
+        dotStyle: "dots",
+        cornerStyle: "rounded",
+      });
+      expect(hydrated.dotStyle).toBe("dots");
+      expect(hydrated.eyeFrameStyle).toBe("rounded");
+      expect(hydrated.eyeBallStyle).toBe("rounded");
+      expect("cornerStyle" in hydrated).toBe(false);
+    });
+
+    it("maps legacy cornerStyle='square' and preserves explicit eyeFrameStyle/eyeBallStyle overrides", () => {
+      const square = normalizeStyleState({ cornerStyle: "square" });
+      expect(square.eyeFrameStyle).toBe("square");
+      expect(square.eyeBallStyle).toBe("square");
+
+      const mixed = normalizeStyleState({
+        cornerStyle: "rounded",
+        eyeFrameStyle: "leaf",
+        eyeBallStyle: "dot",
+        dotStyle: "classy",
+      });
+      expect(mixed.dotStyle).toBe("classy");
+      expect(mixed.eyeFrameStyle).toBe("leaf");
+      expect(mixed.eyeBallStyle).toBe("dot");
+      expect("cornerStyle" in mixed).toBe(false);
+    });
+
+    it("falls back safely to defaults for invalid or null inputs", () => {
+      expect(normalizeStyleState(null)).toEqual(DEFAULT_STYLE);
+      const invalid = normalizeStyleState({
+        dotStyle: "unknown" as StyleState["dotStyle"],
+        eyeFrameStyle: "unknown" as StyleState["eyeFrameStyle"],
+        eyeBallStyle: "unknown" as StyleState["eyeBallStyle"],
+      });
+      expect(invalid.dotStyle).toBe("square");
+      expect(invalid.eyeFrameStyle).toBe("square");
+      expect(invalid.eyeBallStyle).toBe("square");
     });
   });
 

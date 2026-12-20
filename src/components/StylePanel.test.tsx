@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { describe, it, expect } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { StylePanel } from "./StylePanel";
 import { DEFAULT_STYLE, type StyleState } from "../lib/style";
@@ -24,6 +24,9 @@ function Harness({
       <output data-testid="state">
         {JSON.stringify({
           fg: style.fg,
+          dotStyle: style.dotStyle,
+          eyeFrameStyle: style.eyeFrameStyle,
+          eyeBallStyle: style.eyeBallStyle,
           frameText: style.frameText,
           frameColor: style.frameColor,
           frameTextColor: style.frameTextColor,
@@ -220,5 +223,76 @@ describe("StylePanel — Frame & caption colors, presets, and contrast", () => {
     expect(transparentCheckbox).not.toBeChecked();
     expect(paperPicker).not.toBeDisabled();
     expect(paperHex).not.toBeDisabled();
+  });
+});
+
+describe("StylePanel — Dot shape, Eye frame, Eye ball swatches and Match toggle", () => {
+  it("renders 7 Dot shape, 5 Eye frame, and 5 Eye ball swatch buttons with aria-pressed state", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+
+    const dotGroup = screen.getByRole("group", { name: "Dot shape" });
+    const frameGroup = screen.getByRole("group", { name: "Eye frame" });
+    const ballGroup = screen.getByRole("group", { name: "Eye ball" });
+
+    expect(within(dotGroup).getAllByRole("button")).toHaveLength(7);
+    expect(within(frameGroup).getAllByRole("button")).toHaveLength(5);
+    expect(within(ballGroup).getAllByRole("button")).toHaveLength(5);
+
+    // Defaults: Square pressed in all three groups
+    expect(within(dotGroup).getByRole("button", { name: "Square" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(frameGroup).getByRole("button", { name: "Square" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(ballGroup).getByRole("button", { name: "Square" })).toHaveAttribute("aria-pressed", "true");
+
+    // Independent selection: Dots + Leaf frame + Dot ball
+    await user.click(within(dotGroup).getByRole("button", { name: "Dots" }));
+    await user.click(within(frameGroup).getByRole("button", { name: "Leaf" }));
+    await user.click(within(ballGroup).getByRole("button", { name: "Dot" }));
+
+    const state = JSON.parse(screen.getByTestId("state").textContent ?? "{}");
+    expect(state.dotStyle).toBe("dots");
+    expect(state.eyeFrameStyle).toBe("leaf");
+    expect(state.eyeBallStyle).toBe("dot");
+    expect(within(dotGroup).getByRole("button", { name: "Dots" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(frameGroup).getByRole("button", { name: "Leaf" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(ballGroup).getByRole("button", { name: "Dot" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("syncs Eye frame and Eye ball when Match toggle is enabled", async () => {
+    const user = userEvent.setup();
+    render(<Harness initial={{ eyeFrameStyle: "leaf", eyeBallStyle: "dot" }} />);
+
+    const frameGroup = screen.getByRole("group", { name: "Eye frame" });
+    const ballGroup = screen.getByRole("group", { name: "Eye ball" });
+    const matchBtn = screen.getByRole("button", { name: "Match" });
+
+    expect(matchBtn).toHaveAttribute("aria-pressed", "false");
+
+    // Enabling Match immediately syncs Eye ball to match Eye frame (leaf -> leaf)
+    await user.click(matchBtn);
+    expect(matchBtn).toHaveAttribute("aria-pressed", "true");
+    let state = JSON.parse(screen.getByTestId("state").textContent ?? "{}");
+    expect(state.eyeFrameStyle).toBe("leaf");
+    expect(state.eyeBallStyle).toBe("leaf");
+
+    // Selecting Circle frame syncs Eye ball to Dot
+    await user.click(within(frameGroup).getByRole("button", { name: "Circle" }));
+    state = JSON.parse(screen.getByTestId("state").textContent ?? "{}");
+    expect(state.eyeFrameStyle).toBe("circle");
+    expect(state.eyeBallStyle).toBe("dot");
+
+    // Selecting Rounded ball syncs Eye frame to Rounded
+    await user.click(within(ballGroup).getByRole("button", { name: "Rounded" }));
+    state = JSON.parse(screen.getByTestId("state").textContent ?? "{}");
+    expect(state.eyeFrameStyle).toBe("rounded");
+    expect(state.eyeBallStyle).toBe("rounded");
+
+    // Turning Match off allows independent changes again
+    await user.click(matchBtn);
+    expect(matchBtn).toHaveAttribute("aria-pressed", "false");
+    await user.click(within(ballGroup).getByRole("button", { name: "Diamond" }));
+    state = JSON.parse(screen.getByTestId("state").textContent ?? "{}");
+    expect(state.eyeFrameStyle).toBe("rounded");
+    expect(state.eyeBallStyle).toBe("diamond");
   });
 });
