@@ -6,6 +6,7 @@ import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
 import { sanitizePdfText } from "../lib/pdf";
 import {
   clampExportPx,
+  formatPrintCm,
   MAX_EXPORT_PX,
   MIN_EXPORT_PX,
   type StyleState,
@@ -61,7 +62,7 @@ export function StylePanel({
   const frameStyleId = useId();
   const exportPxInputId = useId();
   const safeExportPx = clampExportPx(style.exportPx);
-  const exportPrintCm = ((safeExportPx / 300) * 2.54).toFixed(1);
+  const exportPrintCm = formatPrintCm(safeExportPx);
   const patch = (p: Partial<StyleState>) => setStyle((s) => ({ ...s, ...p }));
 
   const applyLogo = (logo: string, doneMsg: string) => {

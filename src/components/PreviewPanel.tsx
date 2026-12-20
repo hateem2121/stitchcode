@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNod
 import { Dialog as RadixDialog } from "radix-ui";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
 import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2, Search, FileText } from "lucide-react";
-import type { QRMatrix } from "../lib/qr";
+import type { QRMatrix, QRRenderOptions } from "../lib/qr";
 import {
   canvasToBlob,
   downloadBlob,
@@ -11,10 +11,12 @@ import {
 } from "../lib/qr";
 import { renderPDF } from "../lib/pdf";
 import { renderEPS } from "../lib/eps";
+import type { VectorPrintOptions } from "../lib/vectorPrint";
 import {
   clampExportPx,
   clampPrintWidthMm,
   exportMargin,
+  formatPrintCm,
   MAX_PRINT_WIDTH_MM,
   MIN_PRINT_WIDTH_MM,
   toExportRenderOptions,
@@ -194,7 +196,7 @@ export function PreviewPanel({
   const safePdfWidthMm = clampPrintWidthMm(style.pdfWidthMm);
 
   const modulePx = effectiveMatrix ? safeExportPx / (effectiveMatrix.size + style.margin * 2) : 0;
-  const printCm = ((safeExportPx / 300) * 2.54).toFixed(1);
+  const printCm = formatPrintCm(safeExportPx);
 
   const doPng = async (): Promise<Blob | null> => {
     if (!effectiveMatrix) return null;
@@ -223,43 +225,32 @@ export function PreviewPanel({
     toast("success", "SVG saved — compact vector paths, sharp at any size");
   };
 
-  const onDownloadPdf = () => {
+  const downloadVector = (
+    render: (m: QRMatrix, o: QRRenderOptions, opts: VectorPrintOptions) => Uint8Array,
+    mimeType: string,
+    ext: string,
+    label: string,
+  ) => {
     if (!effectiveMatrix) return;
     try {
-      const pdfBytes = renderPDF(effectiveMatrix, exportOpts(), {
+      const bytes = render(effectiveMatrix, exportOpts(), {
         widthMm: safePdfWidthMm,
         cropMarks: style.pdfCropMarks,
       });
-      const copy = new Uint8Array(pdfBytes.byteLength);
-      copy.set(pdfBytes);
-      downloadBlob(new Blob([copy], { type: "application/pdf" }), `${filenameBase}.pdf`);
+      const copy = new Uint8Array(bytes.byteLength);
+      copy.set(bytes);
+      downloadBlob(new Blob([copy], { type: mimeType }), `${filenameBase}.${ext}`);
       toast(
         "success",
-        `Vector PDF saved at ${safePdfWidthMm} mm${style.pdfCropMarks ? " + crop marks" : ""}`,
+        `Vector ${label} saved at ${safePdfWidthMm} mm${style.pdfCropMarks ? " + crop marks" : ""}`,
       );
     } catch {
-      toast("error", "PDF export failed — try again");
+      toast("error", `${label} export failed — try again`);
     }
   };
 
-  const onDownloadEps = () => {
-    if (!effectiveMatrix) return;
-    try {
-      const epsBytes = renderEPS(effectiveMatrix, exportOpts(), {
-        widthMm: safePdfWidthMm,
-        cropMarks: style.pdfCropMarks,
-      });
-      const copy = new Uint8Array(epsBytes.byteLength);
-      copy.set(epsBytes);
-      downloadBlob(new Blob([copy], { type: "application/postscript" }), `${filenameBase}.eps`);
-      toast(
-        "success",
-        `Vector EPS saved at ${safePdfWidthMm} mm${style.pdfCropMarks ? " + crop marks" : ""}`,
-      );
-    } catch {
-      toast("error", "EPS export failed — try again");
-    }
-  };
+  const onDownloadPdf = () => downloadVector(renderPDF, "application/pdf", "pdf", "PDF");
+  const onDownloadEps = () => downloadVector(renderEPS, "application/postscript", "eps", "EPS");
 
   const onCopy = async () => {
     if (!effectiveMatrix) return;
@@ -796,7 +787,7 @@ function PrintSheet({
   logoGrid: Uint8Array | null;
   logoN: number;
 }) {
-  const cm = ((clampExportPx(style.exportPx) / 300) * 2.54).toFixed(1);
+  const cm = formatPrintCm(clampExportPx(style.exportPx));
   /* print exports always carry the 4-module quiet zone; sanitized like
      every other innerHTML sink (the esc() pass in the renderer is layer 1) */
   const svg = sanitizeSvg(

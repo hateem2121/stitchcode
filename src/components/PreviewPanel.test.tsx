@@ -4,6 +4,8 @@ import userEvent from "@testing-library/user-event";
 import { PreviewPanel } from "./PreviewPanel";
 import { DEFAULT_STYLE } from "../lib/style";
 import { createMatrix } from "../lib/qr";
+import * as pdfMod from "../lib/pdf";
+import * as epsMod from "../lib/eps";
 import { ToastProvider } from "./ui";
 
 describe("PreviewPanel component", () => {
@@ -416,6 +418,44 @@ describe("PreviewPanel component", () => {
 
     createUrlSpy.mockRestore();
     revokeUrlSpy.mockRestore();
+  });
+
+  it("shows error toasts when PDF or EPS vector export throws", async () => {
+    const createUrlSpy = vi.spyOn(URL, "createObjectURL");
+    const pdfSpy = vi.spyOn(pdfMod, "renderPDF").mockImplementationOnce(() => {
+      throw new Error("PDF failure");
+    });
+    const epsSpy = vi.spyOn(epsMod, "renderEPS").mockImplementationOnce(() => {
+      throw new Error("EPS failure");
+    });
+
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          setStyle={vi.fn()}
+          filenameBase="hangtag"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+          proMode
+        />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Save PDF/i }));
+    expect(await screen.findByText("PDF export failed — try again")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /Save EPS/i }));
+    expect(await screen.findByText("EPS export failed — try again")).toBeInTheDocument();
+
+    expect(createUrlSpy).not.toHaveBeenCalled();
+
+    pdfSpy.mockRestore();
+    epsSpy.mockRestore();
+    createUrlSpy.mockRestore();
   });
 
   it("scopes sticky positioning to lg+ and structures card with scrollable body and pinned export dock", () => {

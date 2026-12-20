@@ -1,4 +1,5 @@
 import { describe, it, expect } from "vitest";
+import { MAX_PRINT_WIDTH_MM, MIN_PRINT_WIDTH_MM } from "./capabilities";
 import { createMatrix, logoRegionModules, type QRRenderOptions } from "./qr";
 import { renderEPS } from "./eps";
 import { renderPDF } from "./pdf";
@@ -37,14 +38,14 @@ describe("vectorPrint.ts (shared EPS & PDF print pipeline)", () => {
       expect(clampVectorPrintWidthMm(299.75)).toBe(299.75);
     });
 
-    it("clamps out-of-range values to [20, 300]", () => {
-      expect(clampVectorPrintWidthMm(-10)).toBe(20);
-      expect(clampVectorPrintWidthMm(0)).toBe(20);
-      expect(clampVectorPrintWidthMm(19.99)).toBe(20);
-      expect(clampVectorPrintWidthMm(20)).toBe(20);
-      expect(clampVectorPrintWidthMm(300)).toBe(300);
-      expect(clampVectorPrintWidthMm(300.01)).toBe(300);
-      expect(clampVectorPrintWidthMm(999)).toBe(300);
+    it("clamps out-of-range values to shared capabilities [MIN_PRINT_WIDTH_MM, MAX_PRINT_WIDTH_MM]", () => {
+      expect(clampVectorPrintWidthMm(-10)).toBe(MIN_PRINT_WIDTH_MM);
+      expect(clampVectorPrintWidthMm(0)).toBe(MIN_PRINT_WIDTH_MM);
+      expect(clampVectorPrintWidthMm(MIN_PRINT_WIDTH_MM - 0.01)).toBe(MIN_PRINT_WIDTH_MM);
+      expect(clampVectorPrintWidthMm(MIN_PRINT_WIDTH_MM)).toBe(MIN_PRINT_WIDTH_MM);
+      expect(clampVectorPrintWidthMm(MAX_PRINT_WIDTH_MM)).toBe(MAX_PRINT_WIDTH_MM);
+      expect(clampVectorPrintWidthMm(MAX_PRINT_WIDTH_MM + 0.01)).toBe(MAX_PRINT_WIDTH_MM);
+      expect(clampVectorPrintWidthMm(999)).toBe(MAX_PRINT_WIDTH_MM);
     });
 
     it("falls back to 50 mm for non-finite inputs", () => {

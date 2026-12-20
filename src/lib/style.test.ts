@@ -5,7 +5,10 @@ import { maxSafeInlayN } from "./qrSafety";
 import {
   DEFAULT_STYLE,
   exportMargin,
+  formatPrintCm,
   logoResolution,
+  MAX_EXPORT_PX,
+  MIN_EXPORT_PX,
   rasterizeLogoGrid,
   renderStyledSVG,
   resolveLogoRegion,
@@ -42,6 +45,17 @@ describe("style.ts", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+  });
+
+  describe("formatPrintCm", () => {
+    it("formats 300-DPI centimetre widths for default, exact-inch, and boundary pixel sizes", () => {
+      expect(formatPrintCm(DEFAULT_STYLE.exportPx)).toBe("8.7"); // 1024 px
+      expect(formatPrintCm(3000)).toBe("25.4");
+      expect(formatPrintCm(2048)).toBe("17.3");
+      expect(formatPrintCm(MIN_EXPORT_PX)).toBe("1.1"); // 128 px
+      expect(formatPrintCm(MAX_EXPORT_PX)).toBe("34.7"); // 4096 px
+      expect(formatPrintCm(0)).toBe("0.0");
+    });
   });
 
   describe("logoResolution", () => {

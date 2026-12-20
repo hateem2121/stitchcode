@@ -118,6 +118,11 @@ export function clampExportPx(px: number): number {
   return Math.max(MIN_EXPORT_PX, Math.min(MAX_EXPORT_PX, Math.round(px)));
 }
 
+/** Format a pixel width as its 300-DPI physical print width in centimetres (1 decimal place). */
+export function formatPrintCm(px: number): string {
+  return ((px / 300) * 2.54).toFixed(1);
+}
+
 /** Clamp a physical print width to the 20–300 mm range. */
 export function clampPrintWidthMm(mm: number): number {
   if (!Number.isFinite(mm)) return DEFAULT_STYLE.pdfWidthMm;

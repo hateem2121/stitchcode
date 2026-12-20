@@ -8,6 +8,7 @@
  * caption font/text emission, and crop-mark stroke operators) vary via
  * {@link VectorPrintDialect}.
  */
+import { MAX_PRINT_WIDTH_MM, MIN_PRINT_WIDTH_MM } from "./capabilities";
 import {
   buildDrawPlan,
   computeFrameLayout,
@@ -29,8 +30,6 @@ export const MM_TO_PT = 72 / 25.4;
 export const BLEED_MM = 3;
 export const BEZIER_K = 0.55228475;
 
-const MIN_PRINT_WIDTH_MM = 20;
-const MAX_PRINT_WIDTH_MM = 300;
 const DEFAULT_PRINT_WIDTH_MM = 50;
 
 export const p = (n: number): string => (Math.round(n * 1000) / 1000).toString();
