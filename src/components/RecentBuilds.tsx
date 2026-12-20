@@ -43,7 +43,7 @@ function HistoryThumb({ item }: { item: HistoryItem }) {
   // Sanitize SVG output for defense-in-depth
   const sanitizedThumb = sanitizeSvg(thumb);
   return (
-    <div className="mx-auto aspect-square w-32">
+    <div className="mx-auto aspect-square w-32" aria-hidden="true">
       <div className="qr-live" dangerouslySetInnerHTML={{ __html: sanitizedThumb }} />
     </div>
   );

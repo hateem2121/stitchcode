@@ -322,14 +322,14 @@ test.describe("StitchCode Studio E2E", () => {
     expect(guards.pageErrors).toEqual([]);
   });
 
-  test("restores keyboard focus to Print QR code trigger after closing PrintSheet via Escape and Close", async ({
+  test("restores keyboard focus to Print it (QR code) trigger after closing PrintSheet via Escape and Close", async ({
     page,
   }) => {
     const guards = attachTelemetryGuards(page);
     await page.goto("/");
     await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
 
-    const printBtn = page.getByRole("button", { name: "Print QR code" });
+    const printBtn = page.getByRole("button", { name: "Print it (QR code)" });
     await expect(printBtn).toHaveAttribute("aria-haspopup", "dialog");
     await expect(printBtn).toHaveAttribute("aria-expanded", "false");
 
@@ -337,7 +337,7 @@ test.describe("StitchCode Studio E2E", () => {
     await printBtn.click();
     const dialog = page.getByRole("dialog");
     await expect(dialog).toBeVisible();
-    await expect(page.locator('button[aria-label="Print QR code"]')).toHaveAttribute(
+    await expect(page.locator('button[aria-label="Print it (QR code)"]')).toHaveAttribute(
       "aria-expanded",
       "true",
     );

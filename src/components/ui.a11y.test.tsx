@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Decode, Pill, Reveal, Seg, SelectField, SliderRow, Tip, ToastProvider } from "./ui";
 import { StylePanel } from "./StylePanel";
 import { PreviewPanel } from "./PreviewPanel";
+import { RecentBuilds } from "./RecentBuilds";
 import { Anatomy } from "./Sections";
 import { ContentForms } from "./ContentForms";
 import App from "../App";
@@ -305,23 +306,77 @@ describe("Shared UI primitives accessibility", () => {
         </ToastProvider>,
       );
 
-      const copyBtn = screen.getByRole("button", { name: "Copy QR code to clipboard" });
-      expect(copyBtn).toHaveAttribute("aria-label", "Copy QR code to clipboard");
+      const copyBtn = screen.getByRole("button", { name: "Copy PNG to clipboard" });
+      expect(copyBtn).toHaveAttribute("aria-label", "Copy PNG to clipboard");
+      expect(copyBtn.textContent?.trim()).toBe("Copy PNG");
+      expect(copyBtn.getAttribute("aria-label")).toMatch(/^Copy PNG\b/);
       expect(copyBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 
       const shareBtn = screen.getByRole("button", { name: "Share QR code" });
       expect(shareBtn).toHaveAttribute("aria-label", "Share QR code");
+      expect(shareBtn.textContent?.trim()).toBe("Share");
+      expect(shareBtn.getAttribute("aria-label")).toMatch(/^Share\b/);
       expect(shareBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 
-      const printBtn = screen.getByRole("button", { name: "Print QR code" });
-      expect(printBtn).toHaveAttribute("aria-label", "Print QR code");
+      const printBtn = screen.getByRole("button", { name: "Print it (QR code)" });
+      expect(printBtn).toHaveAttribute("aria-label", "Print it (QR code)");
+      expect(printBtn.textContent?.trim()).toBe("Print it");
+      expect(printBtn.getAttribute("aria-label")).toMatch(/^Print it\b/);
       expect(printBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+
+      const magnifyBtn = screen.getByRole("button", { name: "Magnify QR code" });
+      expect(magnifyBtn).toHaveAttribute("aria-label", "Magnify QR code");
+      expect(magnifyBtn).toHaveAttribute("aria-pressed", "false");
+      expect(magnifyBtn.textContent?.trim()).toBe("Magnify");
+      expect(magnifyBtn.getAttribute("aria-label")).toMatch(/^Magnify\b/);
+      expect(magnifyBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
+
+      fireEvent.click(magnifyBtn);
+      expect(magnifyBtn).toHaveAttribute("aria-pressed", "true");
+      expect(magnifyBtn).toHaveAttribute("aria-label", "Magnify QR code");
+      expect(magnifyBtn.textContent?.trim()).toBe("Magnify");
+      expect(magnifyBtn.getAttribute("aria-label")).toMatch(/^Magnify\b/);
     } finally {
       Object.defineProperty(navigator, "share", {
         value: originalShare,
         configurable: true,
       });
     }
+  });
+
+  it("RecentBuilds marks framed HistoryThumb decorative with aria-hidden while keeping restore button label", async () => {
+    render(
+      <RecentBuilds
+        history={[
+          {
+            id: "hist-framed",
+            ts: Date.now(),
+            type: "url",
+            forms: DEFAULT_FORMS,
+            style: { ...DEFAULT_STYLE, frameStyle: "bottom", frameText: "SCAN ME" },
+            payload: "https://example.com",
+          },
+        ]}
+        onRestore={vi.fn()}
+        onTogglePin={vi.fn()}
+        onRename={vi.fn()}
+        onRemove={vi.fn()}
+        onClearAll={vi.fn()}
+      />,
+    );
+
+    const restoreBtn = screen.getByRole("button", { name: /^Restore .+ \(URL\)$/ });
+    expect(restoreBtn).toHaveAttribute("aria-label");
+
+    await waitFor(() => {
+      const svgText = restoreBtn.querySelector(".qr-live svg text");
+      expect(svgText).not.toBeNull();
+      expect(svgText?.textContent).toBe("SCAN ME");
+    });
+
+    const thumbWrapper = restoreBtn.querySelector(".qr-live")?.parentElement;
+    expect(thumbWrapper).not.toBeNull();
+    expect(thumbWrapper).toHaveAttribute("aria-hidden", "true");
   });
 
   it("Anatomy disclosure buttons expose aria-expanded and aria-controls linked to panel id", () => {
