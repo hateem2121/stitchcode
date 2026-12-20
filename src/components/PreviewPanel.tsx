@@ -373,7 +373,7 @@ export function PreviewPanel({
             showCheckerboard ? "bg-checkerboard" : sub.cls
           }`}
         >
-          <div className="relative z-[2] mb-1.5 flex w-full items-center justify-between gap-2">
+          <div className="relative z-2 mb-1.5 flex w-full items-center justify-between gap-2">
             <span className="-rotate-1 border border-ink/25 bg-surface/90 px-2 py-[3px] font-mono text-micro font-bold uppercase tracking-[0.16em] text-ink-dim">
               {showCheckerboard ? "transparent · paper" : `on ${sub.label.toLowerCase()} · ${sub.finish}`}
             </span>
@@ -436,13 +436,13 @@ export function PreviewPanel({
                 </div>
               )}
               {loupeOn ? (
-                <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] rounded bg-surface/85 px-1.5 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim">
+                <span className="pointer-events-none absolute -bottom-1 right-0 z-2 rounded bg-surface/85 px-1.5 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim">
                   tap or drag to move
                 </span>
               ) : (
                 finePointer &&
                 !lens && (
-                  <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] rounded bg-surface/85 px-1.5 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim">
+                  <span className="pointer-events-none absolute -bottom-1 right-0 z-2 rounded bg-surface/85 px-1.5 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim">
                     hover to magnify
                   </span>
                 )
@@ -746,7 +746,7 @@ export function PreviewPanel({
                         onChange={(e) =>
                           setStyle((s) => ({ ...s, pdfCropMarks: e.target.checked }))
                         }
-                        className="h-3.5 w-3.5 accent-[var(--t-accent)]"
+                        className="h-3.5 w-3.5 accent-accent"
                       />
                       Crop marks + 3mm bleed
                     </label>
@@ -829,12 +829,12 @@ function PrintSheet({
   /* Radix Dialog: real focus trap + focus restore + Escape handling */
   return (
     <RadixDialog.Portal>
-      <RadixDialog.Overlay className="print-backdrop fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]" />
+      <RadixDialog.Overlay className="print-backdrop fixed inset-0 z-100 bg-ink/70 backdrop-blur-[2px]" />
       <RadixDialog.Content
         onClick={(e) => {
           if (e.target === e.currentTarget) onOpenChange(false);
         }}
-        className="print-overlay fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-hidden"
+        className="print-overlay fixed inset-0 z-100 overflow-y-auto px-4 py-10 focus-visible:outline-hidden"
       >
           <RadixDialog.Title className="sr-only">Print proof sheet</RadixDialog.Title>
           <RadixDialog.Description className="sr-only">

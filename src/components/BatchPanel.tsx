@@ -251,7 +251,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
               type="checkbox"
               checked={hasHeader}
               onChange={(e) => setHasHeader(e.target.checked)}
-              className="h-4 w-4 accent-[var(--t-accent)]"
+              className="h-4 w-4 accent-accent"
             />
             First row is column headers
           </label>
@@ -421,7 +421,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
                   checked={verifyDecode && parsed.rows.length <= 50}
                   disabled={parsed.rows.length > 50}
                   onChange={(e) => setVerifyDecode(e.target.checked)}
-                  className="h-4 w-4 accent-[var(--t-accent)]"
+                  className="h-4 w-4 accent-accent"
                 />
                 Decode-verify every code {parsed.rows.length > 50 ? "(auto-off above 50 rows)" : "(≤ 50 rows)"}
               </label>

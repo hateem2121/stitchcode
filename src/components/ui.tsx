@@ -42,7 +42,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed bottom-5 left-1/2 z-[90] flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-2"
+        className="pointer-events-none fixed bottom-5 left-1/2 z-90 flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-2"
       >
         <AnimatePresence>
           {toasts.map((t) => (
@@ -491,9 +491,9 @@ export function ColorField({
         <span className="block text-[12px] font-bold text-ink-dim">{label}</span>
         {headerRight}
       </div>
-      <div className="flex min-h-[44px] items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface px-2 py-1 focus-within:shadow-brutal-sm has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink has-[:focus-visible]:outline-offset-2">
+      <div className="flex min-h-[44px] items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface px-2 py-1 focus-within:shadow-brutal-sm has-focus-visible:outline-2 has-focus-visible:outline-ink has-focus-visible:outline-offset-2">
         <label
-          className={`relative h-7 w-9 shrink-0 overflow-hidden rounded-full border border-ink has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-ink has-[:focus-visible]:outline-offset-2 ${
+          className={`relative h-7 w-9 shrink-0 overflow-hidden rounded-full border border-ink has-focus-visible:outline-2 has-focus-visible:outline-ink has-focus-visible:outline-offset-2 ${
             disabled ? "cursor-not-allowed" : "cursor-pointer"
           }`}
           style={{ background: value }}
@@ -804,7 +804,7 @@ function HelpPopover({ text, label }: { text: string; label?: string }) {
               width: "min(264px, calc(100vw - 24px))",
               transform: pos.placement === "top" ? "translateY(-100%)" : undefined,
             }}
-            className="z-[80] rounded-[10px] border-[1.5px] border-ink bg-ink py-2.5 pl-3 pr-9 text-[11.5px] font-semibold leading-snug text-bg shadow-brutal-accent"
+            className="z-80 rounded-[10px] border-[1.5px] border-ink bg-ink py-2.5 pl-3 pr-9 text-[11.5px] font-semibold leading-snug text-bg shadow-brutal-accent"
           >
             <p>{text}</p>
             <button
@@ -841,7 +841,7 @@ export function Tip({
         <RadixTooltip.Portal>
           <RadixTooltip.Content
             sideOffset={6}
-            className="z-[80] max-w-[240px] rounded-[8px] border-[1.5px] border-ink bg-ink px-3 py-2 text-[11.5px] font-semibold leading-snug text-bg shadow-brutal-accent"
+            className="z-80 max-w-[240px] rounded-[8px] border-[1.5px] border-ink bg-ink px-3 py-2 text-[11.5px] font-semibold leading-snug text-bg shadow-brutal-accent"
           >
             {text}
             <RadixTooltip.Arrow className="fill-ink" />
@@ -885,7 +885,7 @@ export function SelectField<T extends string>({
           <RadixSelect.Content
             position="popper"
             sideOffset={6}
-            className="z-[85] min-w-[var(--radix-select-trigger-width)] overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal"
+            className="z-85 min-w-(--radix-select-trigger-width) overflow-hidden rounded-[12px] border-[1.5px] border-ink bg-surface shadow-brutal"
           >
             <RadixSelect.Viewport className="p-1.5">
               {options.map((o) => (

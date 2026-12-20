@@ -127,7 +127,7 @@ export function StylePanel({
               type="checkbox"
               checked={style.transparentBg}
               onChange={(e) => patch({ transparentBg: e.target.checked })}
-              className="h-4 w-4 accent-[var(--t-accent)]"
+              className="h-4 w-4 accent-accent"
             />
             Transparent paper
             <Tip text="Exports without a solid background rectangle (true hollow finders + clear quiet zone) — ideal for printing on coloured fabrics, stickers, or hangtags." />
