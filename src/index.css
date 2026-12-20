@@ -1,4 +1,7 @@
 @import "tailwindcss";
+@source not "./**/*.test.{ts,tsx}";
+@source not "./test";
+@source not "../eslint.config.js";
 
 /* Inter Variable (Latin subset only — @fontsource-variable/inter omits latin.css) */
 @font-face {

@@ -887,7 +887,7 @@ export function PreviewPanel({
                           if (e.key === "Enter") commitPdfWidthMm(mmDraft);
                         }}
                         aria-label="Custom print width in millimeters"
-                        className="w-8 bg-transparent p-0 text-right font-mono text-[11px] font-bold text-ink focus:outline-none"
+                        className="w-8 bg-transparent p-0 text-right font-mono text-[11px] font-bold text-ink focus:outline-hidden"
                       />
                       <span className="ml-0.5 font-mono text-[10px] font-bold text-ink-muted">mm</span>
                     </div>
@@ -996,7 +996,7 @@ function PrintSheet({
         onClick={(e) => {
           if (e.target === e.currentTarget) onOpenChange(false);
         }}
-        className="print-overlay fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-none"
+        className="print-overlay fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-hidden"
       >
           <RadixDialog.Title className="sr-only">Print proof sheet</RadixDialog.Title>
           <RadixDialog.Description className="sr-only">

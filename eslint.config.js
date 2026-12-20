@@ -76,4 +76,23 @@ export default defineConfig([
       ],
     },
   },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: ["src/**/*.test.{ts,tsx}", "src/test/**"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: "Literal[value=/(?:^|[\\s:!])outline-none(?:$|[\\s!])/]",
+          message:
+            "Avoid Tailwind v3 `outline-none` in production code (it hides focus outlines in forced-colors mode). Use `outline-hidden` instead.",
+        },
+        {
+          selector: "TemplateElement[value.raw=/(?:^|[\\s:!])outline-none(?:$|[\\s!])/]",
+          message:
+            "Avoid Tailwind v3 `outline-none` in production code (it hides focus outlines in forced-colors mode). Use `outline-hidden` instead.",
+        },
+      ],
+    },
+  },
 ]);

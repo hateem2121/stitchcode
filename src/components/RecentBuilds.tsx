@@ -218,7 +218,7 @@ export function RecentBuilds({
                         }
                       }}
                       aria-label={`Edit name for ${displayLabel} (${typeLabel})`}
-                      className="h-6 w-full rounded border-[1.5px] border-ink bg-surface px-1.5 text-[12.5px] font-bold text-ink focus:outline-none"
+                      className="h-6 w-full rounded border-[1.5px] border-ink bg-surface px-1.5 text-[12.5px] font-bold text-ink focus:outline-hidden"
                     />
                   ) : (
                     <>

@@ -672,7 +672,7 @@ export function StylePanel({
                     if (e.key === "Enter") commitExportPx(pxDraft);
                   }}
                   aria-label="Picture size in pixels"
-                  className="w-14 bg-transparent p-0 text-right font-mono text-[12.5px] font-bold text-ink focus:outline-none"
+                  className="w-14 bg-transparent p-0 text-right font-mono text-[12.5px] font-bold text-ink focus:outline-hidden"
                 />
                 <span className="ml-1 font-mono text-[11px] font-bold text-ink-muted">px</span>
               </div>
