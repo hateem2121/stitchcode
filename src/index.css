@@ -28,12 +28,10 @@
   --color-accent: var(--t-accent);
   --color-accent-ink: var(--t-accent-ink);
   --color-accent2: var(--t-accent2);
-  --color-glow: var(--t-glow);
   --color-ok: var(--t-ok);
   --color-warn: var(--t-warn);
   --color-danger: var(--t-danger);
   --color-ok-inv: var(--t-ok-inv);
-  --color-warn-inv: var(--t-warn-inv);
   --color-danger-inv: var(--t-danger-inv);
   --color-info-inv: var(--t-info-inv);
   --color-scrim: var(--t-scrim);
@@ -50,14 +48,8 @@
   --text-micro--line-height: 1.35;
   --text-label: 0.6875rem;
   --text-label--line-height: 1.4;
-  --text-caption: 0.75rem;
-  --text-caption--line-height: 1.45;
   --text-body: 0.8125rem;
   --text-body--line-height: 1.5;
-  --text-lead: 0.9375rem;
-  --text-lead--line-height: 1.45;
-  --text-title: 1.0625rem;
-  --text-title--line-height: 1.25;
 
   --shadow-brutal: 4px 4px 0 0 var(--t-shadow, var(--t-ink));
   --shadow-brutal-sm: 2.5px 2.5px 0 0 var(--t-shadow, var(--t-ink));
@@ -71,7 +63,6 @@
   --t-danger: #b33632;
   /* Inverted status tokens tuned for dark bg-ink surfaces (toasts, banners) */
   --t-ok-inv: #4ade80;
-  --t-warn-inv: #fbbf24;
   --t-danger-inv: #f87171;
   --t-info-inv: var(--t-accent);
   --t-scrim: color-mix(in srgb, var(--t-ink) 70%, transparent);
@@ -190,7 +181,6 @@
   --t-danger: #f87171;
   /* Inverted status tokens tuned for light bg-ink surfaces in dark mode */
   --t-ok-inv: #047857;
-  --t-warn-inv: #92400e;
   --t-danger-inv: #b91c1c;
   --t-info-inv: #c23616;
   --t-scrim: rgba(7, 8, 10, 0.78);
@@ -473,22 +463,6 @@ body {
 /* ------------------------------------------------------------------ */
 /* Motion keyframes                                                    */
 /* ------------------------------------------------------------------ */
-@keyframes floaty {
-  0%, 100% { transform: translateY(0) rotate(var(--fl-rot, 0deg)); }
-  50% { transform: translateY(-12px) rotate(var(--fl-rot, 0deg)); }
-}
-.animate-floaty {
-  animation: floaty 6.5s ease-in-out infinite;
-}
-
-/* Responsive: disable floaty on mobile/tablet for better performance */
-@media (max-width: 1023px) {
-  .animate-floaty {
-    animation: none;
-    transform: none !important;
-  }
-}
-
 @keyframes popin {
   0% { transform: scale(0.82); opacity: 0; }
   60% { transform: scale(1.04); opacity: 1; }
@@ -525,14 +499,6 @@ body {
 .animate-spin-slow {
   animation: spin-slow 26s linear infinite;
   transform-origin: 50% 50%;
-}
-/* Slow ambient drift for the watermark code */
-@keyframes drift {
-  0% { transform: rotate(10deg) translateY(0); }
-  100% { transform: rotate(15deg) translateY(-16px); }
-}
-.animate-drift {
-  animation: drift 11s ease-in-out infinite alternate;
 }
 /* Periodic scan sweep across the live proof */
 @keyframes scan-sweep {
@@ -623,9 +589,7 @@ body {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
-  .animate-floaty,
   .animate-spin-slow,
-  .animate-drift,
   .qr-pop,
   .pulse-dot,
   .reveal,

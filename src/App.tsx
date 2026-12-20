@@ -11,7 +11,7 @@ import {
 } from "./lib/themes";
 import type { QRType, FormState } from "./lib/payloads";
 import { DEFAULT_FORMS, buildPayload, summarize, validateFields } from "./lib/payloads";
-import { createMatrix, type QRMatrix, luminance, renderSVG } from "./lib/qr";
+import { contrastRatio, createMatrix, type QRMatrix, luminance, renderSVG } from "./lib/qr";
 import { PRINT_PRO_CAPABILITIES } from "./data/siteMetadata";
 import { ToastProvider, Reveal, Pill, Seg, Tele, Tip, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
@@ -743,17 +743,14 @@ function Workbench() {
       }
       
       // Improve foreground/background contrast if it's poor
-      const fgLum = luminance(s.fg);
-      const bgLum = luminance(s.bg);
-      const contrast = (Math.max(fgLum, bgLum) + 0.05) / (Math.min(fgLum, bgLum) + 0.05);
-      if (contrast < 4.5) {
+      if (contrastRatio(s.fg, s.bg) < 4.5) {
         // Default to dark on light if contrast is poor
         fixes.fg = "#1c1c1a";
         fixes.bg = "#ffffff";
       }
       
       // Ensure polarity is correct (dark on light)
-      if (fgLum >= bgLum) {
+      if (luminance(s.fg) >= luminance(s.bg)) {
         fixes.fg = "#1c1c1a";
         fixes.bg = "#ffffff";
       }

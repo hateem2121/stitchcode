@@ -12,8 +12,6 @@ export interface LogoGridState {
   grid: Uint8Array | null;
   /** region width in modules */
   n: number;
-  /** sub-pixels per module inside `grid` (stitch: 3, inlay: 1) */
-  res: number;
   /** diagnostic message when the mark can't produce a usable merge */
   warning: string | null;
   /** per-Reed-Solomon-block assessment in inlay mode, or null for stitch/idle */
@@ -39,7 +37,6 @@ export interface LogoGridParams {
 const IDLE: LogoGridState = {
   grid: null,
   n: 0,
-  res: 1,
   warning: null,
   inlaySafety: null,
   clamped: false,
@@ -47,7 +44,6 @@ const IDLE: LogoGridState = {
 const INVALID_FORMAT: LogoGridState = {
   grid: null,
   n: 0,
-  res: 1,
   warning: "Invalid logo format — please use a valid image URL or data URI.",
   inlaySafety: null,
   clamped: false,
@@ -89,7 +85,7 @@ export function useLogoGrid(
       /* Inlay erases data modules, so the region is clamped to what the worst
          Reed-Solomon block can still correct at this EC level. Stitch erases
          nothing and keeps the full range. */
-      const { n, clamped, res } = resolveLogoRegion(m, mode, scale, ec);
+      const { n, clamped } = resolveLogoRegion(m, mode, scale, ec);
       const inlaySafety = mode === "inlay" ? assessInlaySafety(m, ec, n) : null;
 
       rasterizeLogoGrid(logoUrl, n, {
@@ -108,7 +104,6 @@ export function useLogoGrid(
           setState({
             grid,
             n,
-            res,
             inlaySafety,
             clamped,
             warning:
