@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import App from "./App";
 import { openVault, vaultSet, __resetVaultForTests } from "./lib/crypto";
 import { DEFAULT_FORMS } from "./lib/payloads";
+import * as styleMod from "./lib/style";
 import { DEFAULT_STYLE } from "./lib/style";
 import { SITE_URL } from "./lib/site";
 import { Decode } from "./components/ui";
@@ -640,4 +641,26 @@ describe("App component & progressive disclosure", () => {
       screen.getByRole("button", { name: "Unpin Acme Guest Wi-Fi (WI-FI)" }),
     ).toHaveAttribute("aria-pressed", "true");
   }, 20_000);
+
+  it("resets low-contrast foreground and background colours when Fix it for me is clicked", async () => {
+    vi.spyOn(styleMod, "verifyQRCanvasDecode").mockResolvedValue({ status: "fail" });
+
+    render(<App />);
+    await act(async () => {});
+
+    const fgInput = screen.getByLabelText("Code colour hex value") as HTMLInputElement;
+    const bgInput = screen.getByLabelText("Paper colour hex value") as HTMLInputElement;
+
+    // Set a low-contrast dark-on-light pair (#d4d4d4 on #ffffff has contrast ~1.49:1 < 4.5)
+    fireEvent.change(fgInput, { target: { value: "#d4d4d4" } });
+    expect(fgInput.value).toBe("#d4d4d4");
+
+    const fixBtn = await screen.findByRole("button", { name: /Fix it for me/i }, { timeout: 3000 });
+    fireEvent.click(fixBtn);
+
+    await waitFor(() => {
+      expect(fgInput.value).toBe("#1c1c1a");
+      expect(bgInput.value).toBe("#ffffff");
+    });
+  }, 15_000);
 });

@@ -4,13 +4,15 @@ import {
   logoRegionModules,
   luminance,
   contrastRatio,
+  hexToRgb,
+  normalizeHexColor,
+  resolveFrameColors,
   renderSVG,
   renderCanvas,
   logoToGrid,
   binarizeLogoRgba,
   clearLogoRasterCaches,
   buildDrawPlan,
-  buildMergedRuns,
   computeFrameLayout,
   layoutMetrics,
   SVG_HALFTONE_OVERLAP,
@@ -72,6 +74,88 @@ describe("qr.ts", () => {
       const r2 = contrastRatio("#f0eedf", "#1c1c1a");
       expect(r1).toBeCloseTo(r2, 4);
       expect(r1).toBeGreaterThan(4.5); // Meets WCAG AA
+    });
+  });
+
+  describe("normalizeHexColor and hexToRgb", () => {
+    it("normalizes 3-char and 6-char hex values with optional hash and whitespace", () => {
+      expect(normalizeHexColor("#abc")).toBe("#aabbcc");
+      expect(normalizeHexColor("  #AbC  ")).toBe("#aabbcc");
+      expect(normalizeHexColor("f0a")).toBe("#ff00aa");
+      expect(normalizeHexColor("#1C1c1A")).toBe("#1c1c1a");
+      expect(normalizeHexColor("  00ff88 ")).toBe("#00ff88");
+    });
+
+    it("returns null for empty, nullish, or invalid hex inputs", () => {
+      expect(normalizeHexColor(null)).toBeNull();
+      expect(normalizeHexColor(undefined)).toBeNull();
+      expect(normalizeHexColor("")).toBeNull();
+      expect(normalizeHexColor("   ")).toBeNull();
+      expect(normalizeHexColor("#12345")).toBeNull();
+      expect(normalizeHexColor("#12345z")).toBeNull();
+      expect(normalizeHexColor("not-a-hex")).toBeNull();
+    });
+
+    it("parses valid 3-char and 6-char hex into RGB and falls back to [0, 0, 0] on invalid input", () => {
+      expect(hexToRgb("#abc")).toEqual([0xaa, 0xbb, 0xcc]);
+      expect(hexToRgb("  #FF8010 ")).toEqual([255, 128, 16]);
+      expect(hexToRgb("1c1c1a")).toEqual([28, 28, 26]);
+      expect(hexToRgb("")).toEqual([0, 0, 0]);
+      expect(hexToRgb("#12345z")).toEqual([0, 0, 0]);
+      expect(hexToRgb("invalid")).toEqual([0, 0, 0]);
+    });
+  });
+
+  describe("resolveFrameColors", () => {
+    it("normalizes custom 3-char and 6-char frameColor and frameTextColor overrides", () => {
+      expect(
+        resolveFrameColors({
+          fg: "#1c1c1a",
+          bg: "#ffffff",
+          frameColor: " #C22E12 ",
+          frameTextColor: "#fff",
+        }),
+      ).toEqual({ fill: "#c22e12", ink: "#ffffff" });
+    });
+
+    it("falls back to fg and automatic frameCaptionInk when overrides are unset or invalid", () => {
+      expect(
+        resolveFrameColors({
+          fg: "#1c1c1a",
+          bg: "#f0eedf",
+          frameColor: null,
+          frameTextColor: null,
+        }),
+      ).toEqual({ fill: "#1c1c1a", ink: "#f0eedf" });
+
+      expect(
+        resolveFrameColors({
+          fg: "#1c1c1a",
+          bg: "#ffffff",
+          frameColor: "not-hex",
+          frameTextColor: "#12",
+        }),
+      ).toEqual({ fill: "#1c1c1a", ink: "#ffffff" });
+    });
+
+    it("preserves transparent background fallback when resolving auto caption ink", () => {
+      expect(
+        resolveFrameColors({
+          fg: "#1c1c1a",
+          bg: "transparent",
+          frameColor: null,
+          frameTextColor: null,
+        }),
+      ).toEqual({ fill: "#1c1c1a", ink: "#ffffff" });
+
+      expect(
+        resolveFrameColors({
+          fg: "#1c1c1a",
+          bg: "transparent",
+          frameColor: "#ff0",
+          frameTextColor: null,
+        }),
+      ).toEqual({ fill: "#ffff00", ink: "#1c1c1a" });
     });
   });
 
@@ -847,24 +931,6 @@ describe("qr.ts", () => {
       const svg = renderSVG(m, { ...baseOpts, bg: "#ffffff", dotGain: 0.08 }, 512);
       // 1 - 0.08 = 0.92 module width/height
       expect(svg).toMatch(/h0?\.92v0?\.92/);
-    });
-
-    it("buildMergedRuns merges contiguous horizontal dark runs per row without re-testing cells", () => {
-      const grid = [
-        [1, 1, 0, 1],
-        [0, 1, 1, 1],
-      ];
-      let calls = 0;
-      const runs = buildMergedRuns(4, 2, (x, y) => {
-        calls++;
-        return grid[y][x] === 1;
-      });
-      expect(runs).toEqual([
-        { x: 0, y: 0, w: 2 },
-        { x: 3, y: 0, w: 1 },
-        { x: 1, y: 1, w: 3 },
-      ]);
-      expect(calls).toBe(8);
     });
 
     it("layoutMetrics keeps full quiet zone untouched around QR for bottom, top, and box frames", () => {

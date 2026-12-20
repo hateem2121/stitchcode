@@ -28,7 +28,7 @@ import {
   type ScanVerification,
   type SubstrateId,
 } from "../lib/useScanVerification";
-import { IndustrialCard, PassFail, Pill, SpecCell, Tele, useToast } from "./ui";
+import { ClampedNumberInput, IndustrialCard, PassFail, Pill, SpecCell, Tele, useToast } from "./ui";
 
 const LOUPE_ZOOM = 3.2;
 
@@ -192,20 +192,6 @@ export function PreviewPanel({
 
   const safeExportPx = clampExportPx(style.exportPx);
   const safePdfWidthMm = clampPrintWidthMm(style.pdfWidthMm);
-  const [mmDraft, setMmDraft] = useState(String(safePdfWidthMm));
-  const [prevPdfWidthMm, setPrevPdfWidthMm] = useState(safePdfWidthMm);
-  if (prevPdfWidthMm !== safePdfWidthMm) {
-    setPrevPdfWidthMm(safePdfWidthMm);
-    setMmDraft(String(safePdfWidthMm));
-  }
-
-  const commitPdfWidthMm = (raw: string) => {
-    if (!setStyle) return;
-    const parsed = parseInt(raw, 10);
-    const next = Number.isFinite(parsed) ? clampPrintWidthMm(parsed) : safePdfWidthMm;
-    setMmDraft(String(next));
-    setStyle((s) => ({ ...s, pdfWidthMm: next }));
-  };
 
   const modulePx = effectiveMatrix ? safeExportPx / (effectiveMatrix.size + style.margin * 2) : 0;
   const printCm = ((safeExportPx / 300) * 2.54).toFixed(1);
@@ -741,35 +727,16 @@ export function PreviewPanel({
                         {mm}mm
                       </button>
                     ))}
-                    <div className="ml-auto inline-flex items-center rounded-[8px] border-[1.5px] border-ink bg-surface px-1.5 py-0.5 shadow-brutal-sm focus-within:outline-2 focus-within:outline-ink focus-within:outline-offset-2">
-                      <input
-                        type="number"
-                        inputMode="numeric"
-                        min={MIN_PRINT_WIDTH_MM}
-                        max={MAX_PRINT_WIDTH_MM}
-                        step={1}
-                        value={mmDraft}
-                        onChange={(e) => {
-                          const raw = e.target.value;
-                          setMmDraft(raw);
-                          const parsed = parseInt(raw, 10);
-                          if (Number.isFinite(parsed)) {
-                            if (parsed >= MIN_PRINT_WIDTH_MM && parsed <= MAX_PRINT_WIDTH_MM) {
-                              setStyle((s) => ({ ...s, pdfWidthMm: parsed }));
-                            } else if (parsed > MAX_PRINT_WIDTH_MM) {
-                              setStyle((s) => ({ ...s, pdfWidthMm: MAX_PRINT_WIDTH_MM }));
-                            }
-                          }
-                        }}
-                        onBlur={() => commitPdfWidthMm(mmDraft)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") commitPdfWidthMm(mmDraft);
-                        }}
-                        aria-label="Custom print width in millimeters"
-                        className="w-8 bg-transparent p-0 text-right font-mono text-[11px] font-bold text-ink focus:outline-none"
-                      />
-                      <span className="ml-0.5 font-mono text-[10px] font-bold text-ink-muted">mm</span>
-                    </div>
+                    <ClampedNumberInput
+                      value={safePdfWidthMm}
+                      min={MIN_PRINT_WIDTH_MM}
+                      max={MAX_PRINT_WIDTH_MM}
+                      onCommit={(pdfWidthMm) => setStyle((s) => ({ ...s, pdfWidthMm }))}
+                      unit="mm"
+                      ariaLabel="Custom print width in millimeters"
+                      size="sm"
+                      className="ml-auto"
+                    />
                   </div>
                   <div className="mt-1.5 flex items-center justify-end">
                     <label className="flex cursor-pointer items-center gap-1.5 text-[10.5px] font-bold text-ink-dim">
