@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ColorField, Pill, Seg, Tip, ToastProvider, useToast } from "./ui";
+import { ClampedNumberInput, ColorField, Pill, Seg, Tip, ToastProvider, useToast } from "./ui";
 
 describe("ColorField focus-visible accessibility", () => {
   it("exposes focus-visible outlines on swatch label, pill container, and hex input", () => {
@@ -24,6 +24,31 @@ describe("ColorField focus-visible accessibility", () => {
     expect(pillContainer?.className).toContain("has-[:focus-visible]:outline-offset-2");
 
     expect(hexInput.className).not.toContain("outline-none");
+  });
+
+  it("normalizes 3-char and trimmed hex inputs, formats native picker value, and skips onChange for invalid input", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<ColorField label="Code colour" value="#abc" onChange={onChange} />);
+
+    const colorInput = screen.getByLabelText("Code colour colour picker") as HTMLInputElement;
+    const hexInput = screen.getByLabelText("Code colour hex value") as HTMLInputElement;
+
+    // 3-char value is expanded to #rrggbb for native color input
+    expect(colorInput.value).toBe("#aabbcc");
+
+    // Typing a trimmed 3-char hex emits normalized 6-char lowercase hex
+    fireEvent.change(hexInput, { target: { value: "  #F0A  " } });
+    expect(onChange).toHaveBeenCalledWith("#ff00aa");
+
+    // Partial/invalid typing does not emit onChange
+    onChange.mockClear();
+    fireEvent.change(hexInput, { target: { value: "#12" } });
+    fireEvent.change(hexInput, { target: { value: "not-hex" } });
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Invalid prop value falls back to #000000 on native color input
+    rerender(<ColorField label="Code colour" value="invalid" onChange={onChange} />);
+    expect(colorInput.value).toBe("#000000");
   });
 });
 
@@ -201,5 +226,129 @@ describe("ToastProvider", () => {
       fireEvent.click(screen.getByRole("button", { name: "Trigger outside provider" })),
     ).not.toThrow();
     expect(screen.queryByRole("status")).not.toBeInTheDocument();
+  });
+});
+
+describe("ClampedNumberInput component", () => {
+  it("commits in-range values live and clamps values above max immediately", () => {
+    const onCommit = vi.fn();
+    render(
+      <ClampedNumberInput
+        id="export-px"
+        value={1024}
+        min={128}
+        max={4096}
+        onCommit={onCommit}
+        unit="px"
+        ariaLabel="Picture size in pixels"
+      />,
+    );
+
+    const input = screen.getByLabelText("Picture size in pixels") as HTMLInputElement;
+    expect(input.id).toBe("export-px");
+    expect(input.value).toBe("1024");
+    expect(screen.getByText("px")).toBeInTheDocument();
+
+    fireEvent.change(input, { target: { value: "2048" } });
+    expect(onCommit).toHaveBeenLastCalledWith(2048);
+    expect(input.value).toBe("2048");
+
+    fireEvent.change(input, { target: { value: "9999" } });
+    expect(onCommit).toHaveBeenLastCalledWith(4096);
+  });
+
+  it("defers lower-bound clamping while typing and commits min on blur and Enter", () => {
+    const onCommit = vi.fn();
+    render(
+      <ClampedNumberInput
+        value={50}
+        min={20}
+        max={300}
+        onCommit={onCommit}
+        unit="mm"
+        ariaLabel="Custom print width in millimeters"
+        size="sm"
+        className="ml-auto"
+      />,
+    );
+
+    const input = screen.getByLabelText("Custom print width in millimeters") as HTMLInputElement;
+    expect(input.parentElement?.className).toContain("ml-auto");
+
+    // Typing below min keeps draft editable without calling onCommit
+    fireEvent.change(input, { target: { value: "5" } });
+    expect(input.value).toBe("5");
+    expect(onCommit).not.toHaveBeenCalled();
+
+    // Blurring commits clamped min and updates draft
+    fireEvent.blur(input);
+    expect(onCommit).toHaveBeenLastCalledWith(20);
+    expect(input.value).toBe("20");
+
+    // Typing below min again and pressing Enter commits clamped min
+    onCommit.mockClear();
+    fireEvent.change(input, { target: { value: "10" } });
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onCommit).toHaveBeenLastCalledWith(20);
+    expect(input.value).toBe("20");
+  });
+
+  it("restores the last committed value on blur or Enter when draft is empty or non-numeric", () => {
+    const onCommit = vi.fn();
+    render(
+      <ClampedNumberInput
+        value={1024}
+        min={128}
+        max={4096}
+        onCommit={onCommit}
+        unit="px"
+        ariaLabel="Picture size in pixels"
+      />,
+    );
+
+    const input = screen.getByLabelText("Picture size in pixels") as HTMLInputElement;
+
+    fireEvent.change(input, { target: { value: "" } });
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.blur(input);
+    expect(onCommit).toHaveBeenLastCalledWith(1024);
+    expect(input.value).toBe("1024");
+
+    onCommit.mockClear();
+    fireEvent.change(input, { target: { value: "" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(onCommit).toHaveBeenLastCalledWith(1024);
+    expect(input.value).toBe("1024");
+  });
+
+  it("syncs displayed draft immediately when external value prop changes", () => {
+    const onCommit = vi.fn();
+    const { rerender } = render(
+      <ClampedNumberInput
+        value={50}
+        min={20}
+        max={300}
+        onCommit={onCommit}
+        unit="mm"
+        ariaLabel="Custom print width in millimeters"
+      />,
+    );
+
+    const input = screen.getByLabelText("Custom print width in millimeters") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "12" } });
+    expect(input.value).toBe("12");
+
+    rerender(
+      <ClampedNumberInput
+        value={75}
+        min={20}
+        max={300}
+        onCommit={onCommit}
+        unit="mm"
+        ariaLabel="Custom print width in millimeters"
+      />,
+    );
+    expect(input.value).toBe("75");
   });
 });

@@ -449,36 +449,6 @@ function getFunctionalMask(version: number, size: number): Uint8Array {
 /* Shared compact geometry helpers (reused by SVG, Canvas & PDF)       */
 /* ------------------------------------------------------------------ */
 
-interface ModuleRun {
-  x: number;
-  y: number;
-  w: number;
-}
-
-/** Merge contiguous horizontal runs where `isDark(x, y)` is true. */
-export function buildMergedRuns(
-  cols: number,
-  rows: number,
-  isDark: (x: number, y: number) => boolean,
-): ModuleRun[] {
-  const runs: ModuleRun[] = [];
-  for (let y = 0; y < rows; y++) {
-    let x = 0;
-    while (x < cols) {
-      if (!isDark(x, y)) {
-        x++;
-        continue;
-      }
-      const start = x;
-      x++;
-      while (x < cols && isDark(x, y)) x++;
-      runs.push({ x: start, y, w: x - start });
-      x++;
-    }
-  }
-  return runs;
-}
-
 /**
  * Exact non-overlapping rectangle subtraction: `[rx, rx+rw]×[ry, ry+rh]` minus
  * `[cx, cx+cw]×[cy, cy+ch]`. Used so transparent Stitch mode punches out light
@@ -628,12 +598,28 @@ interface FrameLayout {
 
 const FRAME_CAPTION_CHAR_WIDTH = 0.62;
 
-function normalizeHexColor(v: string | undefined): string | null {
+export function normalizeHexColor(v: string | null | undefined): string | null {
   if (!v) return null;
   const trimmed = v.trim();
   if (!isValidHex(trimmed)) return null;
   const h = trimmed.replace(/^#/, "").toLowerCase();
   return `#${h.length === 3 ? h.split("").map((c) => c + c).join("") : h}`;
+}
+
+/**
+ * Resolves effective frame fill and caption ink colours, falling back to `fg`
+ * and automatic `frameCaptionInk(fill, bg)` when optional overrides are unset
+ * or invalid.
+ */
+export function resolveFrameColors(options: {
+  fg: string;
+  bg: string;
+  frameColor?: string | null;
+  frameTextColor?: string | null;
+}): { fill: string; ink: string } {
+  const fill = normalizeHexColor(options.frameColor) ?? options.fg;
+  const ink = normalizeHexColor(options.frameTextColor) ?? frameCaptionInk(fill, options.bg);
+  return { fill, ink };
 }
 
 /**
@@ -650,8 +636,7 @@ export function computeFrameLayout(
   const rawCaption = (o.frameText ?? "SCAN ME").trim().slice(0, 32) || "SCAN ME";
   const caption = (captionTransform ? captionTransform(rawCaption).trim() : rawCaption) || "SCAN ME";
   const cornerRadius = Math.min(1.4, layout.barH * 0.25);
-  const fill = normalizeHexColor(o.frameColor) ?? o.fg;
-  const ink = normalizeHexColor(o.frameTextColor) ?? frameCaptionInk(fill, o.bg);
+  const { fill, ink } = resolveFrameColors(o);
   const maxFontModules = layout.barH * 0.54;
   const fitFontModules = (layout.totalW * 0.86) / Math.max(1, caption.length * FRAME_CAPTION_CHAR_WIDTH);
   return {
@@ -1401,10 +1386,9 @@ export async function renderCanvas(
 /* ------------------------------------------------------------------ */
 
 export function hexToRgb(hex: string): [number, number, number] {
-  let h = hex.replace("#", "").trim();
-  if (h.length === 3) h = h.split("").map((c) => c + c).join("");
-  const n = parseInt(h, 16);
-  if (Number.isNaN(n) || h.length !== 6) return [0, 0, 0];
+  const normalized = normalizeHexColor(hex);
+  if (!normalized) return [0, 0, 0];
+  const n = parseInt(normalized.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
 
