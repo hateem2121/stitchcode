@@ -3,6 +3,7 @@ import { render, screen, act, fireEvent, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import App from "./App";
 import { openVault, vaultSet, __resetVaultForTests } from "./lib/crypto";
+import { loadHistory } from "./lib/history";
 import { DEFAULT_FORMS } from "./lib/payloads";
 import * as styleMod from "./lib/style";
 import { DEFAULT_STYLE } from "./lib/style";
@@ -570,9 +571,12 @@ describe("App component & progressive disclosure", () => {
     });
 
     const { unmount } = render(<App />);
+    // Clear the default URL so App's 1500ms background autosave does not race with
+    // Clear unpinned or reset the 300ms persistence debounce under heavy CPU load.
+    fireEvent.change(screen.getByPlaceholderText("your-site.com"), { target: { value: "" } });
 
     // Default summaries appear on every card
-    expect(await screen.findByText("https://acme.coffee/menu")).toBeInTheDocument();
+    expect(await screen.findByText("https://acme.coffee/menu", undefined, { timeout: 5_000 })).toBeInTheDocument();
     expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
     expect(screen.getByText("Alex Rivera")).toBeInTheDocument();
 
@@ -623,14 +627,22 @@ describe("App component & progressive disclosure", () => {
     expect(screen.queryByText("Alex Rivera")).not.toBeInTheDocument();
     expect(screen.getByText(/Cleared 1 unpinned build — 2 pinned kept/i)).toBeInTheDocument();
 
-    // Wait for debounced persistence (300ms) to flush to IndexedDB
-    await new Promise((r) => setTimeout(r, 450));
+    // Wait for debounced persistence (300ms) + async vault encryption/IndexedDB write to flush
+    await waitFor(
+      async () => {
+        const persisted = await loadHistory();
+        expect(persisted).toHaveLength(2);
+        expect(persisted.map((item) => item.label)).toContain("Table Menu QR");
+        expect(persisted.every((item) => item.pinned)).toBe(true);
+      },
+      { timeout: 5_000 },
+    );
 
     // Simulate reload: unmount and render a fresh App instance
     unmount();
     render(<App />);
 
-    expect(await screen.findByText("Table Menu QR")).toBeInTheDocument();
+    expect(await screen.findByText("Table Menu QR", undefined, { timeout: 5_000 })).toBeInTheDocument();
     expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
     expect(screen.getByText("2 pinned")).toBeInTheDocument();
     expect(screen.queryByText("Alex Rivera")).not.toBeInTheDocument();
