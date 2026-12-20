@@ -359,4 +359,108 @@ test.describe("StitchCode Studio E2E", () => {
     expect(guards.consoleErrors).toEqual([]);
     expect(guards.pageErrors).toEqual([]);
   });
+
+  test("keeps live QR unclipped across desktop viewports, avoids CTA caption overlap, toggles Print setup drawer, and shows/hides scroll cue", async ({
+    page,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+
+    for (const vp of [
+      { width: 1280, height: 720 },
+      { width: 1024, height: 768 },
+      { width: 1280, height: 800 },
+      { width: 1440, height: 900 },
+    ]) {
+      await page.setViewportSize(vp);
+      await page.goto("/");
+      await expect(page.getByTestId("preview-scroll-body")).toBeVisible();
+
+      const studioTop = await page.locator("#preview").evaluate((el) =>
+        Math.round(el.getBoundingClientRect().top),
+      );
+
+      for (const mode of ["studio", "pro"] as const) {
+        if (mode === "pro") {
+          await page.getByRole("radio", { name: "Print Pro", exact: true }).click();
+          const proTop = await page.locator("#preview").evaluate((el) =>
+            Math.round(el.getBoundingClientRect().top),
+          );
+          expect(proTop).toBe(studioTop);
+        }
+
+        for (const scrollY of [0, 500]) {
+          await page.evaluate((y) => window.scrollTo(0, y), scrollY);
+          await page.waitForTimeout(150);
+          const metrics = await page.evaluate(() => {
+            const sb = document.querySelector('[data-testid="preview-scroll-body"]')!;
+            const svg = sb.querySelector('[role="img"] svg')!;
+            const sbRect = sb.getBoundingClientRect();
+            const svgRect = svg.getBoundingClientRect();
+            return {
+              clipTop: Math.max(0, Math.round(sbRect.top - svgRect.top)),
+              clipBottom: Math.max(0, Math.round(svgRect.bottom - sbRect.bottom)),
+              horizOverflow: Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+            };
+          });
+          expect(metrics.clipTop).toBe(0);
+          expect(metrics.clipBottom).toBe(0);
+          expect(metrics.horizOverflow).toBe(0);
+        }
+      }
+
+      await page.evaluate(() => window.scrollTo(0, 0));
+    }
+
+    // Verify Print setup drawer starts collapsed, toggles controls without horizontal overflow, and updates summary
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const setupToggle = page.getByRole("button", { name: /Print setup/i });
+    await expect(setupToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(page.getByTestId("print-vector-summary")).toHaveText("50mm · Crop");
+    await expect(page.getByTestId("print-setup-drawer")).toHaveCount(0);
+
+    await setupToggle.click();
+    await expect(setupToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(page.getByTestId("print-setup-drawer")).toBeVisible();
+    await page.getByRole("button", { name: "75mm" }).click();
+    await page.getByLabel(/Crop marks \+ 3mm bleed/i).uncheck();
+    await expect(page.getByTestId("print-vector-summary")).toHaveText("75mm");
+    expect(
+      await page.evaluate(() =>
+        Math.max(0, document.documentElement.scrollWidth - window.innerWidth),
+      ),
+    ).toBe(0);
+    await setupToggle.click();
+    await expect(setupToggle).toHaveAttribute("aria-expanded", "false");
+
+    // Verify 0px intersection between magnifier hint and Bottom, Top, and Box CTA frame captions
+    for (const frameLabel of ["Bottom", "Top", "Box"]) {
+      await page.getByRole("radio", { name: frameLabel, exact: true }).click();
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const overlap = await page.evaluate(() => {
+        const sb = document.querySelector('[data-testid="preview-scroll-body"]')!;
+        const svg = sb.querySelector('[role="img"] svg')!;
+        const text = svg.querySelector("text");
+        const hint = document.querySelector('[data-testid="qr-magnify-hint"]');
+        if (!text || !hint) return 0;
+        const a = text.getBoundingClientRect();
+        const b = hint.getBoundingClientRect();
+        const w = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+        const h = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+        return Math.round(w * h);
+      });
+      expect(overlap).toBe(0);
+    }
+
+    // Verify overflow scroll cue appears at top and hides once scrolled to bottom
+    await expect(page.getByTestId("preview-scroll-cue")).toBeVisible();
+    await page.evaluate(() => {
+      const sb = document.querySelector('[data-testid="preview-scroll-body"]')!;
+      sb.scrollTop = sb.scrollHeight;
+    });
+    await expect(page.getByTestId("preview-scroll-cue")).toBeHidden();
+
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
 });

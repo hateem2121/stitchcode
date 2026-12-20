@@ -280,76 +280,76 @@ function CompactIntro({
   const proMode = studioMode === "pro";
 
   return (
-    <section id="top" className="mx-auto max-w-6xl px-5 pt-5 pb-4 sm:px-8">
-      <div className="flex flex-col justify-between gap-4 border-b-[1.5px] border-line pb-5 lg:flex-row lg:items-end">
-        <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
-            <Tele tone="accent">QR code studio</Tele>
-            <Tele tone="ok">no signup</Tele>
-            <Tele tone="ok">works offline</Tele>
-          </div>
-          <h1 className="font-display text-[clamp(26px,3.2vw,38px)] font-black leading-[1.08] tracking-[-0.025em] text-ink">
-            Codes that scan{" "}
-            <span className="relative inline-block">
-              <span className="relative z-10">first try,</span>
-              <span className="pointer-events-none absolute inset-x-0 bottom-[0.06em] z-0 h-[0.26em] -skew-x-[8deg]">
-                <motion.span
-                  initial={{ scaleX: 0 }}
-                  animate={{ scaleX: 1 }}
-                  transition={{ delay: 0.2, type: "spring", stiffness: 140, damping: 22 }}
-                  className="block h-full w-full origin-left bg-accent"
-                />
-              </span>
-            </span>{" "}
-            every time.
-          </h1>
-          <p className="max-w-2xl text-[14px] font-semibold leading-snug text-ink-dim">
+    <section id="top" className="mx-auto max-w-6xl px-5 pt-4 pb-3 sm:px-8">
+      <div className="space-y-2 border-b-[1.5px] border-line pb-3.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <Tele tone="accent">QR code studio</Tele>
+          <Tele tone="ok">no signup</Tele>
+          <Tele tone="ok">works offline</Tele>
+        </div>
+        <h1 className="font-display text-[clamp(26px,3.2vw,38px)] font-black leading-[1.08] tracking-[-0.025em] text-ink">
+          Codes that scan{" "}
+          <span className="relative inline-block">
+            <span className="relative z-10">first try,</span>
+            <span className="pointer-events-none absolute inset-x-0 bottom-[0.06em] z-0 h-[0.26em] -skew-x-[8deg]">
+              <motion.span
+                initial={{ scaleX: 0 }}
+                animate={{ scaleX: 1 }}
+                transition={{ delay: 0.2, type: "spring", stiffness: 140, damping: 22 }}
+                className="block h-full w-full origin-left bg-accent"
+              />
+            </span>
+          </span>{" "}
+          every time.
+        </h1>
+        <div className="flex flex-col justify-between gap-2.5 lg:flex-row lg:items-center">
+          <p className="min-w-0 max-w-md text-[14px] font-semibold leading-snug text-ink-dim">
             Stitchcode builds your QR codes right on this page — no servers, no waiting.
           </p>
-        </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-          <Pill
-            variant="ghost"
-            className="px-4! py-2! text-[11.5px]!"
-            onClick={() =>
-              document
-                .getElementById("checklist")
-                ?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth" })
-            }
-          >
-            <ScanLine size={13} aria-hidden="true" /> See the tips
-          </Pill>
-          <div className="w-[216px]">
-            <span id="studio-mode-label" className="sr-only">
-              Studio mode
-            </span>
-            <Seg<StudioMode>
-              aria-labelledby="studio-mode-label"
-              value={studioMode}
-              onChange={onStudioModeChange}
-              options={[
-                { value: "studio", label: "Studio" },
-                { value: "pro", label: "Print Pro" },
-              ]}
-            />
-          </div>
-          {proMode && (
-            <div className="w-[216px]">
-              <span id="workspace-view-label" className="sr-only">
-                Workspace view
+          <div className="flex shrink-0 flex-wrap items-center gap-2">
+            <Pill
+              variant="ghost"
+              className="px-3.5! py-1.5! text-[11px]!"
+              onClick={() =>
+                document
+                  .getElementById("checklist")
+                  ?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth" })
+              }
+            >
+              <ScanLine size={13} aria-hidden="true" /> See the tips
+            </Pill>
+            <div className="w-[200px]">
+              <span id="studio-mode-label" className="sr-only">
+                Studio mode
               </span>
-              <Seg<WorkspaceView>
-                aria-labelledby="workspace-view-label"
-                value={workspace}
-                onChange={onWorkspaceChange}
+              <Seg<StudioMode>
+                aria-labelledby="studio-mode-label"
+                value={studioMode}
+                onChange={onStudioModeChange}
                 options={[
-                  { value: "single", label: "Single code" },
-                  { value: "batch", label: "Batch CSV" },
+                  { value: "studio", label: "Studio" },
+                  { value: "pro", label: "Print Pro" },
                 ]}
               />
             </div>
-          )}
+            {proMode && (
+              <div className="w-[232px]">
+                <span id="workspace-view-label" className="sr-only">
+                  Workspace view
+                </span>
+                <Seg<WorkspaceView>
+                  aria-labelledby="workspace-view-label"
+                  value={workspace}
+                  onChange={onWorkspaceChange}
+                  options={[
+                    { value: "single", label: "Single code" },
+                    { value: "batch", label: "Batch CSV" },
+                  ]}
+                />
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </section>

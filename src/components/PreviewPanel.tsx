@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Dialog as RadixDialog } from "radix-ui";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
-import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2, Search, FileText } from "lucide-react";
+import { ArrowDown, ChevronDown, Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2, Search } from "lucide-react";
 import type { QRMatrix } from "../lib/qr";
 import {
   canvasToBlob,
   downloadBlob,
+  layoutMetrics,
   renderCanvas,
   renderSVG,
 } from "../lib/qr";
@@ -22,6 +23,7 @@ import {
   type StyleState,
 } from "../lib/style";
 import { type InlaySafety } from "../lib/qrSafety";
+import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
 import {
   SUBSTRATES,
   useScanVerification,
@@ -73,12 +75,15 @@ export function PreviewPanel({
   verification?: ScanVerification;
 }) {
   const toast = useToast();
+  const reduced = usePrefersReducedMotion();
+  const printSetupId = useId();
   const hasValidationErrors = Boolean(validationErrors && validationErrors.length > 0);
   const effectiveMatrix = hasValidationErrors ? null : matrix;
   const [localSubstrate, setLocalSubstrate] = useState<SubstrateId>("white");
   const substrate = externalSubstrate ?? localSubstrate;
   const setSubstrate = onSubstrateChange ?? setLocalSubstrate;
   const [sheet, setSheet] = useState(false);
+  const [printSetupOpen, setPrintSetupOpen] = useState(false);
 
   const localVerification = useScanVerification({
     payload,
@@ -98,7 +103,23 @@ export function PreviewPanel({
   /* Keep the desktop preview card bounded within the visible viewport even at scrollY=0
      before sticky engages at top: 92px; on < lg breakpoints the lg:max-h utility is inactive. */
   const stickyRef = useRef<HTMLDivElement>(null);
+  const scrollBodyRef = useRef<HTMLDivElement>(null);
   const [fitMaxHeight, setFitMaxHeight] = useState<number | null>(null);
+  const [scrollBodyHeight, setScrollBodyHeight] = useState<number | null>(null);
+  const [hasMoreBelow, setHasMoreBelow] = useState(false);
+
+  const syncScrollBodyMetrics = useCallback(() => {
+    const el = scrollBodyRef.current;
+    if (!el || typeof window === "undefined") return;
+    const isDesktop = window.innerWidth >= 1024;
+    const clientH = el.clientHeight;
+    const nextHeight = isDesktop && clientH > 0 ? clientH : null;
+    setScrollBodyHeight((prev) => (prev === nextHeight ? prev : nextHeight));
+    const remaining = el.scrollHeight - el.clientHeight - el.scrollTop;
+    const nextMore = remaining > 8;
+    setHasMoreBelow((prev) => (prev === nextMore ? prev : nextMore));
+  }, []);
+
   useEffect(() => {
     const el = stickyRef.current;
     if (!el || typeof window === "undefined") return;
@@ -110,6 +131,7 @@ export function PreviewPanel({
         const remaining = Math.floor(window.innerHeight - Math.max(92, top) - 16);
         const next = top > 93 ? Math.max(420, remaining) : null;
         setFitMaxHeight((prev) => (prev === next ? prev : next));
+        syncScrollBodyMetrics();
       });
     };
     update();
@@ -120,7 +142,42 @@ export function PreviewPanel({
       window.removeEventListener("scroll", update);
       window.removeEventListener("resize", update);
     };
-  }, [proMode]);
+  }, [proMode, printSetupOpen, syncScrollBodyMetrics]);
+
+  useEffect(() => {
+    const el = scrollBodyRef.current;
+    if (!el) return;
+    syncScrollBodyMetrics();
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => {
+      syncScrollBodyMetrics();
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [proMode, printSetupOpen, effectiveMatrix, style.frameStyle, fitMaxHeight, syncScrollBodyMetrics]);
+
+  /* Adaptive QR wrapper width on desktop so plain & CTA-framed QR codes never clip vertically */
+  const qrWrapperMaxWidth = useMemo(() => {
+    if (!scrollBodyHeight || !effectiveMatrix) return 196;
+    const metrics = layoutMetrics(effectiveMatrix.size, style.margin, style.frameStyle);
+    const aspectRatio = metrics.totalH / metrics.totalW;
+    /* Reserve vertical space for substrate selector (~54px), stage header + paddings (~56px),
+       dedicated magnifier caption row (~20px), and bottom scroll-cue clearance (~26px). */
+    const availableQrHeight = scrollBodyHeight - 156;
+    if (availableQrHeight <= 0) return 80;
+    return Math.min(196, Math.max(80, Math.floor(availableQrHeight / aspectRatio)));
+  }, [scrollBodyHeight, effectiveMatrix, style.margin, style.frameStyle]);
+
+  const scrollToDiagnostics = () => {
+    const el = scrollBodyRef.current;
+    if (!el) return;
+    const target = Math.max(el.scrollTop + 200, el.scrollHeight - el.clientHeight);
+    if (typeof el.scrollTo === "function") {
+      el.scrollTo({ top: target, behavior: reduced ? "auto" : "smooth" });
+    } else {
+      el.scrollTop = target;
+    }
+  };
 
   /* print-shop loupe: magnify the squares under the cursor or via tap-to-zoom toggle */
   const [loupeOn, setLoupeOn] = useState(false);
@@ -337,14 +394,17 @@ export function PreviewPanel({
           ) : null}
         </div>
 
-        {/* internally scrollable middle body */}
+        {/* internally scrollable middle body with overflow scroll cue */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
         <div
+          ref={scrollBodyRef}
           data-testid="preview-scroll-body"
+          onScroll={syncScrollBodyMetrics}
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3"
         >
         {/* substrate selector */}
-        <div className="px-5 pt-2.5">
-          <span className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink-muted">
+        <div className="px-5 pt-2">
+          <span className="mb-1 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink-muted">
             <Layers size={12} /> See it on…
           </span>
           <div className="flex flex-wrap gap-1">
@@ -369,7 +429,7 @@ export function PreviewPanel({
 
         {/* QR viewport on substrate */}
         <div
-          className={`scan-sweep relative mx-5 mt-2.5 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-4 pb-3 pt-2 ${
+          className={`scan-sweep relative mx-5 mt-2 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-4 pb-2 pt-2 ${
             showCheckerboard ? "bg-checkerboard" : sub.cls
           }`}
         >
@@ -395,59 +455,70 @@ export function PreviewPanel({
             )}
           </div>
           {effectiveMatrix ? (
-            <div className="relative w-full max-w-[196px]">
+            <>
               <div
-                ref={scopeRef}
-                role="img"
-                aria-label={`Live QR code preview on ${sub.label.toLowerCase()} ${sub.finish} for ${payload.length > 80 ? `${payload.slice(0, 77)}…` : payload}`}
-                className={`qr-pop qr-live ${loupeOn ? "touch-none cursor-crosshair" : ""}`}
-                dangerouslySetInnerHTML={{ __html: printed }}
-                onPointerDown={onScopeDown}
-                onPointerMove={onScopeMove}
-                onPointerLeave={onScopeLeave}
-              />
-              {lens && (
+                className="relative w-full"
+                style={{ maxWidth: `${qrWrapperMaxWidth}px` }}
+              >
                 <div
-                  data-testid="qr-loupe-lens"
-                  className={`pointer-events-none absolute left-0 top-0 z-20 h-[132px] w-[132px] overflow-hidden rounded-full border-[1.5px] border-ink shadow-brutal ${
-                    showCheckerboard ? "bg-checkerboard" : ""
-                  }`}
-                  style={
-                    showCheckerboard
-                      ? { transform: `translate3d(${lens.x - 66}px, ${lens.y - 66}px, 0)` }
-                      : {
-                          transform: `translate3d(${lens.x - 66}px, ${lens.y - 66}px, 0)`,
-                          background: sub.color,
-                        }
-                  }
-                  aria-hidden
-                >
+                  ref={scopeRef}
+                  role="img"
+                  aria-label={`Live QR code preview on ${sub.label.toLowerCase()} ${sub.finish} for ${payload.length > 80 ? `${payload.slice(0, 77)}…` : payload}`}
+                  className={`qr-pop qr-live ${loupeOn ? "touch-none cursor-crosshair" : ""}`}
+                  dangerouslySetInnerHTML={{ __html: printed }}
+                  onPointerDown={onScopeDown}
+                  onPointerMove={onScopeMove}
+                  onPointerLeave={onScopeLeave}
+                />
+                {lens && (
                   <div
-                    className="qr-live absolute left-0 top-0"
-                    style={{
-                      width: lens.w * LOUPE_ZOOM,
-                      maxWidth: "none",
-                      transform: `translate3d(${66 - lens.x * LOUPE_ZOOM}px, ${66 - lens.y * LOUPE_ZOOM}px, 0)`,
-                    }}
-                    dangerouslySetInnerHTML={{ __html: printed }}
-                  />
-                  <span className="absolute left-1/2 top-1/2 h-[15px] w-[1.5px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
-                  <span className="absolute left-1/2 top-1/2 h-[1.5px] w-[15px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
+                    data-testid="qr-loupe-lens"
+                    className={`pointer-events-none absolute left-0 top-0 z-20 h-[132px] w-[132px] overflow-hidden rounded-full border-[1.5px] border-ink shadow-brutal ${
+                      showCheckerboard ? "bg-checkerboard" : ""
+                    }`}
+                    style={
+                      showCheckerboard
+                        ? { transform: `translate3d(${lens.x - 66}px, ${lens.y - 66}px, 0)` }
+                        : {
+                            transform: `translate3d(${lens.x - 66}px, ${lens.y - 66}px, 0)`,
+                            background: sub.color,
+                          }
+                    }
+                    aria-hidden
+                  >
+                    <div
+                      className="qr-live absolute left-0 top-0"
+                      style={{
+                        width: lens.w * LOUPE_ZOOM,
+                        maxWidth: "none",
+                        transform: `translate3d(${66 - lens.x * LOUPE_ZOOM}px, ${66 - lens.y * LOUPE_ZOOM}px, 0)`,
+                      }}
+                      dangerouslySetInnerHTML={{ __html: printed }}
+                    />
+                    <span className="absolute left-1/2 top-1/2 h-[15px] w-[1.5px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
+                    <span className="absolute left-1/2 top-1/2 h-[1.5px] w-[15px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
+                  </div>
+                )}
+              </div>
+              {(loupeOn || finePointer) && (
+                <div
+                  data-testid="qr-magnify-hint"
+                  className="relative z-[2] mt-1.5 min-h-[16px] text-center font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim"
+                >
+                  {loupeOn ? (
+                    <span className="inline-block rounded bg-surface/85 px-1.5 py-0.5">
+                      tap or drag to move
+                    </span>
+                  ) : (
+                    !lens && (
+                      <span className="inline-block rounded bg-surface/85 px-1.5 py-0.5">
+                        hover to magnify
+                      </span>
+                    )
+                  )}
                 </div>
               )}
-              {loupeOn ? (
-                <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] rounded bg-surface/85 px-1.5 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim">
-                  tap or drag to move
-                </span>
-              ) : (
-                finePointer &&
-                !lens && (
-                  <span className="pointer-events-none absolute -bottom-1 right-0 z-[2] rounded bg-surface/85 px-1.5 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim">
-                    hover to magnify
-                  </span>
-                )
-              )}
-            </div>
+            </>
           ) : (
             <div className="flex aspect-square w-full max-w-[220px] flex-col items-center justify-center gap-3 rounded-[10px] border-[1.5px] border-dashed border-ink/30 bg-surface/70 px-6 text-center backdrop-blur-[1px]">
               <span className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-line bg-surface2/80 text-accent2">
@@ -606,13 +677,28 @@ export function PreviewPanel({
           </p>
         )}
         </div>
+        {hasMoreBelow && effectiveMatrix && (
+          <div
+            data-testid="preview-scroll-cue"
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center bg-gradient-to-t from-surface via-surface/90 to-transparent pb-1 pt-2"
+          >
+            <button
+              type="button"
+              onClick={scrollToDiagnostics}
+              className="pointer-events-auto inline-flex cursor-pointer items-center gap-1 rounded-full border border-ink/25 bg-surface/95 px-2.5 py-0.5 font-mono text-[10px] font-bold text-ink-dim shadow-sm transition-colors hover:border-ink hover:text-ink"
+            >
+              Scroll for scan checks <ArrowDown size={11} aria-hidden="true" />
+            </button>
+          </div>
+        )}
+        </div>
 
         {/* pinned export footer dock */}
         <div
           data-testid="preview-export-dock"
-          className="shrink-0 border-t-[1.5px] border-ink bg-surface px-4 py-2.5 sm:px-5 sm:py-3"
+          className="shrink-0 border-t-[1.5px] border-ink bg-surface px-4 py-2 sm:px-5 sm:py-2.5"
         >
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {/* Row 1: Primary downloads */}
             <div className="grid grid-cols-2 gap-2">
               <Pill onClick={onDownloadPng} disabled={!effectiveMatrix} className="w-full px-3! py-2! text-[12px]!">
@@ -685,33 +771,64 @@ export function PreviewPanel({
             </div>
           </div>
           {proMode && (
-            <div className="mt-2 rounded-[10px] border-[1.5px] border-ink/25 bg-surface2/55 px-2.5 py-2">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <span className="font-mono text-[9.5px] font-bold uppercase tracking-[0.06em] text-ink-dim">
-                  Print Vector · exact mm
-                </span>
-                <div className="flex items-center gap-1.5">
+            <div className="mt-1.5 rounded-[10px] border-[1.5px] border-ink/25 bg-surface2/55 px-2 py-1.5">
+              <div
+                data-testid="print-vector-bar"
+                className="flex flex-wrap items-center justify-between gap-x-1 gap-y-1"
+              >
+                <div className="flex flex-wrap items-center gap-1">
+                  <span className="whitespace-nowrap font-mono text-[8.5px] font-bold uppercase tracking-tight text-ink-dim">
+                    Print Vector
+                  </span>
                   <Pill
                     variant="dark"
                     onClick={onDownloadPdf}
                     disabled={!effectiveMatrix}
-                    className="gap-1! px-2.5! py-1! text-[10px]! tracking-[0.05em]!"
+                    className="whitespace-nowrap px-2! py-0.5! text-[9px]! tracking-[0.03em]! shadow-none!"
                   >
-                    <FileText size={12} aria-hidden="true" /> Save PDF
+                    Save PDF
                   </Pill>
                   <Pill
                     variant="dark"
                     onClick={onDownloadEps}
                     disabled={!effectiveMatrix}
-                    className="gap-1! px-2.5! py-1! text-[10px]! tracking-[0.05em]!"
+                    className="whitespace-nowrap px-2! py-0.5! text-[9px]! tracking-[0.03em]! shadow-none!"
                   >
-                    <FileText size={12} aria-hidden="true" /> Save EPS
+                    Save EPS
                   </Pill>
+                  <span
+                    data-testid="print-vector-summary"
+                    className="whitespace-nowrap rounded-full border border-ink/20 bg-surface px-1.5 py-0.5 font-mono text-[9px] font-bold text-ink-dim"
+                  >
+                    {safePdfWidthMm}mm{style.pdfCropMarks ? " · Crop" : ""}
+                  </span>
                 </div>
+                {setStyle && (
+                  <button
+                    type="button"
+                    aria-expanded={printSetupOpen}
+                    aria-controls={printSetupId}
+                    onClick={() => setPrintSetupOpen((open) => !open)}
+                    className="inline-flex cursor-pointer items-center gap-0.5 whitespace-nowrap rounded-full px-1 py-0.5 font-mono text-[9px] font-bold text-ink-dim transition-colors hover:bg-surface hover:text-ink"
+                  >
+                    Print setup
+                    <ChevronDown
+                      size={11}
+                      aria-hidden="true"
+                      className={`transition-transform ${printSetupOpen ? "rotate-180" : ""}`}
+                    />
+                  </button>
+                )}
               </div>
-              {setStyle && (
-                <>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
+              {setStyle && printSetupOpen && (
+                <div
+                  id={printSetupId}
+                  role="region"
+                  aria-label="Print setup"
+                  data-testid="print-setup-drawer"
+                  className="mt-1.5 border-t border-line-soft pt-1.5"
+                >
+                  <div className="flex flex-wrap items-center gap-1">
                     {[25, 35, 50, 75, 100].map((mm) => (
                       <button
                         key={mm}
@@ -751,12 +868,12 @@ export function PreviewPanel({
                       Crop marks + 3mm bleed
                     </label>
                   </div>
-                </>
+                </div>
               )}
             </div>
           )}
           {effectiveMatrix && (
-            <p className="mt-2 flex items-center justify-between text-[10.5px] font-semibold text-ink-muted">
+            <p className="mt-1.5 flex items-center justify-between text-[10.5px] font-semibold text-ink-muted">
               <span>
                 Prints about <span className="font-bold text-ink-dim">{printCm} cm</span> wide
               </span>

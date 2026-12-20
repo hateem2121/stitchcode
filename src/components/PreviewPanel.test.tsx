@@ -273,7 +273,7 @@ describe("PreviewPanel component", () => {
     expect(screen.getByText(/48% of weakest correction block/i)).toBeInTheDocument();
   });
 
-  it("evaluates transparent background contrast against active substrate and shows Save PDF in Print Pro mode", () => {
+  it("evaluates transparent background contrast against active substrate and shows collapsed Print Vector bar in Print Pro mode", () => {
     render(
       <ToastProvider>
         <PreviewPanel
@@ -290,7 +290,18 @@ describe("PreviewPanel component", () => {
       </ToastProvider>,
     );
     expect(screen.getByText(/Transparent export/i)).toBeInTheDocument();
-    expect(screen.getByText(/Save PDF/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Save PDF/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Save EPS/i })).toBeInTheDocument();
+    expect(screen.getByTestId("print-vector-summary")).toHaveTextContent("50mm · Crop");
+
+    const setupToggle = screen.getByRole("button", { name: /Print setup/i });
+    expect(setupToggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByText(/Crop marks/i)).not.toBeInTheDocument();
+
+    fireEvent.click(setupToggle);
+    expect(setupToggle).toHaveAttribute("aria-expanded", "true");
+    const drawer = screen.getByTestId("print-setup-drawer");
+    expect(setupToggle).toHaveAttribute("aria-controls", drawer.id);
     expect(screen.getByText(/Crop marks/i)).toBeInTheDocument();
   });
 
@@ -386,6 +397,8 @@ describe("PreviewPanel component", () => {
       </ToastProvider>,
     );
 
+    // Expand the Print setup drawer to access the custom millimeter input
+    fireEvent.click(screen.getByRole("button", { name: /Print setup/i }));
     const mmInput = screen.getByLabelText("Custom print width in millimeters") as HTMLInputElement;
     fireEvent.change(mmInput, { target: { value: "45" } });
     expect(currentStyle.pdfWidthMm).toBe(45);
@@ -493,6 +506,8 @@ describe("PreviewPanel component", () => {
         </ToastProvider>,
       );
 
+    // Expand Print setup drawer before testing custom mm clamping
+    fireEvent.click(screen.getByRole("button", { name: /Print setup/i }));
     const mmInput = screen.getByLabelText("Custom print width in millimeters") as HTMLInputElement;
 
     // Lower bound on blur
@@ -525,5 +540,115 @@ describe("PreviewPanel component", () => {
     fireEvent.keyDown(mmInput, { key: "Enter" });
     expect(currentStyle.pdfWidthMm).toBe(300);
     expect(mmInput.value).toBe("300");
+  });
+
+  it("updates Print Vector summary badge when width or crop marks change and collapses cleanly", () => {
+    let currentStyle = { ...DEFAULT_STYLE };
+    const setStyle = vi.fn((fn: (s: typeof DEFAULT_STYLE) => typeof DEFAULT_STYLE) => {
+      currentStyle = fn(currentStyle);
+    });
+
+    const { rerender } = render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={currentStyle}
+          setStyle={setStyle}
+          filenameBase="hangtag"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+          proMode
+        />
+      </ToastProvider>,
+    );
+
+    const syncRender = () =>
+      rerender(
+        <ToastProvider>
+          <PreviewPanel
+            payload="https://stitchcode.run"
+            matrix={matrix}
+            style={currentStyle}
+            setStyle={setStyle}
+            filenameBase="hangtag"
+            logoGrid={null}
+            logoN={0}
+            onAutoFix={onAutoFix}
+            proMode
+          />
+        </ToastProvider>,
+      );
+
+    expect(screen.getByTestId("print-vector-summary")).toHaveTextContent("50mm · Crop");
+    const setupToggle = screen.getByRole("button", { name: /Print setup/i });
+    fireEvent.click(setupToggle);
+
+    fireEvent.click(screen.getByRole("button", { name: "75mm" }));
+    syncRender();
+    expect(screen.getByTestId("print-vector-summary")).toHaveTextContent("75mm · Crop");
+
+    fireEvent.click(screen.getByLabelText(/Crop marks \+ 3mm bleed/i));
+    syncRender();
+    expect(screen.getByTestId("print-vector-summary")).toHaveTextContent("75mm");
+    expect(screen.getByTestId("print-vector-summary")).not.toHaveTextContent("Crop");
+
+    fireEvent.click(setupToggle);
+    expect(setupToggle).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByTestId("print-setup-drawer")).not.toBeInTheDocument();
+  });
+
+  it("renders magnifier hint in a dedicated row outside the QR SVG wrapper", async () => {
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={{ ...DEFAULT_STYLE, frameStyle: "bottom", frameText: "SCAN ME" }}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+          proMode
+        />
+      </ToastProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: /Magnify QR code/i }));
+    const qrImg = screen.getByRole("img", { name: /Live QR code preview/i });
+    const hint = screen.getByTestId("qr-magnify-hint");
+    expect(hint).toHaveTextContent(/tap or drag to move/i);
+    expect(qrImg.parentElement).not.toContainElement(hint);
+  });
+
+  it("shows overflow scroll cue when preview-scroll-body overflows and hides it when scrolled to bottom", () => {
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+          proMode
+        />
+      </ToastProvider>,
+    );
+
+    const scrollBody = screen.getByTestId("preview-scroll-body");
+    Object.defineProperty(scrollBody, "scrollHeight", { configurable: true, value: 640 });
+    Object.defineProperty(scrollBody, "clientHeight", { configurable: true, value: 300 });
+    Object.defineProperty(scrollBody, "scrollTop", { configurable: true, writable: true, value: 0 });
+
+    fireEvent.scroll(scrollBody);
+    expect(screen.getByTestId("preview-scroll-cue")).toBeInTheDocument();
+
+    scrollBody.scrollTop = 340;
+    fireEvent.scroll(scrollBody);
+    expect(screen.queryByTestId("preview-scroll-cue")).not.toBeInTheDocument();
   });
 });
