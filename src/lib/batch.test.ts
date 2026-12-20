@@ -1,9 +1,11 @@
 import { describe, it, expect, vi } from "vitest";
-import { Zip, unzipSync, strFromU8 } from "fflate";
+import { Zip, ZipDeflate, ZipPassThrough, unzipSync, strFromU8 } from "fflate";
 import { DEFAULT_STYLE } from "./style";
 import { validateGs1Fields } from "./payloads";
 import * as decodeMod from "./decode";
 import * as qrMod from "./qr";
+import * as pdfMod from "./pdf";
+import type { BatchZipWorkerRequest, BatchZipWorkerResponse } from "./batchZip.worker";
 import {
   BATCH_MAX_ROWS,
   parseBatchTable,
@@ -453,5 +455,411 @@ describe("batch.ts", () => {
     expect(epsText.trimEnd().endsWith("%%EOF")).toBe(true);
     const hiRes = epsText.match(/%%HiResBoundingBox: 0 0 ([0-9.]+) ([0-9.]+)/);
     expect(Number(hiRes![1])).toBeCloseTo((45 * 72) / 25.4, 2);
+  });
+
+  describe("Web Worker ZIP path", () => {
+    interface PostedRecord {
+      message: BatchZipWorkerRequest;
+      transfer?: Transferable[];
+    }
+
+    function createMockWorkerClass(options?: {
+      manualAck?: boolean;
+      failOnAddIndex?: number;
+      failMode?: "error-event" | "messageerror-event" | "error-message";
+      throwOnConstruct?: boolean;
+      throwOnInitPost?: boolean;
+    }) {
+      const instances: MockZipWorker[] = [];
+
+      class MockZipWorker {
+        onmessage: ((event: MessageEvent<BatchZipWorkerResponse>) => void) | null = null;
+        onerror: ((event: ErrorEvent) => void) | null = null;
+        onmessageerror: ((event: MessageEvent) => void) | null = null;
+        posted: PostedRecord[] = [];
+        terminated = false;
+        pendingAcks: number[] = [];
+        url: URL | string;
+        workerOptions?: WorkerOptions;
+        private zipStream: Zip | null = null;
+        private chunks: Uint8Array[] = [];
+        private totalBytes = 0;
+        private addCount = 0;
+
+        constructor(url: URL | string, opts?: WorkerOptions) {
+          if (options?.throwOnConstruct) {
+            throw new Error("Worker blocked by CSP");
+          }
+          this.url = url;
+          this.workerOptions = opts;
+          instances.push(this);
+        }
+
+        flushNextAck(): boolean {
+          const id = this.pendingAcks.shift();
+          if (id === undefined || this.terminated) return false;
+          this.onmessage?.({ data: { type: "ack", id } } as MessageEvent<BatchZipWorkerResponse>);
+          return true;
+        }
+
+        flushAllAcks(): void {
+          while (this.flushNextAck()) {
+            // drain
+          }
+        }
+
+        postMessage(message: BatchZipWorkerRequest, transfer?: Transferable[]): void {
+          if (message.type === "init" && options?.throwOnInitPost) {
+            throw new Error("Failed to post init");
+          }
+          this.posted.push({ message, transfer });
+
+          if (message.type === "init") {
+            this.chunks = [];
+            this.totalBytes = 0;
+            this.zipStream = new Zip((_err, chunk) => {
+              if (chunk.byteLength > 0) {
+                this.chunks.push(chunk);
+                this.totalBytes += chunk.byteLength;
+              }
+            });
+            return;
+          }
+
+          if (message.type === "abort") {
+            this.zipStream = null;
+            this.chunks = [];
+            this.totalBytes = 0;
+            return;
+          }
+
+          if (message.type === "add") {
+            this.addCount++;
+            if (options?.failOnAddIndex === this.addCount) {
+              const mode = options.failMode ?? "error-event";
+              queueMicrotask(() => {
+                if (this.terminated) return;
+                if (mode === "error-event") {
+                  this.onerror?.({ message: "Simulated worker crash" } as ErrorEvent);
+                } else if (mode === "messageerror-event") {
+                  this.onmessageerror?.({} as MessageEvent);
+                } else {
+                  this.onmessage?.({
+                    data: { type: "error", message: "Simulated compression failure" },
+                  } as MessageEvent<BatchZipWorkerResponse>);
+                }
+              });
+              return;
+            }
+
+            if (this.zipStream) {
+              const bytes = new Uint8Array(message.data);
+              const entry =
+                message.mode === "deflate"
+                  ? new ZipDeflate(message.name, { level: 6 })
+                  : new ZipPassThrough(message.name);
+              this.zipStream.add(entry);
+              entry.push(bytes, true);
+            }
+
+            if (options?.manualAck) {
+              this.pendingAcks.push(message.id);
+            } else {
+              queueMicrotask(() => {
+                if (this.terminated) return;
+                this.onmessage?.({
+                  data: { type: "ack", id: message.id },
+                } as MessageEvent<BatchZipWorkerResponse>);
+              });
+            }
+            return;
+          }
+
+          if (message.type === "end") {
+            queueMicrotask(() => {
+              if (this.terminated || !this.zipStream) return;
+              this.zipStream.end();
+              const out = new Uint8Array(this.totalBytes);
+              let offset = 0;
+              for (const chunk of this.chunks) {
+                out.set(chunk, offset);
+                offset += chunk.byteLength;
+              }
+              this.zipStream = null;
+              this.chunks = [];
+              this.onmessage?.({
+                data: { type: "done", buffer: out.buffer },
+              } as MessageEvent<BatchZipWorkerResponse>);
+            });
+          }
+        }
+
+        terminate(): void {
+          this.terminated = true;
+        }
+      }
+
+      return { MockZipWorker, instances };
+    }
+
+    it("streams transferable add payloads (deflate + store + manifest.csv) matching sync ZIP output and terminates worker", async () => {
+      const pngSignature = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+      const blobSpy = vi
+        .spyOn(qrMod, "canvasToBlob")
+        .mockResolvedValue(new Blob([pngSignature], { type: "image/png" }));
+
+      const rows = [
+        ["tag-1", "https://stitchcode.run/1"],
+        ["tag-2", "https://stitchcode.run/2"],
+      ];
+      const mapping: BatchMapping = {
+        mode: "raw",
+        payloadCol: 1,
+        filenameCol: 0,
+        captionCol: null,
+      };
+
+      try {
+        // Baseline via sync fallback (Worker undefined in jsdom)
+        const syncRes = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+          format: "svg+png",
+          verifyDecode: false,
+        });
+
+        const { MockZipWorker, instances } = createMockWorkerClass();
+        vi.stubGlobal("Worker", MockZipWorker);
+        try {
+          const workerRes = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+            format: "svg+png",
+            verifyDecode: false,
+          });
+
+          expect(instances).toHaveLength(1);
+          const worker = instances[0];
+          expect(worker.terminated).toBe(true);
+
+          const addPosts = worker.posted.filter((p) => p.message.type === "add");
+          expect(addPosts).toHaveLength(5); // 2 svg + 2 png + manifest.csv
+          for (const post of addPosts) {
+            expect(post.message.type).toBe("add");
+            if (post.message.type === "add") {
+              expect(post.message.data).toBeInstanceOf(ArrayBuffer);
+              expect(post.transfer).toEqual([post.message.data]);
+              if (post.message.name.endsWith(".png")) {
+                expect(post.message.mode).toBe("store");
+              } else {
+                expect(post.message.mode).toBe("deflate");
+              }
+            }
+          }
+          expect(worker.posted[0].message).toEqual({ type: "init" });
+          expect(worker.posted[worker.posted.length - 1].message).toEqual({ type: "end" });
+
+          // Exact same ZIP entries and byte length as sync fallback
+          expect(workerRes.zip.byteLength).toBe(syncRes.zip.byteLength);
+          const workerEntries = unzipSync(workerRes.zip);
+          const syncEntries = unzipSync(syncRes.zip);
+          expect(Object.keys(workerEntries).sort()).toEqual(Object.keys(syncEntries).sort());
+          for (const key of Object.keys(syncEntries)) {
+            expect(Array.from(workerEntries[key])).toEqual(Array.from(syncEntries[key]));
+          }
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      } finally {
+        blobSpy.mockRestore();
+      }
+    });
+
+    it("copies subarray slices into tight ArrayBuffers before transferring to worker", async () => {
+      const backing = new Uint8Array([0xaa, 0xbb, 0x25, 0x50, 0x44, 0x46, 0xcc, 0xdd]);
+      const slice = backing.subarray(2, 6); // "%PDF"
+      const pdfSpy = vi.spyOn(pdfMod, "renderPDF").mockReturnValue(slice);
+      const { MockZipWorker, instances } = createMockWorkerClass();
+      vi.stubGlobal("Worker", MockZipWorker);
+
+      try {
+        const { zip } = await generateBatchZip(
+          [["slice-row", "https://example.com/slice"]],
+          { mode: "raw", payloadCol: 1, filenameCol: 0, captionCol: null },
+          DEFAULT_STYLE,
+          { format: "pdf", verifyDecode: false },
+        );
+
+        const pdfPost = instances[0].posted.find(
+          (p) => p.message.type === "add" && p.message.name === "slice-row.pdf",
+        );
+        expect(pdfPost).toBeDefined();
+        if (pdfPost && pdfPost.message.type === "add") {
+          expect(pdfPost.message.data).not.toBe(backing.buffer);
+          expect(pdfPost.message.data.byteLength).toBe(4);
+          expect(strFromU8(new Uint8Array(pdfPost.message.data))).toBe("%PDF");
+        }
+        const entries = unzipSync(zip);
+        expect(strFromU8(entries["slice-row.pdf"])).toBe("%PDF");
+      } finally {
+        vi.unstubAllGlobals();
+        pdfSpy.mockRestore();
+      }
+    });
+
+    it("enforces bounded backpressure (at most 4 unacknowledged entries in flight)", async () => {
+      const { MockZipWorker, instances } = createMockWorkerClass({ manualAck: true });
+      vi.stubGlobal("Worker", MockZipWorker);
+
+      const rows = Array.from({ length: 7 }, (_, i) => [`row-${i}`, `https://example.com/${i}`]);
+      const mapping: BatchMapping = {
+        mode: "raw",
+        payloadCol: 1,
+        filenameCol: 0,
+        captionCol: null,
+      };
+
+      try {
+        const promise = generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+          format: "svg",
+          verifyDecode: false,
+        });
+
+        // Allow microtasks/timers to enqueue up to the backpressure cap
+        await new Promise((r) => setTimeout(r, 40));
+        expect(instances).toHaveLength(1);
+        const worker = instances[0];
+        const inFlightBeforeAck = worker.posted.filter((p) => p.message.type === "add").length;
+        expect(inFlightBeforeAck).toBe(4);
+        expect(worker.pendingAcks).toHaveLength(4);
+
+        // Acknowledge one entry -> 5th entry should be posted, still bounded to 4 in flight
+        worker.flushNextAck();
+        await new Promise((r) => setTimeout(r, 30));
+        expect(worker.posted.filter((p) => p.message.type === "add").length).toBe(5);
+        expect(worker.pendingAcks).toHaveLength(4);
+
+        // Drain all remaining acks until batch completes
+        const drainTimer = setInterval(() => worker.flushAllAcks(), 5);
+        try {
+          const { zip, results } = await promise;
+          expect(results).toHaveLength(7);
+          expect(worker.terminated).toBe(true);
+          expect(Object.keys(unzipSync(zip))).toHaveLength(8); // 7 svgs + manifest.csv
+        } finally {
+          clearInterval(drainTimer);
+        }
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("posts abort and terminates worker immediately when AbortSignal fires", async () => {
+      const { MockZipWorker, instances } = createMockWorkerClass({ manualAck: true });
+      vi.stubGlobal("Worker", MockZipWorker);
+      const ac = new AbortController();
+
+      const rows = Array.from({ length: 8 }, (_, i) => [`row-${i}`, `https://example.com/${i}`]);
+      const mapping: BatchMapping = {
+        mode: "raw",
+        payloadCol: 1,
+        filenameCol: 0,
+        captionCol: null,
+      };
+
+      try {
+        const promise = generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+          format: "svg",
+          verifyDecode: false,
+          signal: ac.signal,
+        });
+
+        // Wait until blocked on backpressure at 4 in-flight entries
+        await new Promise((r) => setTimeout(r, 40));
+        const worker = instances[0];
+        expect(worker.pendingAcks).toHaveLength(4);
+        expect(worker.terminated).toBe(false);
+
+        ac.abort();
+        const { zip, results } = await promise;
+
+        expect(zip.byteLength).toBe(0);
+        expect(results.length).toBeLessThan(8);
+        expect(worker.terminated).toBe(true);
+        expect(worker.posted.some((p) => p.message.type === "abort")).toBe(true);
+        expect(worker.posted.some((p) => p.message.type === "end")).toBe(false);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it.each(["error-event", "messageerror-event", "error-message"] as const)(
+      "rejects and terminates worker on %s",
+      async (failMode) => {
+        const { MockZipWorker, instances } = createMockWorkerClass({
+          failOnAddIndex: 2,
+          failMode,
+        });
+        vi.stubGlobal("Worker", MockZipWorker);
+
+        const rows = Array.from({ length: 5 }, (_, i) => [`row-${i}`, `https://example.com/${i}`]);
+        const mapping: BatchMapping = {
+          mode: "raw",
+          payloadCol: 1,
+          filenameCol: 0,
+          captionCol: null,
+        };
+
+        try {
+          await expect(
+            generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+              format: "svg",
+              verifyDecode: false,
+            }),
+          ).rejects.toThrow(/worker|compression/i);
+          expect(instances).toHaveLength(1);
+          expect(instances[0].terminated).toBe(true);
+        } finally {
+          vi.unstubAllGlobals();
+        }
+      },
+    );
+
+    it("falls back to synchronous fflate.Zip when Worker construction throws", async () => {
+      const { MockZipWorker } = createMockWorkerClass({ throwOnConstruct: true });
+      vi.stubGlobal("Worker", MockZipWorker);
+
+      try {
+        const { zip, results } = await generateBatchZip(
+          [["fallback-1", "https://example.com/fallback"]],
+          { mode: "raw", payloadCol: 1, filenameCol: 0, captionCol: null },
+          DEFAULT_STYLE,
+          { format: "svg", verifyDecode: false },
+        );
+        expect(results).toHaveLength(1);
+        expect(results[0].status).toBe("ok");
+        const entries = unzipSync(zip);
+        expect(Object.keys(entries).sort()).toEqual(["fallback-1.svg", "manifest.csv"]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
+
+    it("falls back to synchronous fflate.Zip when initial worker postMessage throws", async () => {
+      const { MockZipWorker, instances } = createMockWorkerClass({ throwOnInitPost: true });
+      vi.stubGlobal("Worker", MockZipWorker);
+
+      try {
+        const { zip, results } = await generateBatchZip(
+          [["fallback-2", "https://example.com/fallback2"]],
+          { mode: "raw", payloadCol: 1, filenameCol: 0, captionCol: null },
+          DEFAULT_STYLE,
+          { format: "svg", verifyDecode: false },
+        );
+        expect(results).toHaveLength(1);
+        expect(results[0].status).toBe("ok");
+        expect(instances[0].terminated).toBe(true);
+        const entries = unzipSync(zip);
+        expect(Object.keys(entries).sort()).toEqual(["fallback-2.svg", "manifest.csv"]);
+      } finally {
+        vi.unstubAllGlobals();
+      }
+    });
   });
 });
