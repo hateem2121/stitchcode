@@ -1091,7 +1091,7 @@ function Footer() {
           </span>
           <div>
             <span className="block font-display text-[15px] font-black tracking-tight">
-              RUN <span className="text-accent">STITCH</span>CODE
+              RUN <span className="text-info-inv">STITCH</span>CODE
             </span>
             <span className="block font-mono text-micro font-bold uppercase tracking-[0.24em] text-bg/70">
               built local-first
@@ -1100,7 +1100,7 @@ function Footer() {
         </div>
         <p className="max-w-[380px] text-[12.5px] font-semibold leading-relaxed text-bg/70">
           Everything is generated right in your browser.
-          <span className="text-accent"> Nothing you create ever leaves this device.</span>
+          <span className="text-info-inv"> Nothing you create ever leaves this device.</span>
         </p>
         <div className="flex gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-bg/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-bg/85">

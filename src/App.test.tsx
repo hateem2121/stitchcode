@@ -3,7 +3,7 @@ import { render, screen, act, fireEvent, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import App from "./App";
 import { openVault, vaultSet, __resetVaultForTests } from "./lib/crypto";
-import { loadHistory } from "./lib/history";
+import * as historyMod from "./lib/history";
 import { DEFAULT_FORMS } from "./lib/payloads";
 import * as styleMod from "./lib/style";
 import { DEFAULT_STYLE } from "./lib/style";
@@ -135,7 +135,7 @@ describe("App component & progressive disclosure", () => {
     ]);
 
     render(<App />);
-    const restoreBtn = await screen.findByTitle("Restore this build");
+    const restoreBtn = await screen.findByTitle("Restore this build", {}, { timeout: 5_000 });
     expect(screen.queryByRole("tab", { name: /GS1/i })).not.toBeInTheDocument();
 
     fireEvent.click(restoreBtn);
@@ -172,7 +172,7 @@ describe("App component & progressive disclosure", () => {
     ]);
 
     render(<App />);
-    const restoreBtn = await screen.findByTitle("Restore this build");
+    const restoreBtn = await screen.findByTitle("Restore this build", {}, { timeout: 5_000 });
     fireEvent.click(restoreBtn);
 
     await waitFor(() => {
@@ -382,7 +382,7 @@ describe("App component & progressive disclosure", () => {
     ]);
 
     render(<App />);
-    const restoreBtn = await screen.findByTitle("Restore this build");
+    const restoreBtn = await screen.findByTitle("Restore this build", {}, { timeout: 5_000 });
 
     fireEvent.click(screen.getByRole("button", { name: /See the tips/i }));
     expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "smooth" });
@@ -530,6 +530,10 @@ describe("App component & progressive disclosure", () => {
   }, 15_000);
 
   it("displays summarize() labels, unique aria-labels, inline rename (Enter/blur/Escape), pin sorting, Clear unpinned, and reload persistence with deduplicated logos", async () => {
+    // Prevent the 1500ms default-URL autosave debounce from racing with the
+    // 3 seeded history items, Clear unpinned count, or 300ms persistence flush
+    // under heavy parallel test/coverage load.
+    vi.spyOn(historyMod, "upsertAutosaveHistory").mockImplementation((items) => items);
     const user = userEvent.setup();
     const sharedLogo = "data:image/png;base64," + "R".repeat(512);
     await openVault();
@@ -571,12 +575,11 @@ describe("App component & progressive disclosure", () => {
     });
 
     const { unmount } = render(<App />);
-    // Clear the default URL so App's 1500ms background autosave does not race with
-    // Clear unpinned or reset the 300ms persistence debounce under heavy CPU load.
-    fireEvent.change(screen.getByPlaceholderText("your-site.com"), { target: { value: "" } });
 
     // Default summaries appear on every card
-    expect(await screen.findByText("https://acme.coffee/menu", undefined, { timeout: 5_000 })).toBeInTheDocument();
+    expect(
+      await screen.findByText("https://acme.coffee/menu", {}, { timeout: 5_000 }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
     expect(screen.getByText("Alex Rivera")).toBeInTheDocument();
 
@@ -591,7 +594,7 @@ describe("App component & progressive disclosure", () => {
       expect(new Set(labels).size).toBe(3);
     }
 
-    // Inline rename with Escape cancels without saving
+    // Inline rename with Escape cancels without saving and restores focus to Rename button
     await user.click(screen.getByRole("button", { name: "Rename https://acme.coffee/menu (URL)" }));
     const escapeInput = screen.getByRole("textbox", {
       name: "Edit name for https://acme.coffee/menu (URL)",
@@ -600,15 +603,17 @@ describe("App component & progressive disclosure", () => {
     await user.type(escapeInput, "Cancelled Name{Escape}");
     expect(screen.getByText("https://acme.coffee/menu")).toBeInTheDocument();
     expect(screen.queryByText("Cancelled Name")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(
+      screen.getByLabelText("Rename https://acme.coffee/menu (URL)"),
+    );
 
-    // Inline rename with Enter commits immediately
-    await user.click(screen.getByRole("button", { name: "Rename https://acme.coffee/menu (URL)" }));
-    const renameInput = screen.getByRole("textbox", {
-      name: "Edit name for https://acme.coffee/menu (URL)",
-    });
+    // Inline rename with Enter commits immediately and restores focus to Rename button
+    await user.click(screen.getByLabelText("Rename https://acme.coffee/menu (URL)"));
+    const renameInput = screen.getByLabelText("Edit name for https://acme.coffee/menu (URL)");
     await user.clear(renameInput);
     await user.type(renameInput, "Table Menu QR{Enter}");
     expect(screen.getByText("Table Menu QR")).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByLabelText("Rename Table Menu QR (URL)"));
 
     // Pin the older Wi-Fi card — it sorts ahead of unpinned cards
     await user.click(screen.getByRole("button", { name: "Pin Acme Guest Wi-Fi (WI-FI)" }));
@@ -626,11 +631,12 @@ describe("App component & progressive disclosure", () => {
     expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
     expect(screen.queryByText("Alex Rivera")).not.toBeInTheDocument();
     expect(screen.getByText(/Cleared 1 unpinned build — 2 pinned kept/i)).toBeInTheDocument();
+    expect(document.activeElement).toBe(screen.getByLabelText("Restore Table Menu QR (URL)"));
 
-    // Wait for debounced persistence (300ms) + async vault encryption/IndexedDB write to flush
+    // Wait for debounced persistence (300ms) to flush to IndexedDB
     await waitFor(
       async () => {
-        const persisted = await loadHistory();
+        const persisted = await historyMod.loadHistory();
         expect(persisted).toHaveLength(2);
         expect(persisted.map((item) => item.label)).toContain("Table Menu QR");
         expect(persisted.every((item) => item.pinned)).toBe(true);
@@ -642,7 +648,9 @@ describe("App component & progressive disclosure", () => {
     unmount();
     render(<App />);
 
-    expect(await screen.findByText("Table Menu QR", undefined, { timeout: 5_000 })).toBeInTheDocument();
+    expect(
+      await screen.findByText("Table Menu QR", {}, { timeout: 5_000 }),
+    ).toBeInTheDocument();
     expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
     expect(screen.getByText("2 pinned")).toBeInTheDocument();
     expect(screen.queryByText("Alex Rivera")).not.toBeInTheDocument();
@@ -652,6 +660,112 @@ describe("App component & progressive disclosure", () => {
     expect(
       screen.getByRole("button", { name: "Unpin Acme Guest Wi-Fi (WI-FI)" }),
     ).toHaveAttribute("aria-pressed", "true");
+  }, 20_000);
+
+  it("preserves logical focus on blur rename commit, card deletion, and Clear all", async () => {
+    const user = userEvent.setup();
+    await openVault();
+    await vaultSet("history", {
+      v: 2,
+      logos: {},
+      items: [
+        {
+          id: "f-1",
+          ts: Date.now() - 10_000,
+          type: "url",
+          forms: { ...DEFAULT_FORMS, url: "https://first.example" },
+          style: { ...DEFAULT_STYLE, logoRef: null },
+          payload: "https://first.example",
+        },
+        {
+          id: "f-2",
+          ts: Date.now() - 20_000,
+          type: "url",
+          forms: { ...DEFAULT_FORMS, url: "https://second.example" },
+          style: { ...DEFAULT_STYLE, logoRef: null },
+          payload: "https://second.example",
+        },
+        {
+          id: "f-3",
+          ts: Date.now() - 30_000,
+          type: "url",
+          forms: { ...DEFAULT_FORMS, url: "https://third.example" },
+          style: { ...DEFAULT_STYLE, logoRef: null },
+          payload: "https://third.example",
+        },
+      ],
+    });
+
+    const { unmount } = render(<App />);
+    expect(await screen.findByText("https://first.example")).toBeInTheDocument();
+
+    // Blur commit saves the new name without stealing focus back to the Rename button
+    await user.click(screen.getByRole("button", { name: "Rename https://first.example (URL)" }));
+    const blurInput = screen.getByRole("textbox", {
+      name: "Edit name for https://first.example (URL)",
+    });
+    await user.clear(blurInput);
+    await user.type(blurInput, "Blur Renamed");
+    await user.tab();
+    expect(screen.getByText("Blur Renamed")).toBeInTheDocument();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Delete Blur Renamed (URL)" }),
+    );
+
+    // Deleting the first card moves focus to the next card's Delete button
+    await user.click(screen.getByRole("button", { name: "Delete Blur Renamed (URL)" }));
+    expect(screen.queryByText("Blur Renamed")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Delete https://second.example (URL)" }),
+    );
+
+    // Deleting the last card moves focus to the previous card's Delete button
+    await user.click(screen.getByRole("button", { name: "Delete https://third.example (URL)" }));
+    expect(screen.queryByText("https://third.example")).not.toBeInTheDocument();
+    expect(document.activeElement).toBe(
+      screen.getByRole("button", { name: "Delete https://second.example (URL)" }),
+    );
+
+    // Deleting the sole remaining card moves focus to the empty-state container
+    await user.click(screen.getByRole("button", { name: "Delete https://second.example (URL)" }));
+    const emptyStateText = screen.getByText(/Your builds will land here/i);
+    const emptyStateContainer = emptyStateText.closest("[tabindex='-1']");
+    expect(emptyStateContainer).not.toBeNull();
+    expect(document.activeElement).toBe(emptyStateContainer);
+
+    // Re-seed history and verify Clear all moves focus to the empty-state container
+    unmount();
+    await vaultSet("history", {
+      v: 2,
+      logos: {},
+      items: [
+        {
+          id: "c-1",
+          ts: Date.now() - 10_000,
+          type: "url",
+          forms: { ...DEFAULT_FORMS, url: "https://clear-one.example" },
+          style: { ...DEFAULT_STYLE, logoRef: null },
+          payload: "https://clear-one.example",
+        },
+        {
+          id: "c-2",
+          ts: Date.now() - 20_000,
+          type: "url",
+          forms: { ...DEFAULT_FORMS, url: "https://clear-two.example" },
+          style: { ...DEFAULT_STYLE, logoRef: null },
+          payload: "https://clear-two.example",
+        },
+      ],
+    });
+
+    render(<App />);
+    expect(await screen.findByText("https://clear-one.example")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Clear all/i }));
+    const clearedEmptyContainer = screen
+      .getByText(/Your builds will land here/i)
+      .closest("[tabindex='-1']");
+    expect(clearedEmptyContainer).not.toBeNull();
+    expect(document.activeElement).toBe(clearedEmptyContainer);
   }, 20_000);
 
   it("resets low-contrast foreground and background colours when Fix it for me is clicked", async () => {

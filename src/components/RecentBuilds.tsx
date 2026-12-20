@@ -1,14 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { History, Pencil, Pin, RotateCcw, Trash2 } from "lucide-react";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
 import { renderStyledSVG } from "../lib/style";
 import {
+  peekCachedThumbnail,
+  setCachedThumbnail,
+  touchCachedThumbnail,
+} from "../lib/thumbCache";
+import {
   formatHistoryType,
   getHistoryLabel,
+  historySignature,
   HISTORY_LABEL_MAX_LENGTH,
   type HistoryItem,
 } from "../lib/history";
 import { Pill, Reveal } from "./ui";
+
+const STRIP_ROOT_MARGIN = "200px 0px";
+const CARD_ROOT_MARGIN = "0px 300px";
 
 function timeAgo(ts: number): string {
   const s = Math.max(1, Math.round((Date.now() - ts) / 1000));
@@ -22,32 +31,66 @@ function timeAgo(ts: number): string {
 
 /**
  * Renders a saved build exactly as it was made — including the merged logo —
- * by re-rasterising the stored mark. Keeps thumbnails faithful to the studio.
+ * by re-rasterising the stored mark. Defers work until `shouldRender` is true
+ * (or a sanitized thumbnail is already cached in memory) so off-screen cards
+ * incur zero SVG generation or DOMPurify cost.
  */
-function HistoryThumb({ item }: { item: HistoryItem }) {
-  const [thumb, setThumb] = useState("");
+function HistoryThumb({
+  item,
+  shouldRender,
+}: {
+  item: HistoryItem;
+  shouldRender: boolean;
+}) {
+  const sig = historySignature(item);
+  const cachedSvg = peekCachedThumbnail(sig);
+  const [rendered, setRendered] = useState<{ sig: string; svg: string } | null>(null);
+
   useEffect(() => {
+    if (cachedSvg) {
+      touchCachedThumbnail(sig);
+      return;
+    }
+    if (!shouldRender) return;
+
     let live = true;
     (async () => {
       try {
         const svg = await renderStyledSVG(item.payload, { ...item.style, margin: 2 }, 128);
-        if (live) setThumb(svg);
+        const clean = sanitizeSvg(svg);
+        if (clean) setCachedThumbnail(sig, clean);
+        if (live) setRendered({ sig, svg: clean });
       } catch {
-        if (live) setThumb("");
+        if (live) setRendered({ sig, svg: "" });
       }
     })();
     return () => {
       live = false;
     };
-  }, [item.payload, item.style]);
-  // Sanitize SVG output for defense-in-depth
-  const sanitizedThumb = sanitizeSvg(thumb);
+  }, [cachedSvg, item.payload, item.style, shouldRender, sig]);
+
+  const sanitizedThumb = cachedSvg ?? (rendered?.sig === sig ? rendered.svg : "");
   return (
-    <div className="mx-auto aspect-square w-32">
-      <div className="qr-live" dangerouslySetInnerHTML={{ __html: sanitizedThumb }} />
+    <div data-thumb-id={item.id} className="mx-auto aspect-square w-32">
+      {sanitizedThumb ? (
+        <div className="qr-live" dangerouslySetInnerHTML={{ __html: sanitizedThumb }} />
+      ) : (
+        <div
+          aria-hidden="true"
+          data-thumb-placeholder="true"
+          className="h-full w-full rounded-[6px] border border-dashed border-ink/15 bg-ink/[0.04]"
+        />
+      )}
     </div>
   );
 }
+
+type PendingFocusTarget =
+  | { type: "rename"; id: string }
+  | { type: "delete"; id: string }
+  | { type: "restore"; id: string }
+  | { type: "heading" }
+  | { type: "empty" };
 
 export interface RecentBuildsProps {
   history: HistoryItem[];
@@ -66,10 +109,90 @@ export function RecentBuilds({
   onRemove,
   onClearAll,
 }: RecentBuildsProps) {
+  const hasIntersectionObserver = typeof IntersectionObserver === "function";
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftLabel, setDraftLabel] = useState("");
+  const [stripVisible, setStripVisible] = useState(!hasIntersectionObserver);
+  const [visibleIds, setVisibleIds] = useState<ReadonlySet<string>>(() => new Set());
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const stripRef = useRef<HTMLDivElement | null>(null);
+  const visibleIdsRef = useRef<ReadonlySet<string>>(visibleIds);
   const skipBlurCommitRef = useRef(false);
+  const renameButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const deleteButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const restoreButtonRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
+  const headingRef = useRef<HTMLHeadingElement | null>(null);
+  const emptyStateRef = useRef<HTMLDivElement | null>(null);
+  const pendingFocusRef = useRef<PendingFocusTarget | null>(null);
+
+  const hasHistory = history.length > 0;
+
+  useEffect(() => {
+    visibleIdsRef.current = visibleIds;
+  }, [visibleIds]);
+
+  // Stage 1: vertical visibility gate for the below-the-fold history strip.
+  useEffect(() => {
+    if (!hasHistory || stripVisible || !hasIntersectionObserver) return;
+    const stripEl = stripRef.current;
+    if (!stripEl) return;
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          io.disconnect();
+          setStripVisible(true);
+        }
+      },
+      { root: null, rootMargin: STRIP_ROOT_MARGIN },
+    );
+    io.observe(stripEl);
+    return () => {
+      io.disconnect();
+    };
+  }, [hasHistory, hasIntersectionObserver, stripVisible]);
+
+  // Stage 2: horizontal visibility gate inside the overflow-x-auto strip.
+  useEffect(() => {
+    if (!hasHistory || !stripVisible || !hasIntersectionObserver) return;
+    const stripEl = stripRef.current;
+    if (!stripEl) return;
+
+    const io = new IntersectionObserver(
+      (entries) => {
+        const newlyVisible: string[] = [];
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const id = (entry.target as HTMLElement).dataset.thumbId;
+          if (id && !visibleIdsRef.current.has(id)) {
+            newlyVisible.push(id);
+          }
+          io.unobserve(entry.target);
+        }
+        if (newlyVisible.length > 0) {
+          setVisibleIds((prev) => {
+            const next = new Set(prev);
+            for (const id of newlyVisible) next.add(id);
+            visibleIdsRef.current = next;
+            return next;
+          });
+        }
+      },
+      { root: stripEl, rootMargin: CARD_ROOT_MARGIN },
+    );
+
+    const targets = stripEl.querySelectorAll<HTMLElement>("[data-thumb-id]");
+    for (const target of targets) {
+      const id = target.dataset.thumbId;
+      if (id && !visibleIdsRef.current.has(id)) {
+        io.observe(target);
+      }
+    }
+
+    return () => {
+      io.disconnect();
+    };
+  }, [hasHistory, hasIntersectionObserver, history, stripVisible]);
 
   useEffect(() => {
     if (editingId && inputRef.current) {
@@ -78,30 +201,101 @@ export function RecentBuilds({
     }
   }, [editingId]);
 
+  useLayoutEffect(() => {
+    const target = pendingFocusRef.current;
+    if (!target) return;
+
+    if (target.type === "rename" && editingId === target.id) {
+      return;
+    }
+
+    pendingFocusRef.current = null;
+
+    let element: HTMLElement | null = null;
+    if (target.type === "rename") {
+      element = renameButtonRefs.current.get(target.id) ?? null;
+    } else if (target.type === "delete") {
+      element =
+        deleteButtonRefs.current.get(target.id) ??
+        restoreButtonRefs.current.get(target.id) ??
+        null;
+    } else if (target.type === "restore") {
+      element = restoreButtonRefs.current.get(target.id) ?? null;
+    } else if (target.type === "empty") {
+      element = emptyStateRef.current;
+    } else if (target.type === "heading") {
+      element = headingRef.current;
+    }
+
+    if (!element?.isConnected) {
+      element = headingRef.current?.isConnected
+        ? headingRef.current
+        : emptyStateRef.current?.isConnected
+          ? emptyStateRef.current
+          : null;
+    }
+
+    element?.focus();
+  }, [history, editingId]);
+
   const startRename = (item: HistoryItem) => {
     skipBlurCommitRef.current = false;
     setEditingId(item.id);
     setDraftLabel(getHistoryLabel(item));
   };
 
-  const commitRename = (id: string) => {
+  const commitRename = (id: string, restoreFocus = false) => {
     if (skipBlurCommitRef.current) {
       skipBlurCommitRef.current = false;
       return;
+    }
+    if (restoreFocus) {
+      skipBlurCommitRef.current = true;
+      pendingFocusRef.current = { type: "rename", id };
     }
     onRename(id, draftLabel);
     setEditingId(null);
   };
 
-  const cancelRename = () => {
+  const cancelRename = (id: string) => {
     skipBlurCommitRef.current = true;
+    pendingFocusRef.current = { type: "rename", id };
     setEditingId(null);
+  };
+
+  const handleRemove = (id: string) => {
+    const index = history.findIndex((item) => item.id === id);
+    if (history.length <= 1) {
+      pendingFocusRef.current = { type: "empty" };
+    } else if (index !== -1) {
+      const neighbor = history[index + 1] ?? history[index - 1];
+      pendingFocusRef.current = neighbor
+        ? { type: "delete", id: neighbor.id }
+        : { type: "heading" };
+    } else {
+      pendingFocusRef.current = { type: "heading" };
+    }
+    onRemove(id);
+  };
+
+  const handleClearAll = () => {
+    const pinnedItems = history.filter((item) => item.pinned);
+    if (pinnedItems.length === 0) {
+      pendingFocusRef.current = { type: "empty" };
+    } else if (pinnedItems.length < history.length) {
+      pendingFocusRef.current = { type: "restore", id: pinnedItems[0].id };
+    }
+    onClearAll();
   };
 
   if (history.length === 0) {
     return (
       <Reveal className="mt-10">
-        <div className="flex items-center gap-3 rounded-[12px] border-[1.5px] border-dashed border-line bg-surface2/40 px-5 py-4">
+        <div
+          ref={emptyStateRef}
+          tabIndex={-1}
+          className="flex items-center gap-3 rounded-[12px] border-[1.5px] border-dashed border-line bg-surface2/40 px-5 py-4"
+        >
           <History size={16} className="shrink-0 text-accent2" />
           <p className="font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
             Your builds will land here — autosaved on this device only
@@ -117,7 +311,11 @@ export function RecentBuilds({
     <Reveal className="mt-10">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h3 className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink">
+          <h3
+            ref={headingRef}
+            tabIndex={-1}
+            className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink"
+          >
             <History size={16} className="text-accent2" /> Recent builds
             <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full border border-line bg-surface2 px-2 font-mono text-[10.5px] font-bold text-ink">
               {history.length}
@@ -133,19 +331,20 @@ export function RecentBuilds({
         <Pill
           variant="ghost"
           className="px-3.5! py-1.5! text-[10.5px]!"
-          onClick={onClearAll}
+          onClick={handleClearAll}
         >
           <Trash2 size={12} aria-hidden="true" />{" "}
           {pinnedCount > 0 ? "Clear unpinned" : "Clear all"}
         </Pill>
       </div>
 
-      <div className="flex gap-4 overflow-x-auto pb-2">
+      <div ref={stripRef} className="flex gap-4 overflow-x-auto pb-2">
         {history.map((item) => {
           const displayLabel = getHistoryLabel(item);
           const typeLabel = formatHistoryType(item.type);
           const isEditing = editingId === item.id;
           const isPinned = Boolean(item.pinned);
+          const shouldRender = !hasIntersectionObserver || (stripVisible && visibleIds.has(item.id));
 
           return (
             <article
@@ -156,6 +355,13 @@ export function RecentBuilds({
               {/* Top QR preview with sibling Pin toggle so buttons never nest */}
               <div className="relative">
                 <button
+                  ref={(el) => {
+                    if (el) {
+                      restoreButtonRefs.current.set(item.id, el);
+                    } else {
+                      restoreButtonRefs.current.delete(item.id);
+                    }
+                  }}
                   type="button"
                   onClick={() => onRestore(item)}
                   title="Restore this build"
@@ -165,7 +371,7 @@ export function RecentBuilds({
                   }`}
                   style={item.style.transparentBg ? undefined : { background: item.style.bg }}
                 >
-                  <HistoryThumb item={item} />
+                  <HistoryThumb item={item} shouldRender={shouldRender} />
                 </button>
 
                 <button
@@ -211,10 +417,10 @@ export function RecentBuilds({
                       onKeyDown={(e) => {
                         if (e.key === "Enter") {
                           e.preventDefault();
-                          commitRename(item.id);
+                          commitRename(item.id, true);
                         } else if (e.key === "Escape") {
                           e.preventDefault();
-                          cancelRename();
+                          cancelRename(item.id);
                         }
                       }}
                       aria-label={`Edit name for ${displayLabel} (${typeLabel})`}
@@ -230,6 +436,13 @@ export function RecentBuilds({
                         {displayLabel}
                       </span>
                       <button
+                        ref={(el) => {
+                          if (el) {
+                            renameButtonRefs.current.set(item.id, el);
+                          } else {
+                            renameButtonRefs.current.delete(item.id);
+                          }
+                        }}
                         type="button"
                         onClick={() => startRename(item)}
                         aria-label={`Rename ${displayLabel} (${typeLabel})`}
@@ -247,8 +460,15 @@ export function RecentBuilds({
                     {typeLabel} · {timeAgo(item.ts)}
                   </span>
                   <button
+                    ref={(el) => {
+                      if (el) {
+                        deleteButtonRefs.current.set(item.id, el);
+                      } else {
+                        deleteButtonRefs.current.delete(item.id);
+                      }
+                    }}
                     type="button"
-                    onClick={() => onRemove(item.id)}
+                    onClick={() => handleRemove(item.id)}
                     aria-label={`Delete ${displayLabel} (${typeLabel})`}
                     title="Delete build"
                     className="inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-danger/10 hover:text-danger"

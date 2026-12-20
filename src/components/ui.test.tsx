@@ -50,6 +50,57 @@ describe("ColorField focus-visible accessibility", () => {
     rerender(<ColorField label="Code colour" value="invalid" onChange={onChange} />);
     expect(colorInput.value).toBe("#000000");
   });
+
+  it("disables both inputs, skips them during keyboard Tab navigation, ignores edits, and mirrors external updates when disabled", async () => {
+    const user = userEvent.setup();
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <div>
+        <button type="button">Before</button>
+        <ColorField label="Paper colour" value="#f0eedf" onChange={onChange} disabled />
+        <button type="button">After</button>
+      </div>,
+    );
+
+    const beforeBtn = screen.getByRole("button", { name: "Before" });
+    const afterBtn = screen.getByRole("button", { name: "After" });
+    const colorInput = screen.getByLabelText("Paper colour colour picker") as HTMLInputElement;
+    const hexInput = screen.getByLabelText("Paper colour hex value") as HTMLInputElement;
+    const swatchLabel = colorInput.closest("label");
+    const outerWrapper = swatchLabel?.parentElement?.parentElement;
+
+    expect(colorInput).toBeDisabled();
+    expect(hexInput).toBeDisabled();
+    expect(outerWrapper?.className).toContain("opacity-45");
+    expect(swatchLabel?.className).toContain("cursor-not-allowed");
+    expect(swatchLabel?.className).not.toContain("cursor-pointer");
+    expect(colorInput.className).toContain("cursor-not-allowed");
+    expect(colorInput.className).not.toContain("cursor-pointer");
+    expect(hexInput.className).toContain("cursor-not-allowed");
+
+    // Keyboard Tab skips both disabled inputs and moves directly from Before to After
+    beforeBtn.focus();
+    expect(document.activeElement).toBe(beforeBtn);
+    await user.tab();
+    expect(document.activeElement).toBe(afterBtn);
+
+    // User edits are ignored while disabled
+    await user.type(hexInput, "#123456");
+    await user.click(colorInput);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(hexInput.value).toBe("#f0eedf");
+
+    // External value updates still sync the displayed hex text while disabled
+    rerender(
+      <div>
+        <button type="button">Before</button>
+        <ColorField label="Paper colour" value="#ffffff" onChange={onChange} disabled />
+        <button type="button">After</button>
+      </div>,
+    );
+    expect(hexInput.value).toBe("#ffffff");
+    expect(colorInput.value).toBe("#ffffff");
+  });
 });
 
 describe("Seg component", () => {
