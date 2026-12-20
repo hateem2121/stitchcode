@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { Zip, unzipSync, strFromU8 } from "fflate";
 import { DEFAULT_STYLE } from "./style";
+import { validateGs1Fields } from "./payloads";
 import * as decodeMod from "./decode";
 import * as qrMod from "./qr";
 import {
@@ -162,6 +163,67 @@ describe("batch.ts", () => {
     expect(results[3].error).toMatch(/valid calendar date/i);
     expect(results[4].status).toBe("error");
     expect(results[4].error).toMatch(/valid calendar date/i);
+  });
+
+  it("reports batch GS1 errors in strict field priority order matching validateGs1Fields", async () => {
+    const baseMapping: BatchMapping = {
+      mode: "gs1",
+      payloadCol: 0,
+      filenameCol: 3,
+      captionCol: null,
+      gs1Domain: "id.example.com",
+      gs1GtinCol: 0,
+      gs1CpvCol: 1,
+      gs1LotCol: 2,
+      gs1SerialCol: 3,
+      gs1ExpiryCol: 4,
+    };
+
+    // 1. Domain error takes precedence over all other field errors
+    const badDomainRow = ["9506000134359", "v".repeat(21), "l".repeat(21), "s".repeat(21), "2027-02-30"];
+    const domainRes = await generateBatchZip(
+      [badDomainRow],
+      { ...baseMapping, gs1Domain: "not a domain" },
+      DEFAULT_STYLE,
+      { format: "svg", verifyDecode: false },
+    );
+    expect(domainRes.results[0].status).toBe("error");
+    expect(domainRes.results[0].error).toBe(
+      validateGs1Fields({
+        domain: "not a domain",
+        gtin: badDomainRow[0],
+        cpv: badDomainRow[1],
+        lot: badDomainRow[2],
+        serial: badDomainRow[3],
+        expiry: badDomainRow[4],
+      })["gs1.domain"],
+    );
+
+    // 2. Remaining priority order: gtin -> cpv -> lot -> serial -> expiry
+    const rows = [
+      ["9506000134359", "v".repeat(21), "l".repeat(21), "s".repeat(21), "2027-02-30"],
+      ["9506000134352", "v".repeat(21), "l".repeat(21), "s".repeat(21), "2027-02-30"],
+      ["9506000134352", "AW26", "l".repeat(21), "s".repeat(21), "2027-02-30"],
+      ["9506000134352", "AW26", "LOT42", "s".repeat(21), "2027-02-30"],
+      ["9506000134352", "AW26", "LOT42", "SN001", "2027-02-30"],
+    ];
+    const { results } = await generateBatchZip(rows, baseMapping, DEFAULT_STYLE, {
+      format: "svg",
+      verifyDecode: false,
+    });
+    const expectedKeys = ["gs1.gtin", "gs1.cpv", "gs1.lot", "gs1.serial", "gs1.expiry"] as const;
+    rows.forEach((row, idx) => {
+      const expectedErrors = validateGs1Fields({
+        domain: "id.example.com",
+        gtin: row[0],
+        cpv: row[1],
+        lot: row[2],
+        serial: row[3],
+        expiry: row[4],
+      });
+      expect(results[idx].status).toBe("error");
+      expect(results[idx].error).toBe(expectedErrors[expectedKeys[idx]]);
+    });
   });
 
   it("classifies DecodeUnavailableError as decoded='error' rather than false 'fail'", async () => {

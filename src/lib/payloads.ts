@@ -47,7 +47,7 @@ interface SmsForm {
 }
 
 /** GS1 Digital Link URI Syntax 1.6/1.7 (Sunrise 2027 retail & apparel tags). */
-interface Gs1Form {
+export interface Gs1Form {
   /** brand resolver domain, e.g. id.example.com */
   domain: string;
   /** GTIN-8, GTIN-12 (UPC), GTIN-13 (EAN), or GTIN-14 */
@@ -315,6 +315,14 @@ const MAX_PAYLOAD_BYTES: Record<ECLevel, number> = {
   H: 1273, // Max (~30% recovery) - recommended for logo inlays
 };
 
+export type Gs1ValidationField =
+  | "gs1.domain"
+  | "gs1.gtin"
+  | "gs1.cpv"
+  | "gs1.lot"
+  | "gs1.serial"
+  | "gs1.expiry";
+
 export type ValidationField =
   | "url"
   | "text"
@@ -326,12 +334,23 @@ export type ValidationField =
   | "email.to"
   | "sms.number"
   | "phone"
-  | "gs1.domain"
-  | "gs1.gtin"
-  | "gs1.cpv"
-  | "gs1.lot"
-  | "gs1.serial"
-  | "gs1.expiry";
+  | Gs1ValidationField;
+
+/** Validates all six GS1 Digital Link form fields in fixed priority order and returns per-field errors. */
+export function validateGs1Fields(g: Gs1Form): Partial<Record<Gs1ValidationField, string>> {
+  const fields: Partial<Record<Gs1ValidationField, string>> = {};
+  const domainError = validateGs1Domain(g.domain);
+  if (domainError) fields["gs1.domain"] = domainError;
+  const gtin = normalizeGtin14(g.gtin);
+  if (!gtin.ok) fields["gs1.gtin"] = gtin.reason;
+  if (g.cpv.trim().length > 20) fields["gs1.cpv"] = "Product variant must be 20 characters or fewer";
+  if (g.lot.trim().length > 20) fields["gs1.lot"] = "Batch or lot number must be 20 characters or fewer";
+  if (g.serial.trim().length > 20) fields["gs1.serial"] = "Serial number must be 20 characters or fewer";
+  if (g.expiry.trim() && !formatGs1Expiry(g.expiry)) {
+    fields["gs1.expiry"] = "Enter a valid calendar date as YYYY-MM-DD or YYMMDD (for example, 2027-12-31)";
+  }
+  return fields;
+}
 
 export interface ValidationResult {
   /** Field-level errors keyed by input identifier */
@@ -482,17 +501,8 @@ export function validateFields(
     }
     case "gs1": {
       const g = f.gs1;
-      const domainError = validateGs1Domain(g.domain);
-      if (domainError) fields["gs1.domain"] = domainError;
-      const gtin = normalizeGtin14(g.gtin);
-      if (!gtin.ok) fields["gs1.gtin"] = gtin.reason;
-      if (g.cpv.trim().length > 20) fields["gs1.cpv"] = "Product variant must be 20 characters or fewer";
-      if (g.lot.trim().length > 20) fields["gs1.lot"] = "Batch or lot number must be 20 characters or fewer";
-      if (g.serial.trim().length > 20) fields["gs1.serial"] = "Serial number must be 20 characters or fewer";
-      if (g.expiry.trim() && !formatGs1Expiry(g.expiry)) {
-        fields["gs1.expiry"] = "Enter a valid calendar date as YYYY-MM-DD or YYMMDD (for example, 2027-12-31)";
-      }
-      if (Object.keys(fields).length > 0) return finalizeValidation(fields, form);
+      const gs1Fields = validateGs1Fields(g);
+      if (Object.keys(gs1Fields).length > 0) return finalizeValidation(gs1Fields, form);
       const uri = buildGs1DigitalLink(g);
       const bytes = new TextEncoder().encode(uri).length;
       if (bytes > MAX_PAYLOAD_BYTES[ec]) {
@@ -500,7 +510,7 @@ export function validateFields(
           `Product link exceeds the ${ec} level's maximum capacity (${MAX_PAYLOAD_BYTES[ec]} bytes).`,
         );
       }
-      return finalizeValidation(fields, form);
+      return finalizeValidation(gs1Fields, form);
     }
   }
 }
