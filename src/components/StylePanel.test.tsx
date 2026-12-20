@@ -129,4 +129,43 @@ describe("StylePanel — Frame & caption colors, presets, and contrast", () => {
     expect(screen.getByText(/Easy to read/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /^Auto$/i })).toHaveAttribute("aria-pressed", "true");
   });
+
+  it("uses transparent background fallback and normalizes 3-char / invalid frame colors via resolveFrameColors", () => {
+    const { rerender } = render(
+      <Harness
+        initial={{
+          frameStyle: "bottom",
+          transparentBg: true,
+          fg: "#1c1c1a",
+          bg: "#f0eedf",
+          frameColor: null,
+          frameTextColor: null,
+        }}
+        proMode
+      />,
+    );
+
+    // Transparent bg falls back to #ffffff (not #f0eedf) on dark frame fill
+    expect(screen.getByLabelText("Caption colour hex value")).toHaveValue("#ffffff");
+    expect(screen.getByText(/Easy to read/i)).toBeInTheDocument();
+
+    // 3-char frameColor expands and invalid frameTextColor falls back to auto dark ink on light yellow
+    rerender(
+      <Harness
+        key="light-frame"
+        initial={{
+          frameStyle: "bottom",
+          transparentBg: true,
+          fg: "#1c1c1a",
+          bg: "#ffffff",
+          frameColor: "#ff0",
+          frameTextColor: "not-hex",
+        }}
+        proMode
+      />,
+    );
+    expect(screen.getByLabelText("Frame colour hex value")).toHaveValue("#ffff00");
+    expect(screen.getByLabelText("Caption colour hex value")).toHaveValue("#1c1c1a");
+    expect(screen.getByText(/Easy to read/i)).toBeInTheDocument();
+  });
 });

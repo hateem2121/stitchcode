@@ -4,9 +4,32 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import App from "../App";
 import { FAQ } from "../components/Sections";
+import { CTA_PRESETS as STYLE_PANEL_CTA_PRESETS } from "../components/StylePanel";
+import {
+  BATCH_FORMATS as BATCH_REEXPORT_FORMATS,
+  BATCH_MAX_ROWS as BATCH_REEXPORT_MAX_ROWS,
+} from "../lib/batch";
+import {
+  BATCH_FORMATS,
+  BATCH_MAX_ROWS,
+  CTA_PRESETS,
+  MAX_EXPORT_PX,
+  MAX_PRINT_WIDTH_MM,
+  MIN_EXPORT_MARGIN,
+  MIN_EXPORT_PX,
+  MIN_PRINT_WIDTH_MM,
+} from "../lib/capabilities";
 import { __resetVaultForTests } from "../lib/crypto";
 import {
+  MAX_EXPORT_PX as STYLE_MAX_EXPORT_PX,
+  MAX_PRINT_WIDTH_MM as STYLE_MAX_PRINT_WIDTH_MM,
+  MIN_EXPORT_MARGIN as STYLE_MIN_EXPORT_MARGIN,
+  MIN_EXPORT_PX as STYLE_MIN_EXPORT_PX,
+  MIN_PRINT_WIDTH_MM as STYLE_MIN_PRINT_WIDTH_MM,
+} from "../lib/style";
+import {
   DEFAULT_SITE_URL,
+  EXPORT_FORMATS,
   FAQS,
   ORGANIZATION,
   PAYLOAD_FORMATS,
@@ -40,17 +63,49 @@ function getTypeKey(type: string | string[]): string {
   return Array.isArray(type) ? type.join(",") : type;
 }
 
-function assertPrintProFeatureCoverage(text: string) {
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function assertPrintProFeatureCoverage(
+  text: string,
+  opts: { includeCtaPresets?: boolean; includeRecentBuilds?: boolean } = {},
+) {
   expect(text).toMatch(/GS1 Digital Link/i);
   expect(text).toMatch(/Sunrise 2027/i);
+  expect(text).toMatch(/calendar/i);
+  expect(text).toMatch(/CPV/i);
+  expect(text).toMatch(/expiry/i);
   expect(text).toMatch(/ISO\/IEC 15415:2024/i);
   expect(text).toMatch(/dot-gain/i);
   expect(text).toMatch(/CTA frames/i);
+  expect(text).toMatch(/presets/i);
+  expect(text).toMatch(/contrast/i);
+  expect(text).toMatch(/Copy SVG/i);
   expect(text).toMatch(/Vector PDF 1\.4/i);
+  expect(text).toMatch(/EPS 3\.0/i);
+  expect(text).toMatch(/Batch EPS/i);
   expect(text).toMatch(/bleed/i);
   expect(text).toMatch(/crop marks/i);
   expect(text).toMatch(/Batch CSV\/TSV/i);
-  expect(text).toMatch(/500/);
+  expect(text).toMatch(new RegExp(`\\b${MIN_EXPORT_MARGIN}\\b`));
+  expect(text).toMatch(new RegExp(`\\b${MIN_EXPORT_PX}\\b`));
+  expect(text).toMatch(new RegExp(`\\b${MAX_EXPORT_PX}\\b`));
+  expect(text).toMatch(new RegExp(`${MIN_PRINT_WIDTH_MM}[–-]${MAX_PRINT_WIDTH_MM}\\s*mm`, "i"));
+  expect(text).toMatch(new RegExp(`\\b${BATCH_MAX_ROWS}\\b`));
+  for (const format of BATCH_FORMATS) {
+    expect(text).toMatch(new RegExp(escapeRegex(format), "i"));
+  }
+  if (opts.includeCtaPresets) {
+    for (const preset of CTA_PRESETS) {
+      expect(text).toContain(preset);
+    }
+  }
+  if (opts.includeRecentBuilds) {
+    expect(text).toMatch(/labeled/i);
+    expect(text).toMatch(/pinned/i);
+  }
+  expect(text).not.toMatch(/2048\s*(?:×\s*2048\s*)?px/i);
 }
 
 function assertValidJsonLdGraph(graph: JsonLdGraph, expectedVersion: string, expectedSiteUrl: string) {
@@ -115,12 +170,20 @@ function assertValidJsonLdGraph(graph: JsonLdGraph, expectedVersion: string, exp
   const serialized = JSON.stringify(graph);
   expect(serialized).not.toContain("raw.githubusercontent.com");
   expect(serialized).not.toContain("stitchcode.com");
+  expect(serialized).not.toMatch(/2048\s*(?:×\s*2048\s*)?px/i);
 
   const featureList = software.featureList as string[];
   expect(Array.isArray(featureList)).toBe(true);
   const featureText = featureList.join("\n");
   expect(featureText).toMatch(/Eight payload formats/i);
-  assertPrintProFeatureCoverage(featureText);
+  assertPrintProFeatureCoverage(featureText, {
+    includeCtaPresets: true,
+    includeRecentBuilds: true,
+  });
+  expect(software.keywords as string).toMatch(/EPS 3\.0/i);
+  expect(software.keywords as string).toMatch(/Batch EPS/i);
+  expect(software.keywords as string).toMatch(/Copy SVG/i);
+  expect(software.keywords as string).toContain(`${MAX_EXPORT_PX}px`);
 
   const faqPage = byType.get("FAQPage")!;
   expect(faqPage.isPartOf).toEqual({ "@id": `${expectedSiteUrl}#website` });
@@ -149,6 +212,36 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
   afterEach(() => {
     window.matchMedia = originalMatchMedia;
     vi.restoreAllMocks();
+  });
+
+  it("shares prepress capability constants across runtime modules and siteMetadata without stale 2048 px limits", () => {
+    expect(STYLE_MIN_EXPORT_MARGIN).toBe(MIN_EXPORT_MARGIN);
+    expect(STYLE_MIN_EXPORT_PX).toBe(MIN_EXPORT_PX);
+    expect(STYLE_MAX_EXPORT_PX).toBe(MAX_EXPORT_PX);
+    expect(STYLE_MIN_PRINT_WIDTH_MM).toBe(MIN_PRINT_WIDTH_MM);
+    expect(STYLE_MAX_PRINT_WIDTH_MM).toBe(MAX_PRINT_WIDTH_MM);
+    expect(BATCH_REEXPORT_MAX_ROWS).toBe(BATCH_MAX_ROWS);
+    expect(BATCH_REEXPORT_FORMATS).toBe(BATCH_FORMATS);
+    expect(STYLE_PANEL_CTA_PRESETS).toBe(CTA_PRESETS);
+
+    const pngFormat = EXPORT_FORMATS.find((f) => f.id === "png");
+    const epsFormat = EXPORT_FORMATS.find((f) => f.id === "eps");
+    const batchFormat = EXPORT_FORMATS.find((f) => f.id === "batch");
+    expect(pngFormat?.detail).toContain(String(MIN_EXPORT_PX));
+    expect(pngFormat?.detail).toContain(String(MAX_EXPORT_PX));
+    expect(epsFormat?.name).toMatch(/EPS 3\.0/i);
+    expect(epsFormat?.detail).toMatch(
+      new RegExp(`${MIN_PRINT_WIDTH_MM}[–-]${MAX_PRINT_WIDTH_MM}\\s*mm`, "i"),
+    );
+    expect(epsFormat?.detail).toMatch(/3 mm bleed/i);
+    expect(epsFormat?.detail).toMatch(/8 registration crop marks/i);
+    expect(batchFormat?.detail).toContain(String(BATCH_MAX_ROWS));
+    for (const fmt of BATCH_FORMATS) {
+      expect(batchFormat?.detail).toMatch(new RegExp(escapeRegex(fmt), "i"));
+    }
+
+    const siteMetadataSource = readFileSync(path.join(ROOT, "src/data/siteMetadata.ts"), "utf8");
+    expect(siteMetadataSource).not.toMatch(/2048/);
   });
 
   it("generates a valid linked schema.org @graph synced with package.json, Print Pro capabilities, and FAQS", () => {
@@ -245,7 +338,10 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(llms).toContain("ISO 18004");
     expect(llms).toContain("llms-full.txt");
     expect(llms).toMatch(/8 payload types/i);
-    assertPrintProFeatureCoverage(llms);
+    assertPrintProFeatureCoverage(llms, {
+      includeCtaPresets: true,
+      includeRecentBuilds: true,
+    });
 
     expect(llmsFull).toContain("# RUN STITCHCODE");
     expect(llmsFull).toContain(DEFAULT_SITE_URL);
@@ -255,22 +351,29 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(llmsFull).toContain("ISO 18004");
     expect(llmsFull).toContain("llms.txt");
     expect(llmsFull).toMatch(/Eight Payload Builders/i);
-    assertPrintProFeatureCoverage(llmsFull);
+    assertPrintProFeatureCoverage(llmsFull, {
+      includeCtaPresets: true,
+      includeRecentBuilds: true,
+    });
     for (const item of FAQS) {
       expect(llmsFull).toContain(item.q);
       expect(llmsFull).toContain(item.a);
     }
   });
 
-  it("describes PNG, SVG, Vector PDF, and batch capabilities in manifest.webmanifest", () => {
-    const manifest = JSON.parse(
-      readFileSync(path.join(ROOT, "public/manifest.webmanifest"), "utf8"),
-    ) as { description: string };
+  it("describes PNG, SVG, Vector PDF, EPS, and batch capabilities in manifest.webmanifest", () => {
+    const manifestRaw = readFileSync(path.join(ROOT, "public/manifest.webmanifest"), "utf8");
+    const manifest = JSON.parse(manifestRaw) as { description: string };
 
     expect(manifest.description).toMatch(/PNG/i);
     expect(manifest.description).toMatch(/SVG/i);
     expect(manifest.description).toMatch(/Vector PDF/i);
+    expect(manifest.description).toMatch(/EPS/i);
     expect(manifest.description).toMatch(/batch/i);
+    for (const fmt of BATCH_FORMATS.filter((f) => !f.includes("+"))) {
+      expect(manifest.description).toMatch(new RegExp(`\\b${escapeRegex(fmt)}\\b`, "i"));
+    }
+    expect(manifestRaw).not.toMatch(/2048/);
   });
 
   it("exposes 8 payload types and a crawlable Print Pro summary in default Studio DOM", async () => {
@@ -301,14 +404,30 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     const summaryText = summary.textContent ?? "";
     expect(summaryText).toMatch(/GS1 Digital Link 1\.6\/1\.7/i);
     expect(summaryText).toMatch(/Sunrise 2027/i);
+    expect(summaryText).toMatch(/CPV/i);
+    expect(summaryText).toMatch(/expiry/i);
     expect(summaryText).toMatch(/ISO\/IEC 15415:2024/i);
     expect(summaryText).toMatch(/dot-gain/i);
     expect(summaryText).toMatch(/CTA frames/i);
+    expect(summaryText).toMatch(/presets/i);
+    expect(summaryText).toMatch(/contrast/i);
     expect(summaryText).toMatch(/Vector PDF 1\.4/i);
+    expect(summaryText).toMatch(/EPS 3\.0/i);
+    expect(summaryText).toMatch(/Copy SVG/i);
     expect(summaryText).toMatch(/bleed/i);
     expect(summaryText).toMatch(/crop marks/i);
     expect(summaryText).toMatch(/CSV\/TSV/i);
-    expect(summaryText).toMatch(/500/);
+    expect(summaryText).toContain(String(MIN_EXPORT_MARGIN));
+    expect(summaryText).toContain(String(MIN_EXPORT_PX));
+    expect(summaryText).toContain(String(MAX_EXPORT_PX));
+    expect(summaryText).toMatch(
+      new RegExp(`${MIN_PRINT_WIDTH_MM}[–-]${MAX_PRINT_WIDTH_MM}\\s*mm`, "i"),
+    );
+    expect(summaryText).toContain(String(BATCH_MAX_ROWS));
+    for (const fmt of BATCH_FORMATS) {
+      expect(summaryText).toMatch(new RegExp(escapeRegex(fmt), "i"));
+    }
+    expect(summaryText).not.toMatch(/2048\s*(?:×\s*2048\s*)?px/i);
 
     // Direct switch button activates Print Pro
     fireEvent.click(within(summary).getByRole("button", { name: /Switch to Print Pro/i }));
@@ -367,7 +486,16 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     const distLlmsFull = readFileSync(path.join(ROOT, "dist/llms-full.txt"), "utf8");
     expect(distLlms).toBe(buildLlmsTxt(PACKAGE_JSON.version, DEFAULT_SITE_URL));
     expect(distLlmsFull).toBe(buildLlmsFullTxt(PACKAGE_JSON.version, DEFAULT_SITE_URL));
-    assertPrintProFeatureCoverage(distLlms);
-    assertPrintProFeatureCoverage(distLlmsFull);
+    assertPrintProFeatureCoverage(distLlms, {
+      includeCtaPresets: true,
+      includeRecentBuilds: true,
+    });
+    assertPrintProFeatureCoverage(distLlmsFull, {
+      includeCtaPresets: true,
+      includeRecentBuilds: true,
+    });
+    expect(html).not.toMatch(/2048\s*(?:×\s*2048\s*)?px/i);
+    expect(distLlms).not.toMatch(/2048/);
+    expect(distLlmsFull).not.toMatch(/2048/);
   });
 });

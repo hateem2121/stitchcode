@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 import { motion, AnimatePresence, type HTMLMotionProps } from "motion/react";
 import { Select as RadixSelect, Tooltip as RadixTooltip } from "radix-ui";
 import { Check, ChevronDown, Info, TriangleAlert, CircleCheck, X } from "lucide-react";
-import { isValidHex } from "../lib/qr";
+import { normalizeHexColor } from "../lib/qr";
 import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
 
 /* ------------------------------------------------------------------ */
@@ -496,7 +496,7 @@ export function ColorField({
         >
           <input
             type="color"
-            value={isValidHex(value) ? (value.startsWith("#") ? value : `#${value}`) : "#000000"}
+            value={normalizeHexColor(value) ?? "#000000"}
             onChange={(e) => onChange(e.target.value)}
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
             aria-label={`${label} colour picker`}
@@ -506,10 +506,10 @@ export function ColorField({
           value={text}
           onChange={(e) => {
             setText(e.target.value);
-            if (isValidHex(e.target.value)) {
+            const normalized = normalizeHexColor(e.target.value);
+            if (normalized) {
               /* canonicalise to #rrggbb so SVG fill / canvas fillStyle stay valid */
-              const h = e.target.value.replace(/^#/, "").toLowerCase();
-              onChange(`#${h.length === 3 ? h.split("").map((c) => c + c).join("") : h}`);
+              onChange(normalized);
             }
           }}
           onBlur={() => setText(value)}
@@ -519,6 +519,96 @@ export function ColorField({
           className="min-h-[34px] w-full rounded-full bg-transparent px-1 py-1 font-mono text-[12.5px] font-bold uppercase text-ink"
         />
       </div>
+    </div>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Clamped numeric input with unit suffix                              */
+/* ------------------------------------------------------------------ */
+const CLAMPED_INPUT_STYLES = {
+  md: {
+    wrapper: "rounded-[10px] px-2.5 py-1",
+    input: "w-14 text-[12.5px]",
+    unit: "ml-1 text-[11px]",
+  },
+  sm: {
+    wrapper: "rounded-[8px] px-1.5 py-0.5",
+    input: "w-8 text-[11px]",
+    unit: "ml-0.5 text-[10px]",
+  },
+} as const;
+
+export function ClampedNumberInput({
+  value,
+  min,
+  max,
+  onCommit,
+  unit,
+  ariaLabel,
+  id,
+  size = "md",
+  className,
+}: {
+  value: number;
+  min: number;
+  max: number;
+  onCommit: (next: number) => void;
+  unit: string;
+  ariaLabel: string;
+  id?: string;
+  size?: "md" | "sm";
+  className?: string;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  // Mirror external value changes during render (no effect round-trip).
+  const [prevValue, setPrevValue] = useState(value);
+  if (prevValue !== value) {
+    setPrevValue(value);
+    setDraft(String(value));
+  }
+
+  const commit = (raw: string) => {
+    const parsed = parseInt(raw, 10);
+    const next = Number.isFinite(parsed) ? Math.max(min, Math.min(max, parsed)) : value;
+    setDraft(String(next));
+    onCommit(next);
+  };
+
+  const styles = CLAMPED_INPUT_STYLES[size];
+
+  return (
+    <div
+      className={`${className ? `${className} ` : ""}inline-flex items-center border-[1.5px] border-ink bg-surface shadow-brutal-sm focus-within:outline-2 focus-within:outline-ink focus-within:outline-offset-2 ${styles.wrapper}`}
+    >
+      <input
+        id={id}
+        type="number"
+        inputMode="numeric"
+        min={min}
+        max={max}
+        step={1}
+        value={draft}
+        onChange={(e) => {
+          const raw = e.target.value;
+          setDraft(raw);
+          const parsed = parseInt(raw, 10);
+          if (Number.isFinite(parsed)) {
+            if (parsed >= min && parsed <= max) {
+              onCommit(parsed);
+            } else if (parsed > max) {
+              onCommit(max);
+            }
+          }
+        }}
+        onBlur={() => commit(draft)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") commit(draft);
+        }}
+        aria-label={ariaLabel}
+        className={`bg-transparent p-0 text-right font-mono font-bold text-ink focus:outline-hidden ${styles.input}`}
+      />
+      <span className={`font-mono font-bold text-ink-muted ${styles.unit}`}>{unit}</span>
     </div>
   );
 }

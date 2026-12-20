@@ -15,10 +15,8 @@ import { renderPDF } from "./pdf";
 import { renderEPS } from "./eps";
 import {
   buildGs1DigitalLink,
-  formatGs1Expiry,
-  normalizeGtin14,
   sanitizeText,
-  validateGs1Domain,
+  validateGs1Fields,
 } from "./payloads";
 import {
   clampExportPx,
@@ -29,7 +27,13 @@ import {
   type StyleState,
 } from "./style";
 
-export const BATCH_MAX_ROWS = 500;
+import {
+  BATCH_MAX_ROWS,
+  BATCH_FORMATS,
+  type BatchFormat,
+} from "./capabilities";
+
+export { BATCH_MAX_ROWS, BATCH_FORMATS, type BatchFormat };
 
 interface ParsedTable {
   headers: string[];
@@ -139,8 +143,6 @@ function csvCell(value: string): string {
   return safe;
 }
 
-export type BatchFormat = "svg" | "png" | "pdf" | "eps" | "svg+png";
-
 export interface BatchMapping {
   mode: "raw" | "gs1";
   payloadCol: number;
@@ -172,32 +174,17 @@ interface BatchRunOptions {
 
 function resolveRowPayload(row: string[], mapping: BatchMapping): { ok: true; payload: string } | { ok: false; error: string } {
   if (mapping.mode === "gs1") {
-    const domain = (mapping.gs1Domain ?? "").trim();
-    const domainError = validateGs1Domain(domain);
-    if (domainError) return { ok: false, error: domainError };
-    const rawGtin = row[mapping.gs1GtinCol ?? mapping.payloadCol] ?? "";
-    const gtin = normalizeGtin14(rawGtin);
-    if (!gtin.ok) return { ok: false, error: gtin.reason };
-    const cpv = mapping.gs1CpvCol !== null && mapping.gs1CpvCol !== undefined ? (row[mapping.gs1CpvCol] ?? "") : "";
-    const lot = mapping.gs1LotCol !== null && mapping.gs1LotCol !== undefined ? (row[mapping.gs1LotCol] ?? "") : "";
-    const serial = mapping.gs1SerialCol !== null && mapping.gs1SerialCol !== undefined ? (row[mapping.gs1SerialCol] ?? "") : "";
-    const expiry = mapping.gs1ExpiryCol !== null && mapping.gs1ExpiryCol !== undefined ? (row[mapping.gs1ExpiryCol] ?? "") : "";
-    if (cpv.trim().length > 20) return { ok: false, error: "Product variant must be 20 characters or fewer" };
-    if (lot.trim().length > 20) return { ok: false, error: "Batch or lot number must be 20 characters or fewer" };
-    if (serial.trim().length > 20) return { ok: false, error: "Serial number must be 20 characters or fewer" };
-    if (expiry.trim() && !formatGs1Expiry(expiry)) {
-      return { ok: false, error: "Enter a valid calendar date as YYYY-MM-DD or YYMMDD (for example, 2027-12-31)" };
-    }
-    const uri = buildGs1DigitalLink({
-      domain,
-      gtin: gtin.gtin14,
-      cpv,
-      lot,
-      serial,
-      expiry,
-    });
-    if (!uri) return { ok: false, error: "Enter a valid website domain (e.g. id.example.com)" };
-    return { ok: true, payload: uri };
+    const gs1 = {
+      domain: (mapping.gs1Domain ?? "").trim(),
+      gtin: row[mapping.gs1GtinCol ?? mapping.payloadCol] ?? "",
+      cpv: mapping.gs1CpvCol !== null && mapping.gs1CpvCol !== undefined ? (row[mapping.gs1CpvCol] ?? "") : "",
+      lot: mapping.gs1LotCol !== null && mapping.gs1LotCol !== undefined ? (row[mapping.gs1LotCol] ?? "") : "",
+      serial: mapping.gs1SerialCol !== null && mapping.gs1SerialCol !== undefined ? (row[mapping.gs1SerialCol] ?? "") : "",
+      expiry: mapping.gs1ExpiryCol !== null && mapping.gs1ExpiryCol !== undefined ? (row[mapping.gs1ExpiryCol] ?? "") : "",
+    };
+    const firstError = Object.values(validateGs1Fields(gs1))[0];
+    if (firstError) return { ok: false, error: firstError };
+    return { ok: true, payload: buildGs1DigitalLink(gs1) };
   }
 
   const raw = sanitizeText(row[mapping.payloadCol] ?? "").trim();

@@ -14,8 +14,22 @@ import {
 } from "./qr";
 import { decodeQR } from "./decode";
 import { maxSafeInlayN } from "./qrSafety";
+import {
+  MIN_EXPORT_MARGIN,
+  MIN_EXPORT_PX,
+  MAX_EXPORT_PX,
+  MIN_PRINT_WIDTH_MM,
+  MAX_PRINT_WIDTH_MM,
+} from "./capabilities";
 
 export type { FrameStyle };
+export {
+  MIN_EXPORT_MARGIN,
+  MIN_EXPORT_PX,
+  MAX_EXPORT_PX,
+  MIN_PRINT_WIDTH_MM,
+  MAX_PRINT_WIDTH_MM,
+};
 
 /**
  * Style state shared between the StylePanel, PreviewPanel and history —
@@ -98,17 +112,6 @@ export const DEFAULT_STYLE: StyleState = {
   exportPx: 1024,
 };
 
-/** Minimum ISO 18004 quiet zone (in modules) enforced on all exports. */
-export const MIN_EXPORT_MARGIN = 4;
-
-/** Allowed PNG export pixel width range to prevent canvas memory exhaustion. */
-export const MIN_EXPORT_PX = 128;
-export const MAX_EXPORT_PX = 4096;
-
-/** Allowed physical print width range (mm) for vector PDF and EPS exports. */
-export const MIN_PRINT_WIDTH_MM = 20;
-export const MAX_PRINT_WIDTH_MM = 300;
-
 /** Clamp an export pixel width to the safe 128–4096 px range. */
 export function clampExportPx(px: number): number {
   if (!Number.isFinite(px)) return DEFAULT_STYLE.exportPx;
@@ -129,17 +132,13 @@ export function logoResolution(mode: StyleState["logoMode"]): number {
 export interface LogoRegion {
   /** Final logo region width in modules (clamped to maxSafeInlayN in inlay mode). */
   n: number;
-  /** Unclamped logo region width in modules before inlay safety clamping. */
-  unclampedN: number;
-  /** True when inlay mode clamped `n` below `unclampedN` to stay within the RS budget. */
+  /** True when inlay mode clamped `n` to stay within the RS budget. */
   clamped: boolean;
-  /** Sub-pixels per module (`3` for stitch, `1` for inlay). */
-  res: number;
 }
 
 /**
- * Compute the logo region size, inlay-safety clamping state, and raster
- * resolution for a matrix and logo mode.
+ * Compute the logo region size and inlay-safety clamping state for a matrix
+ * and logo mode.
  */
 export function resolveLogoRegion(
   matrix: QRMatrix,
@@ -152,9 +151,7 @@ export function resolveLogoRegion(
   const n = mode === "inlay" ? logoRegionModules(matrix.size, scale, safeMax) : unclampedN;
   return {
     n,
-    unclampedN,
     clamped: mode === "inlay" && n < unclampedN,
-    res: logoResolution(mode),
   };
 }
 

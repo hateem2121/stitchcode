@@ -22,9 +22,7 @@ import type { QRType, FormState, ValidationField, ValidationResult } from "../li
 import {
   QR_TYPE_META,
   buildGs1DigitalLink,
-  formatGs1Expiry,
-  normalizeGtin14,
-  validateGs1Domain,
+  validateGs1Fields,
 } from "../lib/payloads";
 import { IndustrialCard, Seg, Tele, Tip, useToast } from "./ui";
 
@@ -161,15 +159,9 @@ export function ContentForms({
   const copyTimerRef = useRef<number | null>(null);
   const order = proMode ? PRO_ORDER : BASE_ORDER;
   const ideas = proMode ? [...IDEAS, PRO_IDEA] : IDEAS;
-  const gs1Check = type === "gs1" && forms.gs1.gtin.trim() ? normalizeGtin14(forms.gs1.gtin) : null;
-  const gs1HasError =
-    type === "gs1" &&
-    (Boolean(validateGs1Domain(forms.gs1.domain)) ||
-      !normalizeGtin14(forms.gs1.gtin).ok ||
-      forms.gs1.cpv.trim().length > 20 ||
-      forms.gs1.lot.trim().length > 20 ||
-      forms.gs1.serial.trim().length > 20 ||
-      (Boolean(forms.gs1.expiry.trim()) && !formatGs1Expiry(forms.gs1.expiry)));
+  const gs1Errors = type === "gs1" ? validateGs1Fields(forms.gs1) : null;
+  const gs1GtinError = forms.gs1.gtin.trim() ? gs1Errors?.["gs1.gtin"] : undefined;
+  const gs1HasError = gs1Errors !== null && Object.keys(gs1Errors).length > 0;
   const gs1Preview = type === "gs1" && !gs1HasError ? buildGs1DigitalLink(forms.gs1) : "";
   const isGs1Copied = copiedUri !== null && copiedUri === gs1Preview;
 
@@ -573,8 +565,8 @@ export function ContentForms({
                     tip="8, 12, 13, or 14-digit Global Trade Item Number (AI 01). We check the last digit automatically."
                   />
                 </div>
-                {gs1Check && !gs1Check.ok && !fieldError("gs1.gtin") && (
-                  <Note tone="danger">{gs1Check.reason}</Note>
+                {gs1GtinError && !fieldError("gs1.gtin") && (
+                  <Note tone="danger">{gs1GtinError}</Note>
                 )}
                 <div className="grid gap-3 sm:grid-cols-3">
                   <TextInput
