@@ -290,7 +290,7 @@ export function ContentForms({
             })}
           </div>
 
-          <Tabs.Content value={type} className="space-y-3.5 focus-visible:outline-none">
+          <Tabs.Content value={type} className="space-y-3.5 focus-visible:outline-hidden">
             {type === "url" && (
               <>
                 <TextInput

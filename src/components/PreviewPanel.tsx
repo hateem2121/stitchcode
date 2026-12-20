@@ -963,7 +963,7 @@ function PrintSheet({
         onClick={(e) => {
           if (e.target === e.currentTarget) onOpenChange(false);
         }}
-        className="print-overlay fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-none"
+        className="print-overlay fixed inset-0 z-[100] overflow-y-auto px-4 py-10 focus-visible:outline-hidden"
       >
           <RadixDialog.Title className="sr-only">Print proof sheet</RadixDialog.Title>
           <RadixDialog.Description className="sr-only">

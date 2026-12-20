@@ -606,7 +606,7 @@ export function ClampedNumberInput({
           if (e.key === "Enter") commit(draft);
         }}
         aria-label={ariaLabel}
-        className={`bg-transparent p-0 text-right font-mono font-bold text-ink focus:outline-none ${styles.input}`}
+        className={`bg-transparent p-0 text-right font-mono font-bold text-ink focus:outline-hidden ${styles.input}`}
       />
       <span className={`font-mono font-bold text-ink-muted ${styles.unit}`}>{unit}</span>
     </div>
@@ -882,7 +882,7 @@ export function SelectField<T extends string>({
                 <RadixSelect.Item
                   key={o.value}
                   value={o.value}
-                  className="flex cursor-pointer items-center justify-between gap-3 rounded-full px-3 py-2 text-[12.5px] font-bold text-ink-dim outline-none data-[highlighted]:bg-accent data-[highlighted]:text-accent-ink data-[state=checked]:text-ink"
+                  className="flex cursor-pointer items-center justify-between gap-3 rounded-full px-3 py-2 text-[12.5px] font-bold text-ink-dim outline-hidden data-[highlighted]:bg-accent data-[highlighted]:text-accent-ink data-[state=checked]:text-ink"
                 >
                   <RadixSelect.ItemText>{o.label}</RadixSelect.ItemText>
                   <RadixSelect.ItemIndicator>
