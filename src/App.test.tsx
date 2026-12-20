@@ -2,7 +2,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import App from "./App";
-import { openVault, vaultSet, __resetVaultForTests } from "./lib/crypto";
+import { openVault, vaultGet, vaultSet, __resetVaultForTests } from "./lib/crypto";
+import type { HistoryEnvelopeV2 } from "./lib/history";
 import { DEFAULT_FORMS } from "./lib/payloads";
 import * as styleMod from "./lib/style";
 import { DEFAULT_STYLE } from "./lib/style";
@@ -537,6 +538,10 @@ describe("App component & progressive disclosure", () => {
 
     const { unmount } = render(<App />);
 
+    // Clear the default URL so the 1500ms autosave debounce cannot inject an
+    // unrelated unpinned build mid-test under slow coverage runs.
+    fireEvent.change(screen.getByPlaceholderText("your-site.com"), { target: { value: "" } });
+
     // Default summaries appear on every card
     expect(await screen.findByText("https://acme.coffee/menu")).toBeInTheDocument();
     expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
@@ -589,14 +594,26 @@ describe("App component & progressive disclosure", () => {
     expect(screen.queryByText("Alex Rivera")).not.toBeInTheDocument();
     expect(screen.getByText(/Cleared 1 unpinned build — 2 pinned kept/i)).toBeInTheDocument();
 
-    // Wait for debounced persistence (300ms) to flush to IndexedDB
-    await new Promise((r) => setTimeout(r, 450));
+    // Wait for debounced persistence (300ms) + async vault encryption to commit to IndexedDB
+    await waitFor(
+      async () => {
+        const saved = await vaultGet<HistoryEnvelopeV2>("history");
+        expect(saved?.v).toBe(2);
+        expect(saved?.items).toHaveLength(2);
+        expect(
+          saved?.items.some((i) => i.id === "h-url" && i.label === "Table Menu QR" && i.pinned),
+        ).toBe(true);
+        expect(saved?.items.some((i) => i.id === "h-wifi" && i.pinned)).toBe(true);
+        expect(Object.keys(saved?.logos ?? {})).toHaveLength(1);
+      },
+      { timeout: 3000 },
+    );
 
     // Simulate reload: unmount and render a fresh App instance
     unmount();
     render(<App />);
 
-    expect(await screen.findByText("Table Menu QR")).toBeInTheDocument();
+    expect(await screen.findByText("Table Menu QR", {}, { timeout: 3000 })).toBeInTheDocument();
     expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
     expect(screen.getByText("2 pinned")).toBeInTheDocument();
     expect(screen.queryByText("Alex Rivera")).not.toBeInTheDocument();
