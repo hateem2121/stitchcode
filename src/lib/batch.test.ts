@@ -8,6 +8,9 @@ import * as pdfMod from "./pdf";
 import type { BatchZipWorkerRequest, BatchZipWorkerResponse } from "./batchZip.worker";
 import {
   BATCH_MAX_ROWS,
+  detectBatchMapping,
+  normalizeWifiEncryption,
+  normalizeWifiHidden,
   parseBatchTable,
   resolveRowPayload,
   sanitizeFilename,
@@ -867,6 +870,289 @@ describe("batch.ts", () => {
       } finally {
         vi.unstubAllGlobals();
       }
+    });
+  });
+
+  describe("vCard and Wi-Fi batch modes", () => {
+    it("normalizes Wi-Fi encryption aliases and hidden flags with safe fallbacks", () => {
+      expect(normalizeWifiEncryption("wpa")).toBe("WPA");
+      expect(normalizeWifiEncryption("WPA2")).toBe("WPA");
+      expect(normalizeWifiEncryption("wpa3")).toBe("WPA");
+      expect(normalizeWifiEncryption("wep")).toBe("WEP");
+      expect(normalizeWifiEncryption("nopass")).toBe("nopass");
+      expect(normalizeWifiEncryption("none")).toBe("nopass");
+      expect(normalizeWifiEncryption("OPEN")).toBe("nopass");
+      expect(normalizeWifiEncryption("", "WEP")).toBe("WEP");
+      expect(normalizeWifiEncryption(undefined, "nopass")).toBe("nopass");
+      expect(normalizeWifiEncryption("unknown-proto", "WPA")).toBe("WPA");
+
+      expect(normalizeWifiHidden("true")).toBe(true);
+      expect(normalizeWifiHidden("TRUE")).toBe(true);
+      expect(normalizeWifiHidden("1")).toBe(true);
+      expect(normalizeWifiHidden("yes")).toBe(true);
+      expect(normalizeWifiHidden("Yes")).toBe(true);
+      expect(normalizeWifiHidden("false")).toBe(false);
+      expect(normalizeWifiHidden("0")).toBe(false);
+      expect(normalizeWifiHidden("no")).toBe(false);
+      expect(normalizeWifiHidden("")).toBe(false);
+      expect(normalizeWifiHidden(undefined)).toBe(false);
+    });
+
+    it("auto-detects headers for vCard, Wi-Fi, GS1, and raw modes including common aliases", () => {
+      const vcardStandard = detectBatchMapping(
+        ["first_name", "last_name", "org", "title", "phone", "email", "website", "caption"],
+        "vcard",
+      );
+      expect(vcardStandard).toMatchObject({
+        mode: "vcard",
+        vcardFirstNameCol: 0,
+        vcardLastNameCol: 1,
+        vcardOrgCol: 2,
+        vcardTitleCol: 3,
+        vcardPhoneCol: 4,
+        vcardEmailCol: 5,
+        vcardWebsiteCol: 6,
+        filenameCol: 0,
+        captionCol: 7,
+      });
+
+      const vcardAliases = detectBatchMapping(
+        ["Given Name", "Surname", "Company", "Role", "Mobile", "E-mail", "Homepage", "Filename"],
+        "vcard",
+      );
+      expect(vcardAliases).toMatchObject({
+        vcardFirstNameCol: 0,
+        vcardLastNameCol: 1,
+        vcardOrgCol: 2,
+        vcardTitleCol: 3,
+        vcardPhoneCol: 4,
+        vcardEmailCol: 5,
+        vcardWebsiteCol: 6,
+        filenameCol: 7,
+      });
+
+      const wifiStandard = detectBatchMapping(
+        ["ssid", "password", "encryption", "hidden", "caption"],
+        "wifi",
+      );
+      expect(wifiStandard).toMatchObject({
+        mode: "wifi",
+        wifiSsidCol: 0,
+        wifiPasswordCol: 1,
+        wifiEncryptionCol: 2,
+        wifiHiddenCol: 3,
+        filenameCol: 0,
+        captionCol: 4,
+      });
+
+      const wifiAliases = detectBatchMapping(
+        ["Network Name", "Passphrase", "Security", "Is Hidden"],
+        "wifi",
+      );
+      expect(wifiAliases).toMatchObject({
+        wifiSsidCol: 0,
+        wifiPasswordCol: 1,
+        wifiEncryptionCol: 2,
+        wifiHiddenCol: 3,
+        filenameCol: 0,
+      });
+
+      const gs1Standard = detectBatchMapping(
+        ["gtin", "variant", "lot", "serial", "expiry", "caption"],
+        "gs1",
+      );
+      expect(gs1Standard).toMatchObject({
+        mode: "gs1",
+        gs1GtinCol: 0,
+        gs1CpvCol: 1,
+        gs1LotCol: 2,
+        gs1SerialCol: 3,
+        gs1ExpiryCol: 4,
+        filenameCol: 3,
+        captionCol: 5,
+      });
+
+      const rawStandard = detectBatchMapping(["sku", "url", "caption"], "raw");
+      expect(rawStandard).toMatchObject({
+        mode: "raw",
+        payloadCol: 1,
+        filenameCol: 0,
+        captionCol: 2,
+      });
+    });
+
+    it("resolves and validates vCard rows including EC-level capacity overflows", () => {
+      const mapping: BatchMapping = {
+        mode: "vcard",
+        payloadCol: 0,
+        filenameCol: 0,
+        captionCol: null,
+        vcardFirstNameCol: 0,
+        vcardLastNameCol: 1,
+        vcardOrgCol: 2,
+        vcardTitleCol: 3,
+        vcardPhoneCol: 4,
+        vcardEmailCol: 5,
+        vcardWebsiteCol: 6,
+      };
+
+      const valid = resolveRowPayload(
+        ["Ada", "Lovelace", "Code, Club", "Chief Inventor", "+44 20 7946 0000", "ada@codeclub.io", "codeclub.io"],
+        mapping,
+        "M",
+      );
+      expect(valid.ok).toBe(true);
+      if (valid.ok) {
+        expect(valid.payload).toContain("BEGIN:VCARD\nVERSION:3.0\n");
+        expect(valid.payload).toContain("N:Lovelace;Ada;;;");
+        expect(valid.payload).toContain("FN:Ada Lovelace");
+        expect(valid.payload).toContain("ORG:Code\\, Club");
+        expect(valid.payload).toContain("TEL;TYPE=CELL:+442079460000");
+        expect(valid.payload).toContain("EMAIL:ada@codeclub.io");
+        expect(valid.payload).toContain("URL:https://codeclub.io");
+        expect(valid.payload).toContain("END:VCARD");
+      }
+
+      const missingName = resolveRowPayload(["", "", "Org", "Title", "", "ok@example.com", ""], mapping, "M");
+      expect(missingName).toEqual({ ok: false, error: "Add at least a first or last name" });
+
+      const badEmail = resolveRowPayload(["Ada", "Lovelace", "", "", "", "not-an-email", ""], mapping, "M");
+      expect(badEmail).toEqual({ ok: false, error: "The contact email looks invalid" });
+
+      const badWebsite = resolveRowPayload(["Ada", "Lovelace", "", "", "", "", "javascript:alert(1)"], mapping, "M");
+      expect(badWebsite).toEqual({ ok: false, error: "Website URLs start with http:// or https://" });
+
+      // Exceeds level H capacity (1273 bytes) while still fitting under L (2953 bytes)
+      const hugeOrg = "A".repeat(1400);
+      const overflowH = resolveRowPayload(["Ada", "Lovelace", hugeOrg, "", "", "", ""], mapping, "H");
+      expect(overflowH.ok).toBe(false);
+      if (!overflowH.ok) expect(overflowH.error).toMatch(/maximum capacity/i);
+
+      const fitsL = resolveRowPayload(["Ada", "Lovelace", hugeOrg, "", "", "", ""], mapping, "L");
+      expect(fitsL.ok).toBe(true);
+    });
+
+    it("resolves and validates Wi-Fi rows with default encryption fallback and EC capacity checks", () => {
+      const mapping: BatchMapping = {
+        mode: "wifi",
+        payloadCol: 0,
+        filenameCol: 0,
+        captionCol: null,
+        wifiSsidCol: 0,
+        wifiPasswordCol: 1,
+        wifiEncryptionCol: 2,
+        wifiHiddenCol: 3,
+        wifiDefaultEncryption: "WPA",
+      };
+
+      const wpaRow = resolveRowPayload(["Suite-101", "Pass;word", "wpa2", "yes"], mapping, "M");
+      expect(wpaRow).toEqual({
+        ok: true,
+        payload: "WIFI:T:WPA;S:Suite-101;P:Pass\\;word;H:true;;",
+      });
+
+      const openRow = resolveRowPayload(["Lobby-Open", "", "open", "false"], mapping, "M");
+      expect(openRow).toEqual({
+        ok: true,
+        payload: "WIFI:T:nopass;S:Lobby-Open;;",
+      });
+
+      // Blank encryption cell falls back to wifiDefaultEncryption ("nopass" here)
+      const fallbackOpen = resolveRowPayload(
+        ["Cafe-Guest", "", "", ""],
+        { ...mapping, wifiDefaultEncryption: "nopass" },
+        "M",
+      );
+      expect(fallbackOpen).toEqual({
+        ok: true,
+        payload: "WIFI:T:nopass;S:Cafe-Guest;;",
+      });
+
+      const missingSsid = resolveRowPayload(["", "Secret123", "WPA", "false"], mapping, "M");
+      expect(missingSsid).toEqual({ ok: false, error: "Network name (SSID) is required" });
+
+      const missingPass = resolveRowPayload(["Suite-102", "", "WPA", "false"], mapping, "M");
+      expect(missingPass).toEqual({ ok: false, error: "Password required for WPA / WEP" });
+
+      const overflowH = resolveRowPayload(["Net", "p".repeat(1400), "WPA", "false"], mapping, "H");
+      expect(overflowH.ok).toBe(false);
+      if (!overflowH.ok) expect(overflowH.error).toMatch(/maximum capacity/i);
+    });
+
+    it("generates vCard ZIP archive and records primary identifier and exact error for failed rows", async () => {
+      const rows = [
+        ["Ada", "Lovelace", "Code Club", "Chief Inventor", "+44 20 7946 0000", "ada@codeclub.io", "https://codeclub.io"],
+        ["", "", "No Name Co", "Dev", "", "noname@example.com", ""],
+        ["Grace", "Hopper", "Naval Lab", "Admiral", "", "bad-email", ""],
+      ];
+      const mapping = detectBatchMapping(
+        ["first_name", "last_name", "org", "title", "phone", "email", "website"],
+        "vcard",
+      );
+
+      const { zip, results } = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+        format: "svg",
+        verifyDecode: false,
+      });
+
+      expect(results).toHaveLength(3);
+      expect(results[0].status).toBe("ok");
+      expect(results[0].payload).toContain("BEGIN:VCARD");
+      expect(results[1].status).toBe("error");
+      expect(results[1].payload).toBe("");
+      expect(results[1].error).toBe("Add at least a first or last name");
+      expect(results[2].status).toBe("error");
+      expect(results[2].payload).toBe("Grace Hopper");
+      expect(results[2].error).toBe("The contact email looks invalid");
+
+      const entries = unzipSync(zip);
+      expect(Object.keys(entries).sort()).toEqual(["Ada.svg", "manifest.csv"]);
+      const manifest = strFromU8(entries["manifest.csv"]);
+      expect(manifest).toContain("Grace Hopper");
+      expect(manifest).toContain("The contact email looks invalid");
+      expect(manifest).toContain("Add at least a first or last name");
+    });
+
+    it("generates Wi-Fi ZIP archive and records SSID identifier and exact error for failed rows", async () => {
+      const rows = [
+        ["Suite-101", "SunnyStay2027", "WPA", "false"],
+        ["Suite-102", "", "WPA", "false"],
+        ["", "NoSsidPass", "WPA", "false"],
+        ["Lobby-Open", "", "none", "true"],
+      ];
+      const mapping = detectBatchMapping(["ssid", "password", "encryption", "hidden"], "wifi");
+
+      const { zip, results } = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+        format: "svg",
+        verifyDecode: false,
+      });
+
+      expect(results).toHaveLength(4);
+      expect(results[0]).toMatchObject({
+        status: "ok",
+        payload: "WIFI:T:WPA;S:Suite-101;P:SunnyStay2027;;",
+      });
+      expect(results[1]).toMatchObject({
+        status: "error",
+        payload: "Suite-102",
+        error: "Password required for WPA / WEP",
+      });
+      expect(results[2]).toMatchObject({
+        status: "error",
+        payload: "",
+        error: "Network name (SSID) is required",
+      });
+      expect(results[3]).toMatchObject({
+        status: "ok",
+        payload: "WIFI:T:nopass;S:Lobby-Open;H:true;;",
+      });
+
+      const entries = unzipSync(zip);
+      expect(Object.keys(entries).sort()).toEqual(["Lobby-Open.svg", "Suite-101.svg", "manifest.csv"]);
+      const manifest = strFromU8(entries["manifest.csv"]);
+      expect(manifest).toContain("Suite-102");
+      expect(manifest).toContain("Password required for WPA / WEP");
+      expect(manifest).toContain("Network name (SSID) is required");
     });
   });
 });

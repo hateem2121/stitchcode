@@ -11,11 +11,14 @@ import {
 } from "lucide-react";
 import {
   BATCH_MAX_ROWS,
+  detectBatchMapping,
   generateBatchZip,
   parseBatchTable,
   type BatchFormat,
   type BatchMapping,
+  type BatchMode,
   type BatchRowResult,
+  type WifiEncryption,
 } from "../lib/batch";
 import { suggestCleanGs1Domain, validateGs1Domain } from "../lib/payloads";
 import { downloadBlob } from "../lib/qr";
@@ -36,6 +39,66 @@ const DEMO_GS1_CSV = [
   "9506000134352,AW26,LOT42,SN0003,2028-06-30,SCAN HANGTAG",
 ].join("\n");
 
+const DEMO_VCARD_CSV = [
+  "first_name,last_name,org,title,phone,email,website,caption",
+  "Ada,Lovelace,Code Club,Chief Inventor,+44 20 7946 0000,ada@codeclub.io,https://codeclub.io,SCAN CARD",
+  "Grace,Hopper,Naval Lab,Rear Admiral,+1 202 555 0142,grace@navallab.org,https://navallab.org,SCAN CARD",
+  "Alan,Turing,Bletchley,Lead Analyst,+44 19 0864 0404,alan@bletchley.uk,https://bletchley.uk,SCAN CARD",
+].join("\n");
+
+const DEMO_WIFI_CSV = [
+  "ssid,password,encryption,hidden,caption",
+  "Suite-101-Guest,SunnyStay2027,WPA,false,JOIN WI-FI",
+  "Conference-Hall-A,SummitPass99,WPA,false,EVENT WI-FI",
+  "Lobby-Open,,nopass,false,FREE WI-FI",
+].join("\n");
+
+const MODE_TEMPLATES: Record<
+  BatchMode,
+  {
+    demo: string;
+    sampleLabel: string;
+    sampleFilename: string;
+    placeholder: string;
+  }
+> = {
+  raw: {
+    demo: DEMO_CSV,
+    sampleLabel: "Sample CSV",
+    sampleFilename: "stitchcode-batch-sample.csv",
+    placeholder: "sku,url,caption\nSKU-001,https://example.com/001,SCAN ME",
+  },
+  gs1: {
+    demo: DEMO_GS1_CSV,
+    sampleLabel: "Sample GS1 CSV",
+    sampleFilename: "stitchcode-gs1-sample.csv",
+    placeholder: "gtin,variant,lot,serial,expiry,caption\n9506000134352,AW26,LOT42,SN0001,2027-12-31,SCAN HANGTAG",
+  },
+  vcard: {
+    demo: DEMO_VCARD_CSV,
+    sampleLabel: "Sample vCard CSV",
+    sampleFilename: "stitchcode-vcard-sample.csv",
+    placeholder:
+      "first_name,last_name,org,title,phone,email,website,caption\nAda,Lovelace,Code Club,Chief Inventor,+44 20 7946 0000,ada@codeclub.io,https://codeclub.io,SCAN CARD",
+  },
+  wifi: {
+    demo: DEMO_WIFI_CSV,
+    sampleLabel: "Sample Wi-Fi CSV",
+    sampleFilename: "stitchcode-wifi-sample.csv",
+    placeholder: "ssid,password,encryption,hidden,caption\nSuite-101-Guest,SunnyStay2027,WPA,false,JOIN WI-FI",
+  },
+};
+
+const WIFI_ENCRYPTION_OPTIONS: Array<{ value: WifiEncryption; label: string }> = [
+  { value: "WPA", label: "WPA / WPA2" },
+  { value: "WEP", label: "WEP" },
+  { value: "nopass", label: "Open (no password)" },
+];
+
+function toOptColValue(col: number | null | undefined): string {
+  return col === null || col === undefined ? "none" : String(col);
+}
+
 export function BatchPanel({ style }: { style: StyleState }) {
   const toast = useToast();
   const payloadModeId = useId();
@@ -47,7 +110,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
 
   const [rawText, setRawText] = useState("");
   const [hasHeader, setHasHeader] = useState(true);
-  const [mode, setMode] = useState<"raw" | "gs1">("raw");
+  const [mode, setMode] = useState<BatchMode>("raw");
   const [payloadCol, setPayloadCol] = useState(1);
   const [filenameCol, setFilenameCol] = useState<string>("0");
   const [captionCol, setCaptionCol] = useState<string>("none");
@@ -57,6 +120,18 @@ export function BatchPanel({ style }: { style: StyleState }) {
   const [gs1LotCol, setGs1LotCol] = useState<string>("1");
   const [gs1SerialCol, setGs1SerialCol] = useState<string>("2");
   const [gs1ExpiryCol, setGs1ExpiryCol] = useState<string>("none");
+  const [vcardFirstNameCol, setVcardFirstNameCol] = useState<string>("0");
+  const [vcardLastNameCol, setVcardLastNameCol] = useState<string>("none");
+  const [vcardOrgCol, setVcardOrgCol] = useState<string>("none");
+  const [vcardTitleCol, setVcardTitleCol] = useState<string>("none");
+  const [vcardPhoneCol, setVcardPhoneCol] = useState<string>("none");
+  const [vcardEmailCol, setVcardEmailCol] = useState<string>("none");
+  const [vcardWebsiteCol, setVcardWebsiteCol] = useState<string>("none");
+  const [wifiSsidCol, setWifiSsidCol] = useState(0);
+  const [wifiPasswordCol, setWifiPasswordCol] = useState<string>("none");
+  const [wifiEncryptionCol, setWifiEncryptionCol] = useState<string>("none");
+  const [wifiHiddenCol, setWifiHiddenCol] = useState<string>("none");
+  const [wifiDefaultEncryption, setWifiDefaultEncryption] = useState<WifiEncryption>("WPA");
   const [format, setFormat] = useState<BatchFormat>("svg");
   const [verifyDecode, setVerifyDecode] = useState(true);
 
@@ -84,34 +159,80 @@ export function BatchPanel({ style }: { style: StyleState }) {
   const gs1DomainError = mode === "gs1" ? validateGs1Domain(gs1Domain) : null;
   const gs1DomainSuggestion = mode === "gs1" && gs1DomainError ? suggestCleanGs1Domain(gs1Domain) : null;
 
-  const loadDemo = (kind: "raw" | "gs1") => {
+  const applyDetectedMapping = (headers: string[], targetMode: BatchMode) => {
+    if (headers.length === 0) return;
+    const detected = detectBatchMapping(headers, targetMode, {
+      gs1Domain,
+      wifiDefaultEncryption,
+    });
+    setFilenameCol(toOptColValue(detected.filenameCol));
+    setCaptionCol(toOptColValue(detected.captionCol));
+    if (targetMode === "raw") {
+      setPayloadCol(detected.payloadCol);
+    } else if (targetMode === "gs1") {
+      setGs1GtinCol(detected.gs1GtinCol ?? 0);
+      setGs1CpvCol(toOptColValue(detected.gs1CpvCol));
+      setGs1LotCol(toOptColValue(detected.gs1LotCol));
+      setGs1SerialCol(toOptColValue(detected.gs1SerialCol));
+      setGs1ExpiryCol(toOptColValue(detected.gs1ExpiryCol));
+    } else if (targetMode === "vcard") {
+      setVcardFirstNameCol(toOptColValue(detected.vcardFirstNameCol));
+      setVcardLastNameCol(toOptColValue(detected.vcardLastNameCol));
+      setVcardOrgCol(toOptColValue(detected.vcardOrgCol));
+      setVcardTitleCol(toOptColValue(detected.vcardTitleCol));
+      setVcardPhoneCol(toOptColValue(detected.vcardPhoneCol));
+      setVcardEmailCol(toOptColValue(detected.vcardEmailCol));
+      setVcardWebsiteCol(toOptColValue(detected.vcardWebsiteCol));
+    } else if (targetMode === "wifi") {
+      setWifiSsidCol(detected.wifiSsidCol ?? 0);
+      setWifiPasswordCol(toOptColValue(detected.wifiPasswordCol));
+      setWifiEncryptionCol(toOptColValue(detected.wifiEncryptionCol));
+      setWifiHiddenCol(toOptColValue(detected.wifiHiddenCol));
+    }
+  };
+
+  const handleModeChange = (nextMode: BatchMode) => {
+    setMode(nextMode);
+    setResults(null);
+    if (parsed.headers.length > 0) {
+      applyDetectedMapping(parsed.headers, nextMode);
+    }
+  };
+
+  const handleRawTextChange = (nextText: string) => {
+    const prevHeaderKey = parsed.headers.join("\0");
+    setRawText(nextText);
+    setResults(null);
+    const nextParsed = parseBatchTable(nextText, hasHeader);
+    if (nextParsed.headers.length > 0 && nextParsed.headers.join("\0") !== prevHeaderKey) {
+      applyDetectedMapping(nextParsed.headers, mode);
+    }
+  };
+
+  const handleHasHeaderChange = (checked: boolean) => {
+    setHasHeader(checked);
+    const nextParsed = parseBatchTable(rawText, checked);
+    if (nextParsed.headers.length > 0) {
+      applyDetectedMapping(nextParsed.headers, mode);
+    }
+  };
+
+  const loadDemo = (kind: BatchMode) => {
+    const demoCsv = MODE_TEMPLATES[kind].demo;
     setHasHeader(true);
     setResults(null);
-    if (kind === "gs1") {
-      setMode("gs1");
-      setRawText(DEMO_GS1_CSV);
-      setGs1GtinCol(0);
-      setGs1CpvCol("1");
-      setGs1LotCol("2");
-      setGs1SerialCol("3");
-      setGs1ExpiryCol("4");
-      setFilenameCol("3");
-      setCaptionCol("5");
-    } else {
-      setMode("raw");
-      setRawText(DEMO_CSV);
-      setPayloadCol(1);
-      setFilenameCol("0");
-      setCaptionCol("2");
-    }
+    setMode(kind);
+    setRawText(demoCsv);
+    const demoParsed = parseBatchTable(demoCsv, true);
+    applyDetectedMapping(demoParsed.headers, kind);
     toast("success", "Loaded 3-row demo CSV");
   };
 
   const downloadSampleCsv = () => {
-    const sample = mode === "gs1" ? DEMO_GS1_CSV : DEMO_CSV;
+    const tpl = MODE_TEMPLATES[mode];
     downloadBlob(
-      new Blob([sample], { type: "text/csv;charset=utf-8" }),
-      mode === "gs1" ? "stitchcode-gs1-sample.csv" : "stitchcode-batch-sample.csv",
+      new Blob([tpl.demo], { type: "text/csv;charset=utf-8" }),
+      tpl.sampleFilename,
     );
   };
 
@@ -123,8 +244,13 @@ export function BatchPanel({ style }: { style: StyleState }) {
     }
     const reader = new FileReader();
     reader.onload = () => {
-      setRawText(String(reader.result ?? ""));
+      const text = String(reader.result ?? "");
+      setRawText(text);
       setResults(null);
+      const nextParsed = parseBatchTable(text, hasHeader);
+      if (nextParsed.headers.length > 0) {
+        applyDetectedMapping(nextParsed.headers, mode);
+      }
       toast("success", `Loaded ${file.name}`);
     };
     reader.onerror = () => toast("error", "Couldn't read that CSV file");
@@ -150,6 +276,18 @@ export function BatchPanel({ style }: { style: StyleState }) {
       gs1LotCol: parseOptCol(gs1LotCol),
       gs1SerialCol: parseOptCol(gs1SerialCol),
       gs1ExpiryCol: parseOptCol(gs1ExpiryCol),
+      vcardFirstNameCol: parseOptCol(vcardFirstNameCol),
+      vcardLastNameCol: parseOptCol(vcardLastNameCol),
+      vcardOrgCol: parseOptCol(vcardOrgCol),
+      vcardTitleCol: parseOptCol(vcardTitleCol),
+      vcardPhoneCol: parseOptCol(vcardPhoneCol),
+      vcardEmailCol: parseOptCol(vcardEmailCol),
+      vcardWebsiteCol: parseOptCol(vcardWebsiteCol),
+      wifiSsidCol: clampedCol(wifiSsidCol),
+      wifiPasswordCol: parseOptCol(wifiPasswordCol),
+      wifiEncryptionCol: parseOptCol(wifiEncryptionCol),
+      wifiHiddenCol: parseOptCol(wifiHiddenCol),
+      wifiDefaultEncryption,
     };
 
     try {
@@ -208,7 +346,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
           <Pill variant="dark" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => fileRef.current?.click()}>
             <Upload size={12} /> Upload CSV / TSV
           </Pill>
-          <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => loadDemo("raw")}>
+          <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => loadDemo(mode)}>
             <Sparkles size={12} /> Load 3-row demo
           </Pill>
           <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => loadDemo("gs1")}>
@@ -219,7 +357,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
             onClick={downloadSampleCsv}
             className="ml-auto inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink-dim hover:text-ink"
           >
-            <Download size={11} /> Sample CSV
+            <Download size={11} /> {MODE_TEMPLATES[mode].sampleLabel}
           </button>
           <input
             ref={fileRef}
@@ -235,13 +373,10 @@ export function BatchPanel({ style }: { style: StyleState }) {
 
         <textarea
           value={rawText}
-          onChange={(e) => {
-            setRawText(e.target.value);
-            setResults(null);
-          }}
+          onChange={(e) => handleRawTextChange(e.target.value)}
           rows={5}
           aria-label="CSV or TSV batch input"
-          placeholder={"sku,url,caption\nSKU-001,https://example.com/001,SCAN ME"}
+          placeholder={MODE_TEMPLATES[mode].placeholder}
           className="w-full rounded-[12px] border-[1.5px] border-ink bg-surface px-3.5 py-2.5 font-mono text-[12px] font-medium text-ink placeholder:text-ink-muted/60 shadow-brutal-sm focus:shadow-brutal"
         />
 
@@ -250,7 +385,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
             <input
               type="checkbox"
               checked={hasHeader}
-              onChange={(e) => setHasHeader(e.target.checked)}
+              onChange={(e) => handleHasHeaderChange(e.target.checked)}
               className="h-4 w-4 accent-[var(--t-accent)]"
             />
             First row is column headers
@@ -269,137 +404,56 @@ export function BatchPanel({ style }: { style: StyleState }) {
           </p>
         )}
 
-        {parsed.headers.length > 0 && (
-          <div className="mt-5 space-y-4 rounded-[12px] border-[1.5px] border-line bg-surface2/50 p-4">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <span id={payloadModeId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
-                  Payload mode
-                </span>
-                <Seg<"raw" | "gs1">
-                  aria-labelledby={payloadModeId}
-                  value={mode}
-                  onChange={setMode}
-                  options={[
-                    { value: "raw", label: "Raw URL / text" },
-                    { value: "gs1", label: "GS1 Digital Link" },
-                  ]}
-                />
-              </div>
-              <div>
-                <span id={exportFormatId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
-                  Export format
-                </span>
-                <Seg<BatchFormat>
-                  aria-labelledby={exportFormatId}
-                  value={format}
-                  onChange={setFormat}
-                  options={[
-                    { value: "svg", label: "SVG" },
-                    { value: "png", label: "PNG" },
-                    { value: "pdf", label: "PDF" },
-                    { value: "eps", label: "EPS" },
-                    { value: "svg+png", label: "SVG+PNG" },
-                  ]}
-                />
-              </div>
+        <div className="mt-5 space-y-4 rounded-[12px] border-[1.5px] border-line bg-surface2/50 p-4">
+          <div className="space-y-3">
+            <div>
+              <span id={payloadModeId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+                Payload mode
+              </span>
+              <Seg<BatchMode>
+                aria-labelledby={payloadModeId}
+                value={mode}
+                onChange={handleModeChange}
+                className="grid! grid-cols-2 gap-1 rounded-[18px]! sm:inline-flex! sm:rounded-full!"
+                options={[
+                  { value: "raw", label: "Raw URL / text" },
+                  { value: "gs1", label: "GS1 Digital Link" },
+                  { value: "vcard", label: "Contact card" },
+                  { value: "wifi", label: "Wi-Fi network" },
+                ]}
+              />
             </div>
+            <div>
+              <span id={exportFormatId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+                Export format
+              </span>
+              <Seg<BatchFormat>
+                aria-labelledby={exportFormatId}
+                value={format}
+                onChange={setFormat}
+                options={[
+                  { value: "svg", label: "SVG" },
+                  { value: "png", label: "PNG" },
+                  { value: "pdf", label: "PDF" },
+                  { value: "eps", label: "EPS" },
+                  { value: "svg+png", label: "SVG+PNG" },
+                ]}
+              />
+            </div>
+          </div>
 
-            {mode === "raw" ? (
-              <div className="grid gap-3 sm:grid-cols-3">
-                <SelectField
-                  label="Payload column"
-                  value={String(clampedCol(payloadCol))}
-                  onChange={(v) => setPayloadCol(Number(v))}
-                  options={colOptions}
-                />
-                <SelectField
-                  label="Filename column"
-                  value={filenameCol}
-                  onChange={setFilenameCol}
-                  options={optionalColOptions}
-                />
-                <SelectField
-                  label="Caption override"
-                  value={captionCol}
-                  onChange={setCaptionCol}
-                  options={optionalColOptions}
-                />
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <div>
-                  <label htmlFor={gs1DomainId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
-                    Brand website domain
-                    <span aria-hidden="true" className="text-danger">
-                      {" "}
-                      *
-                    </span>
-                  </label>
-                  <input
-                    id={gs1DomainId}
-                    value={gs1Domain}
-                    onChange={(e) => setGs1Domain(e.target.value)}
-                    placeholder="id.example.com"
-                    aria-required="true"
-                    aria-invalid={gs1DomainError ? "true" : undefined}
-                    aria-describedby={gs1DomainError ? gs1DomainErrorId : undefined}
-                    className={`w-full rounded-full border-[1.5px] bg-surface px-4 py-1.5 text-[12.5px] font-semibold text-ink shadow-brutal-sm ${
-                      gs1DomainError
-                        ? "border-danger focus:ring-2 focus:ring-danger/25"
-                        : "border-ink"
-                    }`}
-                  />
-                  {gs1DomainError && (
-                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1">
-                      <p id={gs1DomainErrorId} role="alert" className="text-[11.5px] font-bold leading-snug text-danger">
-                        {gs1DomainError}
-                      </p>
-                      {gs1DomainSuggestion && (
-                        <button
-                          type="button"
-                          onClick={() => setGs1Domain(gs1DomainSuggestion)}
-                          className="inline-flex max-w-full cursor-pointer items-center rounded-full border-[1.5px] border-ink bg-ink px-2.5 py-1 text-left font-mono text-[10.5px] font-bold break-all text-bg shadow-brutal-sm transition-colors hover:bg-ink/90 active:scale-95"
-                        >
-                          Use {gs1DomainSuggestion}
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          {parsed.headers.length > 0 && (
+            <>
+              {mode === "raw" && (
+                <div className="grid gap-3 sm:grid-cols-3">
                   <SelectField
-                    label="Product barcode (GTIN)"
-                    value={String(clampedCol(gs1GtinCol))}
-                    onChange={(v) => setGs1GtinCol(Number(v))}
+                    label="Payload column"
+                    value={String(clampedCol(payloadCol))}
+                    onChange={(v) => setPayloadCol(Number(v))}
                     options={colOptions}
                   />
                   <SelectField
-                    label="Product variant"
-                    value={gs1CpvCol}
-                    onChange={setGs1CpvCol}
-                    options={optionalColOptions}
-                  />
-                  <SelectField
-                    label="Batch or lot"
-                    value={gs1LotCol}
-                    onChange={setGs1LotCol}
-                    options={optionalColOptions}
-                  />
-                  <SelectField
-                    label="Serial number"
-                    value={gs1SerialCol}
-                    onChange={setGs1SerialCol}
-                    options={optionalColOptions}
-                  />
-                  <SelectField
-                    label="Expiry date"
-                    value={gs1ExpiryCol}
-                    onChange={setGs1ExpiryCol}
-                    options={optionalColOptions}
-                  />
-                  <SelectField
-                    label="Filename"
+                    label="Filename column"
                     value={filenameCol}
                     onChange={setFilenameCol}
                     options={optionalColOptions}
@@ -411,41 +465,235 @@ export function BatchPanel({ style }: { style: StyleState }) {
                     options={optionalColOptions}
                   />
                 </div>
-              </div>
-            )}
+              )}
 
-            <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <label className="flex cursor-pointer items-center gap-2 text-[11.5px] font-bold text-ink-dim">
-                <input
-                  type="checkbox"
-                  checked={verifyDecode && parsed.rows.length <= 50}
-                  disabled={parsed.rows.length > 50}
-                  onChange={(e) => setVerifyDecode(e.target.checked)}
-                  className="h-4 w-4 accent-[var(--t-accent)]"
-                />
-                Decode-verify every code {parsed.rows.length > 50 ? "(auto-off above 50 rows)" : "(≤ 50 rows)"}
-              </label>
+              {mode === "gs1" && (
+                <div className="space-y-3">
+                  <div>
+                    <label htmlFor={gs1DomainId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+                      Brand website domain
+                      <span aria-hidden="true" className="text-danger">
+                        {" "}
+                        *
+                      </span>
+                    </label>
+                    <input
+                      id={gs1DomainId}
+                      value={gs1Domain}
+                      onChange={(e) => setGs1Domain(e.target.value)}
+                      placeholder="id.example.com"
+                      aria-required="true"
+                      aria-invalid={gs1DomainError ? "true" : undefined}
+                      aria-describedby={gs1DomainError ? gs1DomainErrorId : undefined}
+                      className={`w-full rounded-full border-[1.5px] bg-surface px-4 py-1.5 text-[12.5px] font-semibold text-ink shadow-brutal-sm ${
+                        gs1DomainError
+                          ? "border-danger focus:ring-2 focus:ring-danger/25"
+                          : "border-ink"
+                      }`}
+                    />
+                    {gs1DomainError && (
+                      <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1">
+                        <p id={gs1DomainErrorId} role="alert" className="text-[11.5px] font-bold leading-snug text-danger">
+                          {gs1DomainError}
+                        </p>
+                        {gs1DomainSuggestion && (
+                          <button
+                            type="button"
+                            onClick={() => setGs1Domain(gs1DomainSuggestion)}
+                            className="inline-flex max-w-full cursor-pointer items-center rounded-full border-[1.5px] border-ink bg-ink px-2.5 py-1 text-left font-mono text-[10.5px] font-bold break-all text-bg shadow-brutal-sm transition-colors hover:bg-ink/90 active:scale-95"
+                          >
+                            Use {gs1DomainSuggestion}
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    <SelectField
+                      label="Product barcode (GTIN)"
+                      value={String(clampedCol(gs1GtinCol))}
+                      onChange={(v) => setGs1GtinCol(Number(v))}
+                      options={colOptions}
+                    />
+                    <SelectField
+                      label="Product variant"
+                      value={gs1CpvCol}
+                      onChange={setGs1CpvCol}
+                      options={optionalColOptions}
+                    />
+                    <SelectField
+                      label="Batch or lot"
+                      value={gs1LotCol}
+                      onChange={setGs1LotCol}
+                      options={optionalColOptions}
+                    />
+                    <SelectField
+                      label="Serial number"
+                      value={gs1SerialCol}
+                      onChange={setGs1SerialCol}
+                      options={optionalColOptions}
+                    />
+                    <SelectField
+                      label="Expiry date"
+                      value={gs1ExpiryCol}
+                      onChange={setGs1ExpiryCol}
+                      options={optionalColOptions}
+                    />
+                    <SelectField
+                      label="Filename"
+                      value={filenameCol}
+                      onChange={setFilenameCol}
+                      options={optionalColOptions}
+                    />
+                    <SelectField
+                      label="Caption override"
+                      value={captionCol}
+                      onChange={setCaptionCol}
+                      options={optionalColOptions}
+                    />
+                  </div>
+                </div>
+              )}
 
-              <div className="flex items-center gap-2">
-                {running && (
-                  <Pill
-                    variant="ghost"
-                    className="px-3.5! py-2! text-[11px]!"
-                    onClick={() => abortRef.current?.abort()}
-                  >
-                    <CircleX size={13} /> Cancel
+              {mode === "vcard" && (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <SelectField
+                    label="First name"
+                    value={vcardFirstNameCol}
+                    onChange={setVcardFirstNameCol}
+                    options={optionalColOptions}
+                  />
+                  <SelectField
+                    label="Last name"
+                    value={vcardLastNameCol}
+                    onChange={setVcardLastNameCol}
+                    options={optionalColOptions}
+                  />
+                  <SelectField
+                    label="Company"
+                    value={vcardOrgCol}
+                    onChange={setVcardOrgCol}
+                    options={optionalColOptions}
+                  />
+                  <SelectField
+                    label="Job title"
+                    value={vcardTitleCol}
+                    onChange={setVcardTitleCol}
+                    options={optionalColOptions}
+                  />
+                  <SelectField
+                    label="Phone"
+                    value={vcardPhoneCol}
+                    onChange={setVcardPhoneCol}
+                    options={optionalColOptions}
+                  />
+                  <SelectField
+                    label="Email"
+                    value={vcardEmailCol}
+                    onChange={setVcardEmailCol}
+                    options={optionalColOptions}
+                  />
+                  <SelectField
+                    label="Website"
+                    value={vcardWebsiteCol}
+                    onChange={setVcardWebsiteCol}
+                    options={optionalColOptions}
+                  />
+                  <SelectField
+                    label="Filename column"
+                    value={filenameCol}
+                    onChange={setFilenameCol}
+                    options={optionalColOptions}
+                  />
+                  <SelectField
+                    label="Caption override"
+                    value={captionCol}
+                    onChange={setCaptionCol}
+                    options={optionalColOptions}
+                  />
+                </div>
+              )}
+
+              {mode === "wifi" && (
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <SelectField
+                    label="Network name (SSID)"
+                    value={String(clampedCol(wifiSsidCol))}
+                    onChange={(v) => setWifiSsidCol(Number(v))}
+                    options={colOptions}
+                  />
+                  <SelectField
+                    label="Password"
+                    value={wifiPasswordCol}
+                    onChange={setWifiPasswordCol}
+                    options={optionalColOptions}
+                  />
+                  <SelectField
+                    label="Encryption column"
+                    value={wifiEncryptionCol}
+                    onChange={setWifiEncryptionCol}
+                    options={optionalColOptions}
+                  />
+                  <SelectField
+                    label="Default encryption"
+                    value={wifiDefaultEncryption}
+                    onChange={setWifiDefaultEncryption}
+                    options={WIFI_ENCRYPTION_OPTIONS}
+                  />
+                  <SelectField
+                    label="Hidden network"
+                    value={wifiHiddenCol}
+                    onChange={setWifiHiddenCol}
+                    options={optionalColOptions}
+                  />
+                  <SelectField
+                    label="Filename column"
+                    value={filenameCol}
+                    onChange={setFilenameCol}
+                    options={optionalColOptions}
+                  />
+                  <SelectField
+                    label="Caption override"
+                    value={captionCol}
+                    onChange={setCaptionCol}
+                    options={optionalColOptions}
+                  />
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <label className="flex cursor-pointer items-center gap-2 text-[11.5px] font-bold text-ink-dim">
+                  <input
+                    type="checkbox"
+                    checked={verifyDecode && parsed.rows.length <= 50}
+                    disabled={parsed.rows.length > 50}
+                    onChange={(e) => setVerifyDecode(e.target.checked)}
+                    className="h-4 w-4 accent-[var(--t-accent)]"
+                  />
+                  Decode-verify every code {parsed.rows.length > 50 ? "(auto-off above 50 rows)" : "(≤ 50 rows)"}
+                </label>
+
+                <div className="flex items-center gap-2">
+                  {running && (
+                    <Pill
+                      variant="ghost"
+                      className="px-3.5! py-2! text-[11px]!"
+                      onClick={() => abortRef.current?.abort()}
+                    >
+                      <CircleX size={13} /> Cancel
+                    </Pill>
+                  )}
+                  <Pill onClick={runBatch} disabled={running || parsed.rows.length === 0 || Boolean(gs1DomainError)}>
+                    <Archive size={14} />{" "}
+                    {running
+                      ? `Building ${progress.done} / ${progress.total}…`
+                      : "Build & download ZIP"}
                   </Pill>
-                )}
-                <Pill onClick={runBatch} disabled={running || parsed.rows.length === 0 || Boolean(gs1DomainError)}>
-                  <Archive size={14} />{" "}
-                  {running
-                    ? `Building ${progress.done} / ${progress.total}…`
-                    : "Build & download ZIP"}
-                </Pill>
+                </div>
               </div>
-            </div>
-          </div>
-        )}
+            </>
+          )}
+        </div>
 
         {results && (
           <div className="mt-4 overflow-hidden rounded-[12px] border-[1.5px] border-line">

@@ -10,14 +10,19 @@ import {
   createMatrix,
   renderCanvas,
   renderSVG,
+  type ECLevel,
   type QRMatrix,
 } from "./qr";
 import { renderPDF } from "./pdf";
 import { renderEPS } from "./eps";
 import {
   buildGs1DigitalLink,
+  buildPayload,
+  DEFAULT_FORMS,
   sanitizeText,
+  validateFields,
   validateGs1Fields,
+  type FormState,
 } from "./payloads";
 import {
   clampExportPx,
@@ -144,8 +149,11 @@ function csvCell(value: string): string {
   return safe;
 }
 
+export type BatchMode = "raw" | "gs1" | "vcard" | "wifi";
+export type WifiEncryption = "WPA" | "WEP" | "nopass";
+
 export interface BatchMapping {
-  mode: "raw" | "gs1";
+  mode: BatchMode;
   payloadCol: number;
   filenameCol: number | null;
   captionCol: number | null;
@@ -155,6 +163,18 @@ export interface BatchMapping {
   gs1LotCol?: number | null;
   gs1SerialCol?: number | null;
   gs1ExpiryCol?: number | null;
+  vcardFirstNameCol?: number | null;
+  vcardLastNameCol?: number | null;
+  vcardOrgCol?: number | null;
+  vcardTitleCol?: number | null;
+  vcardPhoneCol?: number | null;
+  vcardEmailCol?: number | null;
+  vcardWebsiteCol?: number | null;
+  wifiSsidCol?: number | null;
+  wifiPasswordCol?: number | null;
+  wifiEncryptionCol?: number | null;
+  wifiHiddenCol?: number | null;
+  wifiDefaultEncryption?: WifiEncryption;
 }
 
 export interface BatchRowResult {
@@ -173,7 +193,219 @@ interface BatchRunOptions {
   onProgress?: (done: number, total: number) => void;
 }
 
-export function resolveRowPayload(row: string[], mapping: BatchMapping): { ok: true; payload: string } | { ok: false; error: string } {
+/** Normalizes a Wi-Fi encryption cell (`wpa`, `wpa2`, `wep`, `nopass`, `none`, `open`)
+ *  with safe fallback when blank or unrecognized. */
+export function normalizeWifiEncryption(
+  raw: string | undefined,
+  fallback: WifiEncryption = "WPA",
+): WifiEncryption {
+  const clean = sanitizeText(raw ?? "").trim().toLowerCase();
+  if (!clean) return fallback;
+  if (
+    clean === "wpa" ||
+    clean === "wpa2" ||
+    clean === "wpa3" ||
+    clean === "wpa/wpa2" ||
+    clean === "wpa2/wpa3"
+  ) {
+    return "WPA";
+  }
+  if (clean === "wep") return "WEP";
+  if (clean === "nopass" || clean === "none" || clean === "open" || clean === "unsecured") {
+    return "nopass";
+  }
+  return fallback;
+}
+
+/** Normalizes a Wi-Fi hidden-SSID boolean cell (`true`, `1`, `yes`). */
+export function normalizeWifiHidden(raw: string | undefined): boolean {
+  const clean = sanitizeText(raw ?? "").trim().toLowerCase();
+  return clean === "true" || clean === "1" || clean === "yes" || clean === "y" || clean === "hidden";
+}
+
+function normalizeHeaderKey(header: string): string {
+  return header
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+}
+
+function findHeaderIndex(
+  normalizedHeaders: string[],
+  aliases: readonly string[],
+  exclude?: ReadonlySet<number>,
+): number | null {
+  for (const alias of aliases) {
+    const idx = normalizedHeaders.findIndex((h, i) => h === alias && !exclude?.has(i));
+    if (idx !== -1) return idx;
+  }
+  return null;
+}
+
+const CAPTION_ALIASES = ["caption", "frame_text", "frame", "label", "cta", "tagline", "footer"] as const;
+const FILENAME_ALIASES = ["filename", "file_name", "file", "slug", "sku", "id", "code"] as const;
+const RAW_PAYLOAD_ALIASES = ["url", "link", "payload", "text", "value", "content", "data", "qr", "destination"] as const;
+
+const GS1_GTIN_ALIASES = ["gtin", "gtin14", "gtin13", "gtin12", "gtin8", "ean", "upc", "barcode"] as const;
+const GS1_CPV_ALIASES = ["variant", "cpv", "product_variant", "ai22", "22"] as const;
+const GS1_LOT_ALIASES = ["lot", "batch", "batch_lot", "lot_number", "ai10", "10"] as const;
+const GS1_SERIAL_ALIASES = ["serial", "serial_number", "sn", "ai21", "21"] as const;
+const GS1_EXPIRY_ALIASES = ["expiry", "exp", "expiration", "expiry_date", "expiration_date", "best_before", "ai17", "17"] as const;
+
+const VCARD_FIRST_NAME_ALIASES = [
+  "first_name",
+  "firstname",
+  "first",
+  "given_name",
+  "givenname",
+  "fname",
+  "name",
+  "full_name",
+  "fullname",
+  "contact_name",
+] as const;
+const VCARD_LAST_NAME_ALIASES = ["last_name", "lastname", "last", "surname", "family_name", "familyname", "lname"] as const;
+const VCARD_ORG_ALIASES = ["org", "organization", "organisation", "company", "company_name", "business", "employer"] as const;
+const VCARD_TITLE_ALIASES = ["title", "job_title", "jobtitle", "role", "position", "designation"] as const;
+const VCARD_PHONE_ALIASES = ["phone", "tel", "telephone", "mobile", "cell", "phone_number", "phonenumber"] as const;
+const VCARD_EMAIL_ALIASES = ["email", "e_mail", "email_address", "emailaddress", "mail"] as const;
+const VCARD_WEBSITE_ALIASES = ["website", "web", "url", "site", "homepage", "link"] as const;
+
+const WIFI_SSID_ALIASES = ["ssid", "network", "network_name", "wifi", "wifi_name", "wi_fi", "wi_fi_name", "name"] as const;
+const WIFI_PASSWORD_ALIASES = ["password", "pass", "passphrase", "psk", "key", "pwd", "wifi_password", "wi_fi_password"] as const;
+const WIFI_ENCRYPTION_ALIASES = ["encryption", "security", "auth", "type", "enc", "wifi_security", "wi_fi_security", "protocol"] as const;
+const WIFI_HIDDEN_ALIASES = ["hidden", "is_hidden", "hidden_ssid", "broadcast"] as const;
+
+/** Auto-detects CSV/TSV column mappings for the active batch payload mode. */
+export function detectBatchMapping(
+  headers: string[],
+  mode: BatchMode,
+  opts?: { gs1Domain?: string; wifiDefaultEncryption?: WifiEncryption },
+): BatchMapping {
+  const norm = headers.map(normalizeHeaderKey);
+  const captionCol = findHeaderIndex(norm, CAPTION_ALIASES);
+  const explicitFilenameCol = findHeaderIndex(norm, FILENAME_ALIASES);
+
+  const base: BatchMapping = {
+    mode,
+    payloadCol: headers.length > 1 ? 1 : 0,
+    filenameCol: explicitFilenameCol,
+    captionCol,
+    gs1Domain: opts?.gs1Domain ?? "id.example.com",
+    wifiDefaultEncryption: opts?.wifiDefaultEncryption ?? "WPA",
+  };
+
+  if (mode === "vcard") {
+    const used = new Set<number>();
+    const claim = (aliases: readonly string[]): number | null => {
+      const idx = findHeaderIndex(norm, aliases, used);
+      if (idx !== null) used.add(idx);
+      return idx;
+    };
+    let vcardFirstNameCol = claim(VCARD_FIRST_NAME_ALIASES);
+    const vcardLastNameCol = claim(VCARD_LAST_NAME_ALIASES);
+    const vcardOrgCol = claim(VCARD_ORG_ALIASES);
+    const vcardTitleCol = claim(VCARD_TITLE_ALIASES);
+    const vcardPhoneCol = claim(VCARD_PHONE_ALIASES);
+    const vcardEmailCol = claim(VCARD_EMAIL_ALIASES);
+    const vcardWebsiteCol = claim(VCARD_WEBSITE_ALIASES);
+
+    if (vcardFirstNameCol === null && vcardLastNameCol === null && headers.length > 0) {
+      vcardFirstNameCol = 0;
+    }
+
+    return {
+      ...base,
+      payloadCol: vcardFirstNameCol ?? vcardLastNameCol ?? 0,
+      filenameCol: explicitFilenameCol ?? vcardFirstNameCol ?? vcardLastNameCol,
+      vcardFirstNameCol,
+      vcardLastNameCol,
+      vcardOrgCol,
+      vcardTitleCol,
+      vcardPhoneCol,
+      vcardEmailCol,
+      vcardWebsiteCol,
+    };
+  }
+
+  if (mode === "wifi") {
+    const used = new Set<number>();
+    const claim = (aliases: readonly string[]): number | null => {
+      const idx = findHeaderIndex(norm, aliases, used);
+      if (idx !== null) used.add(idx);
+      return idx;
+    };
+    const wifiSsidCol = claim(WIFI_SSID_ALIASES) ?? 0;
+    used.add(wifiSsidCol);
+    const wifiPasswordCol = claim(WIFI_PASSWORD_ALIASES);
+    const wifiEncryptionCol = claim(WIFI_ENCRYPTION_ALIASES);
+    const wifiHiddenCol = claim(WIFI_HIDDEN_ALIASES);
+
+    return {
+      ...base,
+      payloadCol: wifiSsidCol,
+      filenameCol: explicitFilenameCol ?? wifiSsidCol,
+      wifiSsidCol,
+      wifiPasswordCol,
+      wifiEncryptionCol,
+      wifiHiddenCol,
+    };
+  }
+
+  if (mode === "gs1") {
+    const used = new Set<number>();
+    const claim = (aliases: readonly string[]): number | null => {
+      const idx = findHeaderIndex(norm, aliases, used);
+      if (idx !== null) used.add(idx);
+      return idx;
+    };
+    const gs1GtinCol = claim(GS1_GTIN_ALIASES) ?? 0;
+    used.add(gs1GtinCol);
+    const gs1CpvCol = claim(GS1_CPV_ALIASES);
+    const gs1LotCol = claim(GS1_LOT_ALIASES);
+    const gs1SerialCol = claim(GS1_SERIAL_ALIASES);
+    const gs1ExpiryCol = claim(GS1_EXPIRY_ALIASES);
+
+    return {
+      ...base,
+      payloadCol: gs1GtinCol,
+      filenameCol: explicitFilenameCol ?? gs1SerialCol ?? gs1GtinCol,
+      gs1GtinCol,
+      gs1CpvCol,
+      gs1LotCol,
+      gs1SerialCol,
+      gs1ExpiryCol,
+    };
+  }
+
+  // raw mode
+  const detectedPayload = findHeaderIndex(norm, RAW_PAYLOAD_ALIASES);
+  const payloadCol = detectedPayload ?? (headers.length > 1 ? 1 : 0);
+  const rawFilenameCol =
+    explicitFilenameCol !== null && explicitFilenameCol !== payloadCol
+      ? explicitFilenameCol
+      : headers.length > 1 && payloadCol !== 0
+        ? 0
+        : null;
+
+  return {
+    ...base,
+    payloadCol,
+    filenameCol: rawFilenameCol,
+  };
+}
+
+function readOptionalCell(row: string[], col: number | null | undefined): string {
+  if (col === null || col === undefined) return "";
+  return sanitizeText(row[col] ?? "").trim();
+}
+
+export function resolveRowPayload(
+  row: string[],
+  mapping: BatchMapping,
+  ec: ECLevel = "L",
+): { ok: true; payload: string } | { ok: false; error: string } {
   if (mapping.mode === "gs1") {
     const gs1 = {
       domain: (mapping.gs1Domain ?? "").trim(),
@@ -188,9 +420,76 @@ export function resolveRowPayload(row: string[], mapping: BatchMapping): { ok: t
     return { ok: true, payload: buildGs1DigitalLink(gs1) };
   }
 
+  if (mapping.mode === "vcard") {
+    const form: FormState = {
+      ...DEFAULT_FORMS,
+      vcard: {
+        firstName: readOptionalCell(row, mapping.vcardFirstNameCol),
+        lastName: readOptionalCell(row, mapping.vcardLastNameCol),
+        org: readOptionalCell(row, mapping.vcardOrgCol),
+        title: readOptionalCell(row, mapping.vcardTitleCol),
+        phone: readOptionalCell(row, mapping.vcardPhoneCol),
+        email: readOptionalCell(row, mapping.vcardEmailCol),
+        website: readOptionalCell(row, mapping.vcardWebsiteCol),
+      },
+    };
+    const validation = validateFields("vcard", form, ec);
+    if (validation.errors.length > 0) {
+      return { ok: false, error: validation.errors[0] };
+    }
+    return { ok: true, payload: buildPayload("vcard", form) };
+  }
+
+  if (mapping.mode === "wifi") {
+    const ssidCol = mapping.wifiSsidCol === undefined ? mapping.payloadCol : mapping.wifiSsidCol;
+    const ssid = readOptionalCell(row, ssidCol);
+    const password =
+      mapping.wifiPasswordCol !== null && mapping.wifiPasswordCol !== undefined
+        ? sanitizeText(row[mapping.wifiPasswordCol] ?? "")
+        : "";
+    const encryptionRaw =
+      mapping.wifiEncryptionCol !== null && mapping.wifiEncryptionCol !== undefined
+        ? row[mapping.wifiEncryptionCol]
+        : undefined;
+    const hiddenRaw =
+      mapping.wifiHiddenCol !== null && mapping.wifiHiddenCol !== undefined
+        ? row[mapping.wifiHiddenCol]
+        : undefined;
+    const form: FormState = {
+      ...DEFAULT_FORMS,
+      wifi: {
+        ssid,
+        password,
+        encryption: normalizeWifiEncryption(encryptionRaw, mapping.wifiDefaultEncryption ?? "WPA"),
+        hidden: normalizeWifiHidden(hiddenRaw),
+      },
+    };
+    const validation = validateFields("wifi", form, ec);
+    if (validation.errors.length > 0) {
+      return { ok: false, error: validation.errors[0] };
+    }
+    return { ok: true, payload: buildPayload("wifi", form) };
+  }
+
   const raw = sanitizeText(row[mapping.payloadCol] ?? "").trim();
   if (!raw) return { ok: false, error: "Empty payload cell" };
   return { ok: true, payload: raw };
+}
+
+function getRowErrorIdentifier(row: string[], mapping: BatchMapping): string {
+  if (mapping.mode === "gs1") {
+    return row[mapping.gs1GtinCol ?? mapping.payloadCol] ?? "";
+  }
+  if (mapping.mode === "vcard") {
+    const first = readOptionalCell(row, mapping.vcardFirstNameCol);
+    const last = readOptionalCell(row, mapping.vcardLastNameCol);
+    return [first, last].filter(Boolean).join(" ");
+  }
+  if (mapping.mode === "wifi") {
+    const ssidCol = mapping.wifiSsidCol === undefined ? mapping.payloadCol : mapping.wifiSsidCol;
+    return ssidCol !== null ? (row[ssidCol] ?? "") : "";
+  }
+  return row[mapping.payloadCol] ?? "";
 }
 
 const YIELD_SLICE_MS = 14;
@@ -537,14 +836,12 @@ export async function generateBatchZip(
       }
       usedLower.add(filename.toLowerCase());
 
-      const resolved = resolveRowPayload(row, mapping);
+      const resolved = resolveRowPayload(row, mapping, style.ec);
       if (!resolved.ok) {
-        const errorCol =
-          mapping.mode === "gs1" ? (mapping.gs1GtinCol ?? mapping.payloadCol) : mapping.payloadCol;
         results.push({
           index: rowIndex,
           filename,
-          payload: row[errorCol] ?? "",
+          payload: getRowErrorIdentifier(row, mapping),
           status: "error",
           decoded: "skipped",
           error: resolved.error,

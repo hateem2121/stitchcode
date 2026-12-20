@@ -193,4 +193,105 @@ describe("BatchPanel component", () => {
     expect(screen.queryByRole("button", { name: /^Use /i })).not.toBeInTheDocument();
     expect(buildBtn).toBeDisabled();
   });
+
+  it("supports Contact card mode with Sample vCard CSV, auto-mapped columns, and partial validation reporting", async () => {
+    const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:batch-vcard");
+    const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+
+    render(
+      <ToastProvider>
+        <BatchPanel style={DEFAULT_STYLE} />
+      </ToastProvider>,
+    );
+
+    const vcardRadio = screen.getByRole("radio", { name: "Contact card" });
+    fireEvent.click(vcardRadio);
+    expect(vcardRadio).toHaveAttribute("aria-checked", "true");
+
+    // Sample CSV button adapts to vCard mode and downloads template
+    const sampleBtn = screen.getByRole("button", { name: /Sample vCard CSV/i });
+    fireEvent.click(sampleBtn);
+    expect(createUrlSpy).toHaveBeenCalledTimes(1);
+
+    // Load 3-row demo loads vCard demo and auto-maps all vCard selects
+    fireEvent.click(screen.getByRole("button", { name: /Load 3-row demo/i }));
+    expect(screen.getByText(/3 rows ready/i)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "First name" })).toHaveTextContent("1 · first_name");
+    expect(screen.getByRole("combobox", { name: "Last name" })).toHaveTextContent("2 · last_name");
+    expect(screen.getByRole("combobox", { name: "Company" })).toHaveTextContent("3 · org");
+    expect(screen.getByRole("combobox", { name: "Job title" })).toHaveTextContent("4 · title");
+    expect(screen.getByRole("combobox", { name: "Phone" })).toHaveTextContent("5 · phone");
+    expect(screen.getByRole("combobox", { name: "Email" })).toHaveTextContent("6 · email");
+    expect(screen.getByRole("combobox", { name: "Website" })).toHaveTextContent("7 · website");
+
+    // Paste CSV with 1 valid row and 2 invalid rows (missing name + bad email)
+    const mixedVcardCsv = [
+      "first_name,last_name,org,title,phone,email,website",
+      "Ada,Lovelace,Code Club,Inventor,+442079460000,ada@codeclub.io,https://codeclub.io",
+      ",,No Name Inc,Engineer,,noname@example.com,",
+      "Grace,Hopper,Naval Lab,Admiral,,not-an-email,",
+    ].join("\n");
+    fireEvent.change(screen.getByLabelText(/CSV or TSV batch input/i), {
+      target: { value: mixedVcardCsv },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Build & download ZIP/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/1 of 3 generated/i)).toBeInTheDocument();
+      expect(screen.getByText(/Add at least a first or last name/i)).toBeInTheDocument();
+      expect(screen.getByText(/The contact email looks invalid/i)).toBeInTheDocument();
+    });
+
+    createUrlSpy.mockRestore();
+    revokeUrlSpy.mockRestore();
+  });
+
+  it("supports Wi-Fi network mode with Sample Wi-Fi CSV, auto-mapped columns, and validation errors", async () => {
+    const createUrlSpy = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:batch-wifi");
+    const revokeUrlSpy = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+
+    render(
+      <ToastProvider>
+        <BatchPanel style={DEFAULT_STYLE} />
+      </ToastProvider>,
+    );
+
+    const wifiRadio = screen.getByRole("radio", { name: "Wi-Fi network" });
+    fireEvent.click(wifiRadio);
+    expect(wifiRadio).toHaveAttribute("aria-checked", "true");
+
+    const sampleBtn = screen.getByRole("button", { name: /Sample Wi-Fi CSV/i });
+    fireEvent.click(sampleBtn);
+    expect(createUrlSpy).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /Load 3-row demo/i }));
+    expect(screen.getByText(/3 rows ready/i)).toBeInTheDocument();
+    expect(screen.getByRole("combobox", { name: "Network name (SSID)" })).toHaveTextContent("1 · ssid");
+    expect(screen.getByRole("combobox", { name: "Password" })).toHaveTextContent("2 · password");
+    expect(screen.getByRole("combobox", { name: "Encryption column" })).toHaveTextContent("3 · encryption");
+    expect(screen.getByRole("combobox", { name: "Default encryption" })).toHaveTextContent("WPA / WPA2");
+    expect(screen.getByRole("combobox", { name: "Hidden network" })).toHaveTextContent("4 · hidden");
+
+    // Paste CSV with valid WPA, valid open network, missing password, and empty SSID
+    const mixedWifiCsv = [
+      "ssid,password,encryption,hidden",
+      "Suite-101,SunnyStay2027,WPA,false",
+      "Lobby-Open,,open,false",
+      "Suite-102,,WPA,false",
+      ",Secret123,WPA,false",
+    ].join("\n");
+    fireEvent.change(screen.getByLabelText(/CSV or TSV batch input/i), {
+      target: { value: mixedWifiCsv },
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /Build & download ZIP/i }));
+    await waitFor(() => {
+      expect(screen.getByText(/2 of 4 generated/i)).toBeInTheDocument();
+      expect(screen.getByText(/Password required for WPA \/ WEP/i)).toBeInTheDocument();
+      expect(screen.getByText(/Network name \(SSID\) is required/i)).toBeInTheDocument();
+    });
+
+    createUrlSpy.mockRestore();
+    revokeUrlSpy.mockRestore();
+  });
 });
