@@ -415,6 +415,75 @@ describe("qr.ts", () => {
       expect(grid.length).toBe(25);
     });
 
+    it("deduplicates concurrent in-flight loadLogoRgba calls with identical (src, N, bg)", async () => {
+      const src = "data:image/png;base64,CONCURRENT_SHARED_LOGO";
+      let canvasAllocations = 0;
+      const origCreateElement = document.createElement.bind(document);
+      vi.spyOn(document, "createElement").mockImplementation(((tagName: string) => {
+        if (tagName.toLowerCase() !== "canvas") return origCreateElement(tagName);
+        canvasAllocations++;
+        let lastSrc = "";
+        let lastBg = "#ffffff";
+        const canvas = {
+          width: 0,
+          height: 0,
+          getContext: () => ({
+            set fillStyle(v: string) {
+              lastBg = v;
+            },
+            get fillStyle() {
+              return lastBg;
+            },
+            imageSmoothingEnabled: true,
+            imageSmoothingQuality: "high",
+            fillRect: vi.fn(),
+            drawImage: (img: { src?: string }) => {
+              lastSrc = img.src ?? "";
+            },
+            getImageData: (_x: number, _y: number, w: number) => {
+              getImageDataCount++;
+              return { data: syntheticRgba(lastSrc, w, lastBg) };
+            },
+          }),
+        };
+        return canvas as unknown as HTMLCanvasElement;
+      }) as typeof document.createElement);
+
+      const results = await Promise.all(
+        Array.from({ length: 12 }, (_, i) =>
+          logoToGrid(src, 9, 0.45 + (i % 3) * 0.05, "#ffffff", i % 2 === 0 ? "dither" : "ordered", {
+            res: 3,
+          }),
+        ),
+      );
+
+      expect(imageDecodeCount).toBe(1);
+      expect(canvasAllocations).toBe(1);
+      expect(getImageDataCount).toBe(1);
+      for (const grid of results) {
+        expect(grid.length).toBe(27 * 27);
+      }
+    });
+
+    it("evicts rejected in-flight rgbaCache promises so concurrent failures can retry", async () => {
+      const src = "data:image/png;base64,CONCURRENT_FLAKY";
+      failNextImage = true;
+
+      const settled = await Promise.allSettled([
+        logoToGrid(src, 7, 0.5, "#ffffff", "crisp"),
+        logoToGrid(src, 7, 0.5, "#ffffff", "crisp"),
+      ]);
+      expect(settled.every((r) => r.status === "rejected")).toBe(true);
+      expect(imageDecodeCount).toBe(1);
+      expect(getImageDataCount).toBe(0);
+
+      // Next call must not receive the stale rejected promise
+      const retryGrid = await logoToGrid(src, 7, 0.5, "#ffffff", "crisp");
+      expect(imageDecodeCount).toBe(2);
+      expect(getImageDataCount).toBe(1);
+      expect(retryGrid.length).toBe(49);
+    });
+
     it("produces bit-for-bit identical grids to the baseline algorithm across dither, ordered, and crisp modes without mutating cached RGBA", () => {
       const N = 21;
       const rgba = syntheticRgba("baseline-check", N, "#f0eedf");
