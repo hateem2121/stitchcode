@@ -13,7 +13,7 @@ import { createPortal } from "react-dom";
 import { motion, AnimatePresence, type HTMLMotionProps } from "motion/react";
 import { Select as RadixSelect, Tooltip as RadixTooltip } from "radix-ui";
 import { Check, ChevronDown, Info, TriangleAlert, CircleCheck, X } from "lucide-react";
-import { isValidHex } from "../lib/qr";
+import { normalizeHexColor } from "../lib/qr";
 import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
 
 /* ------------------------------------------------------------------ */
@@ -496,7 +496,7 @@ export function ColorField({
         >
           <input
             type="color"
-            value={isValidHex(value) ? (value.startsWith("#") ? value : `#${value}`) : "#000000"}
+            value={normalizeHexColor(value) ?? "#000000"}
             onChange={(e) => onChange(e.target.value)}
             className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
             aria-label={`${label} colour picker`}
@@ -506,10 +506,10 @@ export function ColorField({
           value={text}
           onChange={(e) => {
             setText(e.target.value);
-            if (isValidHex(e.target.value)) {
+            const normalized = normalizeHexColor(e.target.value);
+            if (normalized) {
               /* canonicalise to #rrggbb so SVG fill / canvas fillStyle stay valid */
-              const h = e.target.value.replace(/^#/, "").toLowerCase();
-              onChange(`#${h.length === 3 ? h.split("").map((c) => c + c).join("") : h}`);
+              onChange(normalized);
             }
           }}
           onBlur={() => setText(value)}

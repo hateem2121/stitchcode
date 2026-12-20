@@ -25,6 +25,31 @@ describe("ColorField focus-visible accessibility", () => {
 
     expect(hexInput.className).not.toContain("outline-none");
   });
+
+  it("normalizes 3-char and trimmed hex inputs, formats native picker value, and skips onChange for invalid input", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<ColorField label="Code colour" value="#abc" onChange={onChange} />);
+
+    const colorInput = screen.getByLabelText("Code colour colour picker") as HTMLInputElement;
+    const hexInput = screen.getByLabelText("Code colour hex value") as HTMLInputElement;
+
+    // 3-char value is expanded to #rrggbb for native color input
+    expect(colorInput.value).toBe("#aabbcc");
+
+    // Typing a trimmed 3-char hex emits normalized 6-char lowercase hex
+    fireEvent.change(hexInput, { target: { value: "  #F0A  " } });
+    expect(onChange).toHaveBeenCalledWith("#ff00aa");
+
+    // Partial/invalid typing does not emit onChange
+    onChange.mockClear();
+    fireEvent.change(hexInput, { target: { value: "#12" } });
+    fireEvent.change(hexInput, { target: { value: "not-hex" } });
+    expect(onChange).not.toHaveBeenCalled();
+
+    // Invalid prop value falls back to #000000 on native color input
+    rerender(<ColorField label="Code colour" value="invalid" onChange={onChange} />);
+    expect(colorInput.value).toBe("#000000");
+  });
 });
 
 describe("Seg component", () => {
