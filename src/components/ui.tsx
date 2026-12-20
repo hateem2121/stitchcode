@@ -374,9 +374,13 @@ export function Seg<T extends string>({
     }
   };
 
+  const compactWrap = options.length > 3;
+
   return (
     <div
-      className={`inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1 ${className}`}
+      className={`flex w-full max-w-full flex-wrap items-stretch gap-0.5 border-[1.5px] border-ink bg-surface2 p-1 sm:flex-nowrap sm:gap-0 sm:rounded-full ${
+        compactWrap ? "rounded-[18px]" : "rounded-[20px]"
+      } ${className}`}
       role="radiogroup"
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
@@ -396,7 +400,11 @@ export function Seg<T extends string>({
             tabIndex={active ? 0 : -1}
             title={o.title}
             onClick={() => onChange(o.value)}
-            className={`relative flex-1 rounded-full px-2 py-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.05em] transition-colors ${
+            className={`relative min-w-0 rounded-full py-1.5 font-extrabold uppercase leading-tight tracking-[0.04em] transition-colors sm:flex-1 sm:px-2 sm:text-[11.5px] sm:tracking-[0.05em] ${
+              compactWrap
+                ? "flex-auto px-2 text-[10.5px]"
+                : "flex-1 px-2 text-[11px]"
+            } ${
               active ? "text-bg" : "text-ink-dim hover:text-ink"
             }`}
           >
@@ -407,7 +415,7 @@ export function Seg<T extends string>({
                 transition={{ type: "spring", stiffness: 500, damping: 32 }}
               />
             )}
-            <span className="relative z-10 flex items-center justify-center gap-1">{o.label}</span>
+            <span className="relative z-10 flex items-center justify-center gap-1 text-center">{o.label}</span>
           </button>
         );
       })}

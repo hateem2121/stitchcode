@@ -488,10 +488,13 @@ describe("App component & progressive disclosure", () => {
     expect(status).toHaveTextContent(/fix errors/i);
     expect(status).toHaveClass("text-danger");
 
-    // Switching to Batch CSV hides the single-code mobile preview bar
+    // Switching to Batch CSV keeps the mobile preview bar mounted in sample-row proof mode
     await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
     await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
-    expect(screen.queryByTestId("mobile-preview-bar")).not.toBeInTheDocument();
+    const batchBar = screen.getByTestId("mobile-preview-bar");
+    expect(batchBar).toBeInTheDocument();
+    expect(batchBar).toHaveTextContent(/Sample row preview/i);
+    expect(screen.getByRole("button", { name: /jump to live qr proof/i })).toBeInTheDocument();
   }, 15_000);
 
   it("switches between Single code and Batch CSV without .reveal wrappers and positions loupe with translate3d", async () => {
@@ -788,4 +791,68 @@ describe("App component & progressive disclosure", () => {
       expect(bgInput.value).toBe("#ffffff");
     });
   }, 15_000);
+
+  it("mounts sticky live proof and mobile bar in Print Pro Batch CSV mode, switches sample rows, applies caption overrides, and surfaces row errors", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    // Enter Print Pro -> Batch CSV
+    await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
+    await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
+
+    // Empty CSV falls back cleanly to a sample placeholder QR preview
+    expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent(/Sample preview/i);
+    expect(screen.getByTestId("mobile-preview-bar")).toHaveTextContent(/Sample row preview/i);
+    expect(screen.getByTestId("preview-batch-footer")).toBeInTheDocument();
+    expect(screen.queryByTestId("preview-export-dock")).not.toBeInTheDocument();
+    expect(screen.getByRole("img", { name: /Live QR code preview on white paper/i })).toBeInTheDocument();
+
+    // Load 3-row demo: previews Row 1 automatically with its caption override
+    await user.click(screen.getByRole("button", { name: /Load 3-row demo/i }));
+    expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent("Row 1 of 3 · TEE-BLK-S");
+    expect(screen.getByTestId("batch-row-caption")).toHaveTextContent("SCAN FOR CARE");
+    expect(screen.getByTestId("mobile-preview-bar")).toHaveTextContent("Row 1 of 3 · TEE-BLK-S");
+
+    // Enable Bottom frame in StylePanel and verify row caption renders live in the QR SVG
+    await user.click(screen.getByRole("radio", { name: "Bottom" }));
+    const qrPreview = screen.getByRole("img", { name: /Live QR code preview on white paper/i });
+    expect(qrPreview.innerHTML).toContain("SCAN FOR CARE");
+
+    // Step to Row 2 and Row 3: caption override and payload update live
+    await user.click(screen.getByRole("button", { name: "Next sample row" }));
+    expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent("Row 2 of 3 · TEE-BLK-M");
+    expect(qrPreview).toHaveAttribute(
+      "aria-label",
+      expect.stringContaining("https://example.com/tag/TEE-BLK-M"),
+    );
+
+    await user.click(screen.getByRole("button", { name: "Next sample row" }));
+    expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent("Row 3 of 3 · HOODIE-OLV-L");
+    expect(screen.getByTestId("batch-row-caption")).toHaveTextContent("AUTHENTICITY");
+    expect(qrPreview.innerHTML).toContain("AUTHENTICITY");
+
+    // Load GS1 hangtag demo: resets to Row 1 and encodes GS1 Digital Link URI
+    await user.click(screen.getByRole("button", { name: /GS1 hangtag demo/i }));
+    expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent("Row 1 of 3 · SN0001");
+    expect(qrPreview).toHaveAttribute(
+      "aria-label",
+      expect.stringContaining("https://id.example.com/01/09506000134352/22/AW26/10/LOT42/21/SN0001"),
+    );
+
+    // Inject an invalid GS1 row (impossible date) and step to it — preview surfaces the row error cleanly
+    const csvWithBadRow = [
+      "gtin,variant,lot,serial,expiry,caption",
+      "9506000134352,AW26,LOT42,SN0001,2028-02-29,SCAN HANGTAG",
+      "9506000134352,AW26,LOT42,SN0002,2027-02-30,SCAN HANGTAG",
+    ].join("\n");
+    fireEvent.change(screen.getByLabelText(/CSV or TSV batch input/i), {
+      target: { value: csvWithBadRow },
+    });
+    await user.click(screen.getByRole("button", { name: "Next sample row" }));
+    expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent("Row 2 of 2 · SN0002");
+    expect(screen.getByText(/Fix row 2 \(SN0002\) to generate this code/i)).toBeInTheDocument();
+    expect(screen.getByText(/valid calendar date/i)).toBeInTheDocument();
+    expect(screen.getByTestId("mobile-preview-status")).toHaveTextContent(/fix errors/i);
+  }, 20_000);
 });
