@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { FAQ, Anatomy } from "./Sections";
+import { Checklist, FAQ, Anatomy } from "./Sections";
 
 const FAQ_ANSWERS = [
   /Everything happens right in your browser/,
@@ -104,5 +104,14 @@ describe("Anatomy component", () => {
     for (const pattern of ANATOMY_DESCRIPTIONS) {
       expect(screen.getByText(pattern)).toBeInTheDocument();
     }
+  });
+});
+
+describe("Checklist component", () => {
+  it("styles the scannable. badge with bg-accent and text-accent-ink", () => {
+    render(<Checklist />);
+    const badge = screen.getByText("scannable.");
+    expect(badge).toHaveClass("bg-accent", "text-accent-ink");
+    expect(badge).not.toHaveClass("text-ink");
   });
 });

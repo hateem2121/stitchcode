@@ -14,6 +14,7 @@ import {
 import { renderPDF } from "../lib/pdf";
 import { renderEPS } from "../lib/eps";
 import {
+  checkerboardClass,
   clampExportPx,
   clampPrintWidthMm,
   exportMargin,
@@ -517,7 +518,7 @@ export function PreviewPanel({
         {/* QR viewport on substrate */}
         <div
           className={`scan-sweep relative mx-5 mt-3 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-5 pb-4 pt-2.5 ${
-            showCheckerboard ? "bg-checkerboard" : sub.cls
+            showCheckerboard ? checkerboardClass(style.fg) : sub.cls
           }`}
         >
           <div className="relative z-[2] mb-2 flex w-full items-center justify-between gap-2">
@@ -557,7 +558,7 @@ export function PreviewPanel({
                 <div
                   data-testid="qr-loupe-lens"
                   className={`pointer-events-none absolute left-0 top-0 z-20 h-[132px] w-[132px] overflow-hidden rounded-full border-[1.5px] border-ink shadow-brutal ${
-                    showCheckerboard ? "bg-checkerboard" : ""
+                    showCheckerboard ? checkerboardClass(style.fg) : ""
                   }`}
                   style={
                     showCheckerboard
@@ -991,7 +992,7 @@ function PrintSheet({
   /* Radix Dialog: real focus trap + focus restore + Escape handling */
   return (
     <RadixDialog.Portal>
-      <RadixDialog.Overlay className="print-backdrop fixed inset-0 z-[100] bg-ink/70 backdrop-blur-[2px]" />
+      <RadixDialog.Overlay className="print-backdrop fixed inset-0 z-[100] bg-scrim backdrop-blur-[2px]" />
       <RadixDialog.Content
         onClick={(e) => {
           if (e.target === e.currentTarget) onOpenChange(false);

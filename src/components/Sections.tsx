@@ -53,7 +53,7 @@ export function Checklist() {
             Six rules that keep
             <br />
             every code{" "}
-            <span className="whitespace-nowrap bg-accent px-2 text-ink shadow-brutal-sm">
+            <span className="whitespace-nowrap bg-accent px-2 text-accent-ink shadow-brutal-sm">
               scannable.
             </span>
           </h2>

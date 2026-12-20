@@ -36,6 +36,10 @@
   --color-warn-inv: var(--t-warn-inv);
   --color-danger-inv: var(--t-danger-inv);
   --color-info-inv: var(--t-info-inv);
+  --color-scrim: var(--t-scrim);
+  --color-footer-bg: var(--t-footer-bg);
+  --color-footer-ink: var(--t-footer-ink);
+  --color-footer-accent: var(--t-footer-accent);
 
   --font-display: "Inter Variable", "Inter", system-ui, sans-serif;
   --font-body: "Inter Variable", "Inter", system-ui, sans-serif;
@@ -70,8 +74,14 @@
   --t-warn-inv: #fbbf24;
   --t-danger-inv: #f87171;
   --t-info-inv: var(--t-accent);
-  --t-checker-a: #e7e5dc;
-  --t-checker-b: #f7f6f1;
+  --t-scrim: color-mix(in srgb, var(--t-ink) 70%, transparent);
+  --t-footer-bg: var(--t-ink);
+  --t-footer-ink: var(--t-bg);
+  --t-footer-accent: var(--t-accent);
+  --t-checker-light-a: #e7e5dc;
+  --t-checker-light-b: #f7f6f1;
+  --t-checker-dark-a: #2a2d35;
+  --t-checker-dark-b: #363a45;
 }
 
 /* ---------------------- 1 · Comelea Alpine (default) ---------------- */
@@ -183,8 +193,10 @@
   --t-warn-inv: #92400e;
   --t-danger-inv: #b91c1c;
   --t-info-inv: #c23616;
-  --t-checker-a: #2a2d35;
-  --t-checker-b: #363a45;
+  --t-scrim: rgba(7, 8, 10, 0.78);
+  --t-footer-bg: #0b0c0e;
+  --t-footer-ink: #f3f4f6;
+  --t-footer-accent: #ff5a36; /* ≥ 6.3:1 on --t-footer-bg */
   color-scheme: dark;
 }
 
@@ -378,26 +390,34 @@ body {
     repeating-linear-gradient(90deg, rgba(140, 150, 166, 0.14) 0 2px, transparent 2px 4px);
 }
 
-/* Transparency checkerboard cue (adapts to light & dark themes) */
+/* Transparency checkerboard cues (adaptive to QR foreground luminance, decoupled from page theme) */
 .bg-checkerboard {
-  background-color: var(--t-checker-a);
+  background-color: var(--checker-a, var(--t-checker-light-a));
   background-image:
-    linear-gradient(45deg, var(--t-checker-b) 25%, transparent 25%),
-    linear-gradient(-45deg, var(--t-checker-b) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, var(--t-checker-b) 75%),
-    linear-gradient(-45deg, transparent 75%, var(--t-checker-b) 75%);
+    linear-gradient(45deg, var(--checker-b, var(--t-checker-light-b)) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--checker-b, var(--t-checker-light-b)) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--checker-b, var(--t-checker-light-b)) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--checker-b, var(--t-checker-light-b)) 75%);
   background-size: 20px 20px;
   background-position: 0 0, 0 10px, 10px -10px, -10px 0;
 }
 .bg-checkerboard-sm {
-  background-color: var(--t-checker-a);
+  background-color: var(--checker-a, var(--t-checker-light-a));
   background-image:
-    linear-gradient(45deg, var(--t-checker-b) 25%, transparent 25%),
-    linear-gradient(-45deg, var(--t-checker-b) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, var(--t-checker-b) 75%),
-    linear-gradient(-45deg, transparent 75%, var(--t-checker-b) 75%);
+    linear-gradient(45deg, var(--checker-b, var(--t-checker-light-b)) 25%, transparent 25%),
+    linear-gradient(-45deg, var(--checker-b, var(--t-checker-light-b)) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, var(--checker-b, var(--t-checker-light-b)) 75%),
+    linear-gradient(-45deg, transparent 75%, var(--checker-b, var(--t-checker-light-b)) 75%);
   background-size: 12px 12px;
   background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+}
+.bg-checkerboard-light {
+  --checker-a: var(--t-checker-light-a);
+  --checker-b: var(--t-checker-light-b);
+}
+.bg-checkerboard-dark {
+  --checker-a: var(--t-checker-dark-a);
+  --checker-b: var(--t-checker-dark-b);
 }
 
 /* Service-worker update banner — themed with studio tokens */

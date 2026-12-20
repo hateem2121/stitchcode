@@ -417,4 +417,72 @@ describe("PreviewPanel component", () => {
     createUrlSpy.mockRestore();
     revokeUrlSpy.mockRestore();
   });
+
+  it("selects light checkerboard for dark QR ink and flips to dark checkerboard for light QR ink on viewport and loupe", async () => {
+    const user = userEvent.setup();
+    const { container, rerender } = render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={{ ...DEFAULT_STYLE, fg: "#1c1c1a", transparentBg: true }}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    const viewport = container.querySelector(".scan-sweep");
+    expect(viewport).toHaveClass("bg-checkerboard", "bg-checkerboard-light");
+    expect(viewport).not.toHaveClass("bg-checkerboard-dark");
+
+    await user.click(screen.getByRole("button", { name: /Magnify QR code/i }));
+    const lens = screen.getByTestId("qr-loupe-lens");
+    expect(lens).toHaveClass("bg-checkerboard", "bg-checkerboard-light");
+    expect(lens).not.toHaveClass("bg-checkerboard-dark");
+
+    // Switching QR ink to white (luminance >= 0.45) flips both viewport and loupe to dark checkerboard
+    rerender(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={{ ...DEFAULT_STYLE, fg: "#ffffff", transparentBg: true }}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    expect(viewport).toHaveClass("bg-checkerboard", "bg-checkerboard-dark");
+    expect(viewport).not.toHaveClass("bg-checkerboard-light");
+    expect(lens).toHaveClass("bg-checkerboard", "bg-checkerboard-dark");
+    expect(lens).not.toHaveClass("bg-checkerboard-light");
+  });
+
+  it("renders PrintSheet backdrop with semantic bg-scrim instead of bg-ink/70", () => {
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    fireEvent.click(screen.getByTitle("Open a ready-to-print sheet"));
+    const backdrop = document.querySelector(".print-backdrop");
+    expect(backdrop).toBeInTheDocument();
+    expect(backdrop).toHaveClass("bg-scrim");
+    expect(backdrop).not.toHaveClass("bg-ink/70");
+  });
 });

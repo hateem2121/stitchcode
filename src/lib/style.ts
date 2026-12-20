@@ -2,6 +2,7 @@ import {
   createMatrix,
   logoRegionModules,
   logoToGrid,
+  luminance,
   renderCanvas,
   renderSVG,
   type ECLevel,
@@ -16,6 +17,22 @@ import { decodeQR } from "./decode";
 import { maxSafeInlayN } from "./qrSafety";
 
 export type { FrameStyle };
+
+/** Luminance threshold at which transparent QR previews switch to the dark checkerboard. */
+export const CHECKERBOARD_DARK_LUMINANCE = 0.45;
+
+/**
+ * Selects light or dark transparency checkerboard utility classes based on
+ * QR foreground luminance so transparent previews stay legible regardless of page theme.
+ */
+export function checkerboardClass(fg: string, size: "default" | "sm" = "default"): string {
+  const base = size === "sm" ? "bg-checkerboard-sm" : "bg-checkerboard";
+  const tone =
+    luminance(fg) >= CHECKERBOARD_DARK_LUMINANCE
+      ? "bg-checkerboard-dark"
+      : "bg-checkerboard-light";
+  return `${base} ${tone}`;
+}
 
 /**
  * Style state shared between the StylePanel, PreviewPanel and history —

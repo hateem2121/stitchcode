@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { History, Pencil, Pin, RotateCcw, Trash2 } from "lucide-react";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
-import { renderStyledSVG } from "../lib/style";
+import { checkerboardClass, renderStyledSVG } from "../lib/style";
 import {
   formatHistoryType,
   getHistoryLabel,
@@ -161,7 +161,7 @@ export function RecentBuilds({
                   title="Restore this build"
                   aria-label={`Restore ${displayLabel} (${typeLabel})`}
                   className={`block w-full cursor-pointer px-4 pb-3 pt-4 text-left ${
-                    item.style.transparentBg ? "bg-checkerboard-sm" : ""
+                    item.style.transparentBg ? checkerboardClass(item.style.fg, "sm") : ""
                   }`}
                   style={item.style.transparentBg ? undefined : { background: item.style.bg }}
                 >
