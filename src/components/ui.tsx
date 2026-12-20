@@ -267,15 +267,7 @@ const scramble = (s: string) =>
     .map((ch, i) => (ch === " " ? " " : DECODE_GLYPHS[(i * 7 + 3) % DECODE_GLYPHS.length]))
     .join("");
 
-export function Decode({
-  text,
-  delay = 0,
-  className = "",
-}: {
-  text: string;
-  delay?: number;
-  className?: string;
-}) {
+export function Decode({ text }: { text: string }) {
   const reduced = usePrefersReducedMotion();
   const ref = useRef<HTMLSpanElement>(null);
 
@@ -298,7 +290,7 @@ export function Decode({
         if (!entries.some((e) => e.isIntersecting)) return;
         io.disconnect();
         el.dataset.decode = scramble(text);
-        const start = performance.now() + delay;
+        const start = performance.now();
         const tick = (now: number) => {
           const t = Math.max(0, now - start);
           const settled = Math.floor(t / 42);
@@ -325,10 +317,10 @@ export function Decode({
       io.disconnect();
       clearOverlay();
     };
-  }, [text, delay, reduced]);
+  }, [text, reduced]);
 
   return (
-    <span ref={ref} className={`decode-text${className ? ` ${className}` : ""}`}>
+    <span ref={ref} className="decode-text">
       {text}
     </span>
   );
@@ -345,14 +337,12 @@ export function Seg<T extends string>({
   options,
   value,
   onChange,
-  className = "",
   "aria-label": ariaLabel,
   "aria-labelledby": ariaLabelledBy,
 }: {
-  options: Array<{ value: T; label: ReactNode; title?: string }>;
+  options: Array<{ value: T; label: ReactNode }>;
   value: T;
   onChange: (v: T) => void;
-  className?: string;
 } & SegLabelProps) {
   const gid = useId();
   const btns = useRef<Array<HTMLButtonElement | null>>([]);
@@ -376,7 +366,7 @@ export function Seg<T extends string>({
 
   return (
     <div
-      className={`inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1 ${className}`}
+      className="inline-flex w-full rounded-full border-[1.5px] border-ink bg-surface2 p-1"
       role="radiogroup"
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
@@ -394,7 +384,6 @@ export function Seg<T extends string>({
             role="radio"
             aria-checked={active}
             tabIndex={active ? 0 : -1}
-            title={o.title}
             onClick={() => onChange(o.value)}
             className={`relative flex-1 rounded-full px-2 py-1.5 text-[11.5px] font-extrabold uppercase tracking-[0.05em] transition-colors ${
               active ? "text-bg" : "text-ink-dim hover:text-ink"
