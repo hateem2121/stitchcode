@@ -97,21 +97,8 @@ function createIsAppUrl(devUrl) {
   };
 }
 
-/**
- * Validate a navigation target URL for the given `devUrl` (or production mode
- * when `devUrl` is omitted/empty).
- *
- * @param {string} url
- * @param {string | undefined} [devUrl]
- * @returns {boolean}
- */
-function isAppUrl(url, devUrl) {
-  return createIsAppUrl(devUrl)(url);
-}
-
 module.exports = {
   parseDevUrl,
   parseDevOrigin,
   createIsAppUrl,
-  isAppUrl,
 };

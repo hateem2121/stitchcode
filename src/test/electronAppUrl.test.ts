@@ -13,10 +13,9 @@ interface AppUrlModule {
   parseDevUrl: (devUrl: string | undefined) => string | undefined;
   parseDevOrigin: (devUrl: string | undefined) => string | null;
   createIsAppUrl: (devUrl: string | undefined) => (url: string) => boolean;
-  isAppUrl: (url: string, devUrl?: string) => boolean;
 }
 
-const { parseDevUrl, parseDevOrigin, createIsAppUrl, isAppUrl } =
+const { parseDevUrl, parseDevOrigin, createIsAppUrl } =
   require(appUrlModulePath) as AppUrlModule;
 
 describe("electron/appUrl.cjs", () => {
@@ -70,7 +69,6 @@ describe("electron/appUrl.cjs", () => {
     it("allows URLs with exact matching origin and no credentials", () => {
       expect(devIsAppUrl("http://localhost:3000/")).toBe(true);
       expect(devIsAppUrl("http://localhost:3000/index.html?mode=qr#top")).toBe(true);
-      expect(isAppUrl("http://localhost:3000/", "http://localhost:3000")).toBe(true);
     });
 
     it("rejects userinfo authority tricks and port-prefix URLs", () => {
@@ -114,16 +112,18 @@ describe("electron/appUrl.cjs", () => {
     it("allows app://local URLs without credentials", () => {
       expect(prodIsAppUrl("app://local/index.html")).toBe(true);
       expect(prodIsAppUrl("app://local/")).toBe(true);
+      expect(prodIsAppUrl("app://local")).toBe(true);
       expect(prodIsAppUrl("app://local/assets/main.js?v=1")).toBe(true);
-      expect(isAppUrl("app://local/index.html")).toBe(true);
     });
 
     it("rejects untrusted hosts, ports, userinfo, and other schemes", () => {
       expect(prodIsAppUrl("app://untrusted.example/index.html")).toBe(false);
+      expect(prodIsAppUrl("app://local.evil.com/index.html")).toBe(false);
       expect(prodIsAppUrl("app://local:8080/index.html")).toBe(false);
       expect(prodIsAppUrl("app://user@local/index.html")).toBe(false);
       expect(prodIsAppUrl("app://local@untrusted.example/index.html")).toBe(false);
       expect(prodIsAppUrl("app:///index.html")).toBe(false);
+      expect(prodIsAppUrl("https://local/index.html")).toBe(false);
       expect(prodIsAppUrl("http://localhost:3000/")).toBe(false);
       expect(prodIsAppUrl("file:///index.html")).toBe(false);
     });
@@ -139,7 +139,6 @@ describe("electron/appUrl.cjs", () => {
 interface MockElectronHarness {
   emitWebContentsCreated: (url: string) => boolean;
   invokeAppProtocol: (requestUrl: string) => Promise<Response> | Response;
-  isAppUrl: (url: string) => boolean;
   loadedUrls: string[];
   netFetch: ReturnType<typeof vi.fn>;
   cleanup: () => void;
@@ -232,9 +231,8 @@ async function loadMainWithMockElectron(
   };
 
   delete require.cache[mainModulePath];
-  let exportedMain: { isAppUrl: (url: string) => boolean };
   try {
-    exportedMain = require(mainModulePath) as { isAppUrl: (url: string) => boolean };
+    require(mainModulePath);
     // Let app.whenReady().then(...) register protocol.handle('app', ...)
     await Promise.resolve();
     await Promise.resolve();
@@ -273,7 +271,6 @@ async function loadMainWithMockElectron(
       }
       return appProtocolHandler({ url: requestUrl });
     },
-    isAppUrl: exportedMain.isAppUrl,
     loadedUrls,
     netFetch,
     cleanup() {
@@ -316,10 +313,8 @@ describe("electron/main.cjs integration", () => {
       cleanups.push(harness.cleanup);
 
       expect(harness.loadedUrls).toEqual(["app://local/index.html"]);
-      expect(harness.isAppUrl(overrideUrl)).toBe(false);
-      expect(harness.isAppUrl("https://canary.invalid/index.html")).toBe(false);
-      expect(harness.isAppUrl("app://local/index.html")).toBe(true);
       expect(harness.emitWebContentsCreated(overrideUrl)).toBe(true);
+      expect(harness.emitWebContentsCreated("https://canary.invalid/index.html")).toBe(true);
       expect(harness.emitWebContentsCreated("app://local/index.html")).toBe(false);
     }
   });
@@ -338,9 +333,7 @@ describe("electron/main.cjs integration", () => {
       cleanups.push(harness.cleanup);
 
       expect(harness.loadedUrls).toEqual(["app://local/index.html"]);
-      expect(harness.isAppUrl("app://local/index.html")).toBe(true);
       if (invalidUrl) {
-        expect(harness.isAppUrl(invalidUrl)).toBe(false);
         expect(harness.emitWebContentsCreated(invalidUrl)).toBe(true);
       }
       expect(harness.emitWebContentsCreated("app://local/index.html")).toBe(false);
