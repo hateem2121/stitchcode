@@ -382,6 +382,368 @@ export function buildPayload(type: QRType, f: FormState): string {
   }
 }
 
+/* ------------------------- reverse parser ------------------------- */
+
+export interface ParsedPayload {
+  type: QRType;
+  forms: Partial<FormState>;
+}
+
+function tryDecodeURIComponent(value: string): string {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return value;
+  }
+}
+
+/** Splits a string on an unescaped delimiter while preserving backslash escape sequences. */
+function splitUnescaped(input: string, delimiter: string): string[] {
+  const parts: string[] = [];
+  let current = "";
+  let escaped = false;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input[i];
+    if (escaped) {
+      current += `\\${ch}`;
+      escaped = false;
+      continue;
+    }
+    if (ch === "\\") {
+      escaped = true;
+      continue;
+    }
+    if (ch === delimiter) {
+      parts.push(current);
+      current = "";
+      continue;
+    }
+    current += ch;
+  }
+  if (escaped) current += "\\";
+  parts.push(current);
+  return parts;
+}
+
+function wifiUnescape(v: string): string {
+  return sanitizeText(v.replace(/\\(.)/g, "$1"));
+}
+
+function vcardUnescape(v: string): string {
+  return sanitizeText(
+    v.replace(/\\([\\;,nN])/g, (_, ch: string) =>
+      ch === "n" || ch === "N" ? "\n" : ch,
+    ),
+  );
+}
+
+function parseWifiPayload(trimmed: string): ParsedPayload {
+  const body = trimmed.slice(5); // strip "WIFI:"
+  const tokens = splitUnescaped(body, ";");
+  let ssid = "";
+  let password = "";
+  let encryptionRaw: string | null = null;
+  let hidden = false;
+
+  for (const token of tokens) {
+    if (!token) continue;
+    const colon = token.indexOf(":");
+    if (colon === -1) continue;
+    const key = token.slice(0, colon).trim().toUpperCase();
+    const val = token.slice(colon + 1);
+    switch (key) {
+      case "S":
+        ssid = wifiUnescape(val);
+        break;
+      case "P":
+        password = wifiUnescape(val);
+        break;
+      case "T":
+        encryptionRaw = wifiUnescape(val).trim();
+        break;
+      case "H":
+        hidden = /^true$/i.test(wifiUnescape(val).trim());
+        break;
+    }
+  }
+
+  let encryption: "WPA" | "WEP" | "nopass";
+  if (encryptionRaw === null) {
+    encryption = password ? "WPA" : "nopass";
+  } else if (/^wep$/i.test(encryptionRaw)) {
+    encryption = "WEP";
+  } else if (encryptionRaw === "" || /^nopass$/i.test(encryptionRaw)) {
+    encryption = "nopass";
+  } else {
+    encryption = "WPA";
+  }
+
+  return {
+    type: "wifi",
+    forms: {
+      wifi: {
+        ssid,
+        password: encryption === "nopass" ? "" : password,
+        encryption,
+        hidden,
+      },
+    },
+  };
+}
+
+function parseVCardPayload(trimmed: string): ParsedPayload {
+  // Unfold RFC 2426 / 6350 folded lines (CRLF/LF followed by space or tab)
+  const unfolded = trimmed.replace(/\r?\n[ \t]/g, "");
+  const lines = unfolded.split(/\r\n|\r|\n/);
+
+  let firstName = "";
+  let lastName = "";
+  let fullName = "";
+  let org = "";
+  let title = "";
+  let phone = "";
+  let email = "";
+  let website = "";
+
+  for (const line of lines) {
+    const colon = line.indexOf(":");
+    if (colon === -1) continue;
+    const propPart = line.slice(0, colon).trim();
+    const rawValue = line.slice(colon + 1);
+    const propName = propPart.split(";")[0].trim().toUpperCase();
+
+    switch (propName) {
+      case "N": {
+        const parts = splitUnescaped(rawValue, ";");
+        lastName = vcardUnescape(parts[0] ?? "");
+        firstName = vcardUnescape(parts[1] ?? "");
+        break;
+      }
+      case "FN":
+        if (!fullName) fullName = vcardUnescape(rawValue).trim();
+        break;
+      case "ORG":
+        if (!org) org = vcardUnescape(rawValue).trim();
+        break;
+      case "TITLE":
+        if (!title) title = vcardUnescape(rawValue).trim();
+        break;
+      case "TEL":
+        if (!phone) phone = sanitizeText(rawValue).trim();
+        break;
+      case "EMAIL":
+        if (!email) email = vcardUnescape(rawValue).trim();
+        break;
+      case "URL":
+        if (!website) {
+          const normalized = normalizeUrl(vcardUnescape(rawValue).trim());
+          if (normalized) website = normalized;
+        }
+        break;
+    }
+  }
+
+  if (!firstName && !lastName && fullName) {
+    const spaceIdx = fullName.indexOf(" ");
+    if (spaceIdx === -1) {
+      firstName = fullName;
+    } else {
+      firstName = fullName.slice(0, spaceIdx).trim();
+      lastName = fullName.slice(spaceIdx + 1).trim();
+    }
+  }
+
+  return {
+    type: "vcard",
+    forms: {
+      vcard: {
+        firstName,
+        lastName,
+        org,
+        title,
+        phone,
+        email,
+        website,
+      },
+    },
+  };
+}
+
+function parseMailtoPayload(trimmed: string): ParsedPayload {
+  const rest = trimmed.slice(7); // strip "mailto:"
+  const qIdx = rest.indexOf("?");
+  const rawTo = qIdx === -1 ? rest : rest.slice(0, qIdx);
+  const rawQuery = qIdx === -1 ? "" : rest.slice(qIdx + 1);
+
+  const to = sanitizeText(tryDecodeURIComponent(rawTo)).trim();
+  let subject = "";
+  let body = "";
+
+  if (rawQuery) {
+    const params = new URLSearchParams(rawQuery);
+    for (const [k, v] of params.entries()) {
+      const lower = k.toLowerCase();
+      if (lower === "subject" && !subject) subject = sanitizeText(v);
+      if (lower === "body" && !body) body = sanitizeText(v);
+    }
+  }
+
+  return {
+    type: "email",
+    forms: {
+      email: { to, subject, body },
+    },
+  };
+}
+
+function parseSmsPayload(trimmed: string): ParsedPayload {
+  if (/^SMSTO:/i.test(trimmed)) {
+    const rest = trimmed.slice(6);
+    const colon = rest.indexOf(":");
+    const number = sanitizeText(colon === -1 ? rest : rest.slice(0, colon)).trim();
+    const message = sanitizeText(colon === -1 ? "" : rest.slice(colon + 1));
+    return {
+      type: "sms",
+      forms: { sms: { number, message } },
+    };
+  }
+  // Standard RFC 5724 sms: URI (e.g. sms:+447700900123?body=Hello)
+  const rest = trimmed.slice(4);
+  const qIdx = rest.indexOf("?");
+  const rawNumber = qIdx === -1 ? rest : rest.slice(0, qIdx);
+  const rawQuery = qIdx === -1 ? "" : rest.slice(qIdx + 1);
+  const number = sanitizeText(tryDecodeURIComponent(rawNumber)).trim();
+  let message = "";
+  if (rawQuery) {
+    const params = new URLSearchParams(rawQuery);
+    for (const [k, v] of params.entries()) {
+      if (k.toLowerCase() === "body" && !message) message = sanitizeText(v);
+    }
+  }
+  return {
+    type: "sms",
+    forms: { sms: { number, message } },
+  };
+}
+
+function parseGs1DigitalLink(url: URL): ParsedPayload | null {
+  if (url.hash || url.username || url.password) return null;
+  const segments = url.pathname.split("/").filter(Boolean);
+  const ai01Idx = segments.findIndex((seg, i) => seg === "01" && i + 1 < segments.length);
+  if (ai01Idx === -1) return null;
+
+  const gtinRaw = tryDecodeURIComponent(segments[ai01Idx + 1]);
+  const gtinCheck = normalizeGtin14(gtinRaw);
+  if (!gtinCheck.ok) return null;
+
+  const prefixSegments = segments.slice(0, ai01Idx);
+  const prefixPath = prefixSegments.length > 0 ? `/${prefixSegments.join("/")}` : "";
+  const domain =
+    url.protocol === "http:"
+      ? `http://${url.host}${prefixPath}`
+      : `${url.host}${prefixPath}`;
+  if (validateGs1Domain(domain) !== null) return null;
+
+  let cpv = "";
+  let lot = "";
+  let serial = "";
+  let expiry = "";
+
+  const tail = segments.slice(ai01Idx + 2);
+  if (tail.length % 2 !== 0) return null;
+  for (let i = 0; i < tail.length; i += 2) {
+    const ai = tail[i];
+    const val = sanitizeText(tryDecodeURIComponent(tail[i + 1])).trim();
+    if (ai === "22") cpv = val;
+    else if (ai === "10") lot = val;
+    else if (ai === "21") serial = val;
+    else return null;
+  }
+
+  for (const [k, v] of url.searchParams.entries()) {
+    const val = sanitizeText(v).trim();
+    if (k === "17") {
+      if (!formatGs1Expiry(val)) return null;
+      expiry = val;
+    } else if (k === "22" && !cpv) {
+      cpv = val;
+    } else if (k === "10" && !lot) {
+      lot = val;
+    } else if (k === "21" && !serial) {
+      serial = val;
+    } else {
+      return null;
+    }
+  }
+
+  return {
+    type: "gs1",
+    forms: {
+      gs1: {
+        domain,
+        gtin: gtinRaw,
+        cpv,
+        lot,
+        serial,
+        expiry,
+      },
+    },
+  };
+}
+
+/**
+ * Reverse-parses a decoded QR string back into its matching `QRType` and
+ * partial `FormState`. Sanitizes all decoded text with `sanitizeText` and
+ * rejects non-HTTP(S) schemes on URL fields via `normalizeUrl`.
+ */
+export function parsePayload(raw: string): ParsedPayload {
+  const cleaned = sanitizeText(raw);
+  const trimmed = cleaned.trim();
+
+  if (!trimmed) {
+    return { type: "text", forms: { text: "" } };
+  }
+
+  if (/^WIFI:/i.test(trimmed)) {
+    return parseWifiPayload(trimmed);
+  }
+
+  if (/^BEGIN:VCARD\b/i.test(trimmed)) {
+    return parseVCardPayload(trimmed);
+  }
+
+  if (/^mailto:/i.test(trimmed)) {
+    return parseMailtoPayload(trimmed);
+  }
+
+  if (/^(?:SMSTO|sms):/i.test(trimmed)) {
+    return parseSmsPayload(trimmed);
+  }
+
+  if (/^tel:/i.test(trimmed)) {
+    const phone = sanitizeText(tryDecodeURIComponent(trimmed.slice(4))).trim();
+    return { type: "phone", forms: { phone } };
+  }
+
+  if (/^https?:\/\//i.test(trimmed) && !/\s/.test(trimmed)) {
+    const normalized = normalizeUrl(trimmed);
+    if (normalized) {
+      try {
+        const parsedUrl = new URL(normalized);
+        if (parsedUrl.protocol === "http:" || parsedUrl.protocol === "https:") {
+          const gs1 = parseGs1DigitalLink(parsedUrl);
+          if (gs1) return gs1;
+          return { type: "url", forms: { url: normalized } };
+        }
+      } catch {
+        // Fall through to plain text
+      }
+    }
+  }
+
+  return { type: "text", forms: { text: cleaned } };
+}
+
 /* ------------------------- validation ----------------------------- */
 
 // Reject whitespace, URI delimiters (?, &, #, =, %, /, \, ,), and ASCII control characters;

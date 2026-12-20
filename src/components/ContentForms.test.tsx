@@ -1,9 +1,44 @@
 import { useState } from "react";
-import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { ContentForms } from "./ContentForms";
-import { DEFAULT_FORMS, validateFields, validateGs1Fields, type FormState } from "../lib/payloads";
+import {
+  DEFAULT_FORMS,
+  validateFields,
+  validateGs1Fields,
+  type FormState,
+  type QRType,
+} from "../lib/payloads";
+import * as decodeMod from "../lib/decode";
 import { ToastProvider } from "./ui";
+
+function StatefulContentForms({
+  initialType = "url",
+  initialProMode = false,
+}: {
+  initialType?: QRType;
+  initialProMode?: boolean;
+} = {}) {
+  const [type, setType] = useState<QRType>(initialType);
+  const [proMode, setProMode] = useState(initialProMode);
+  const [forms, setForms] = useState<FormState>(() => ({
+    ...DEFAULT_FORMS,
+    wifi: { ...DEFAULT_FORMS.wifi },
+    gs1: { ...DEFAULT_FORMS.gs1 },
+  }));
+  return (
+    <ToastProvider>
+      <ContentForms
+        type={type}
+        setType={setType}
+        forms={forms}
+        patch={setForms}
+        proMode={proMode}
+        onRequestProMode={() => setProMode(true)}
+      />
+    </ToastProvider>
+  );
+}
 
 function StatefulWifiForm() {
   const [forms, setForms] = useState<FormState>(() => ({
@@ -518,5 +553,147 @@ describe("ContentForms component", () => {
     );
     const textarea = screen.getByPlaceholderText("Type anything you want people to read when they scan…");
     expect(textarea.className).not.toContain("outline-none");
+  });
+
+  describe("inline QR image import", () => {
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it("imports a Wi-Fi QR image via Import QR file picker, shows confirmation strip with raw toggle, and supports Undo", async () => {
+      const wifiRaw = "WIFI:T:WPA;S:Studio-Guest-5G;P:printpress2026;;";
+      vi.spyOn(decodeMod, "decodeQRFromImage").mockResolvedValue(wifiRaw);
+
+      render(<StatefulContentForms initialType="url" />);
+
+      const urlInput = screen.getByPlaceholderText("your-site.com");
+      fireEvent.change(urlInput, { target: { value: "https://original.example" } });
+
+      const fileInput = screen.getByLabelText("Import QR code image") as HTMLInputElement;
+      const file = new File(["png-bytes"], "legacy-wifi-qr.png", { type: "image/png" });
+      fireEvent.change(fileInput, { target: { files: [file] } });
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Network name (SSID)")).toHaveValue("Studio-Guest-5G");
+      });
+      expect(screen.getByLabelText("Password")).toHaveValue("printpress2026");
+      const notice = screen.getByLabelText("Imported QR code notice");
+      expect(within(notice).getByText(/legacy-wifi-qr\.png/)).toBeInTheDocument();
+      expect(within(notice).getByText(/Detected Wi-Fi network/)).toBeInTheDocument();
+
+      // Toggle View raw
+      const rawBtn = within(notice).getByRole("button", { name: "View raw" });
+      fireEvent.click(rawBtn);
+      expect(within(notice).getByText(wifiRaw)).toBeInTheDocument();
+      expect(within(notice).getByRole("button", { name: "Hide raw" })).toBeInTheDocument();
+
+      // Undo restores previous type and URL value
+      fireEvent.click(within(notice).getByRole("button", { name: "Undo" }));
+      await waitFor(() => {
+        expect(screen.getByPlaceholderText("your-site.com")).toHaveValue("https://original.example");
+      });
+      expect(screen.queryByLabelText("Imported QR code notice")).not.toBeInTheDocument();
+    });
+
+    it("supports drag-and-drop onto the 01 · What it says card and dismissible confirmation strip", async () => {
+      vi.spyOn(decodeMod, "decodeQRFromImage").mockResolvedValue("https://restyled.example/docs");
+
+      render(<StatefulContentForms initialType="text" />);
+      const heading = screen.getByText("01 · What it says");
+      const cardZone = heading.closest("div[class*='relative']")!;
+
+      fireEvent.dragEnter(cardZone, { dataTransfer: { files: [] } });
+      expect(screen.getByText("Drop QR image to decode offline")).toBeInTheDocument();
+
+      const file = new File(["svg-bytes"], "badge.svg", { type: "image/svg+xml" });
+      fireEvent.drop(cardZone, { dataTransfer: { files: [file] } });
+
+      await waitFor(() => {
+        expect(screen.getByPlaceholderText("your-site.com")).toHaveValue("https://restyled.example/docs");
+      });
+      const notice = screen.getByLabelText("Imported QR code notice");
+      expect(within(notice).getByText(/badge\.svg/)).toBeInTheDocument();
+
+      fireEvent.click(within(notice).getByRole("button", { name: "Dismiss import notice" }));
+      expect(screen.queryByLabelText("Imported QR code notice")).not.toBeInTheDocument();
+    });
+
+    it("decodes pasted clipboard images outside inputs and ignores paste inside text inputs", async () => {
+      const decodeSpy = vi
+        .spyOn(decodeMod, "decodeQRFromImage")
+        .mockResolvedValue("tel:+447700900123");
+
+      render(<StatefulContentForms initialType="url" />);
+
+      const urlInput = screen.getByPlaceholderText("your-site.com");
+      urlInput.focus();
+      const pastedFile = new File(["png"], "clip.png", { type: "image/png" });
+      const pasteInsideEvent = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(pasteInsideEvent, "clipboardData", {
+        value: {
+          items: [{ kind: "file", type: "image/png", getAsFile: () => pastedFile }],
+        },
+      });
+      urlInput.dispatchEvent(pasteInsideEvent);
+      expect(decodeSpy).not.toHaveBeenCalled();
+
+      // Blur input and paste on window
+      urlInput.blur();
+      const pasteGlobalEvent = new Event("paste", { bubbles: true, cancelable: true });
+      Object.defineProperty(pasteGlobalEvent, "clipboardData", {
+        value: {
+          items: [{ kind: "file", type: "image/png", getAsFile: () => pastedFile }],
+        },
+      });
+      window.dispatchEvent(pasteGlobalEvent);
+
+      await waitFor(() => {
+        expect(screen.getByLabelText("Phone number")).toHaveValue("+447700900123");
+      });
+      expect(decodeSpy).toHaveBeenCalledTimes(1);
+    });
+
+    it("auto-switches to Print Pro when importing a GS1 Digital Link in Studio mode", async () => {
+      vi.spyOn(decodeMod, "decodeQRFromImage").mockResolvedValue(
+        "https://id.example.com/01/09506000134352/22/AW26/10/LOT42/21/SN0001?17=271231",
+      );
+
+      render(<StatefulContentForms initialType="url" initialProMode={false} />);
+      expect(screen.queryByRole("tab", { name: /GS1/i })).not.toBeInTheDocument();
+
+      const fileInput = screen.getByLabelText("Import QR code image") as HTMLInputElement;
+      const file = new File(["png"], "hangtag.png", { type: "image/png" });
+      fireEvent.change(fileInput, { target: { files: [file] } });
+
+      await waitFor(() => {
+        expect(screen.getByRole("tab", { name: /GS1/i })).toBeInTheDocument();
+      });
+      expect(screen.getByRole("textbox", { name: /Brand website domain/i })).toHaveValue("id.example.com");
+      expect(screen.getByRole("textbox", { name: /Product barcode number \(GTIN\)/i })).toHaveValue(
+        "09506000134352",
+      );
+      expect(screen.getByRole("textbox", { name: /Batch or lot number/i })).toHaveValue("LOT42");
+      expect(screen.getByRole("textbox", { name: /Serial number/i })).toHaveValue("SN0001");
+      expect(screen.getByRole("textbox", { name: /Product variant/i })).toHaveValue("AW26");
+      expect(screen.getByRole("textbox", { name: /Expiry date \(optional\)/i })).toHaveValue("271231");
+      expect(screen.getByText(/switched to Print Pro/i)).toBeInTheDocument();
+    });
+
+    it("preserves existing form state and shows an actionable error toast on unreadable images", async () => {
+      vi.spyOn(decodeMod, "decodeQRFromImage").mockResolvedValue(null);
+
+      render(<StatefulContentForms initialType="url" />);
+      const urlInput = screen.getByPlaceholderText("your-site.com");
+      fireEvent.change(urlInput, { target: { value: "https://keep-me.example" } });
+
+      const fileInput = screen.getByLabelText("Import QR code image") as HTMLInputElement;
+      const file = new File(["blurry"], "blurry-logo.png", { type: "image/png" });
+      fireEvent.change(fileInput, { target: { files: [file] } });
+
+      await waitFor(() => {
+        expect(screen.getByText(/No readable QR code found/i)).toBeInTheDocument();
+      });
+      expect(screen.getByPlaceholderText("your-site.com")).toHaveValue("https://keep-me.example");
+    });
   });
 });

@@ -6,6 +6,7 @@ import { openVault, vaultSet, __resetVaultForTests } from "./lib/crypto";
 import * as historyMod from "./lib/history";
 import { DEFAULT_FORMS } from "./lib/payloads";
 import * as styleMod from "./lib/style";
+import * as decodeMod from "./lib/decode";
 import { DEFAULT_STYLE } from "./lib/style";
 import { SITE_URL } from "./lib/site";
 import { Decode } from "./components/ui";
@@ -787,5 +788,28 @@ describe("App component & progressive disclosure", () => {
       expect(fgInput.value).toBe("#1c1c1a");
       expect(bgInput.value).toBe("#ffffff");
     });
+  }, 15_000);
+
+  it("auto-switches from Studio to Print Pro when importing a GS1 Digital Link QR image", async () => {
+    vi.spyOn(decodeMod, "decodeQRFromImage").mockResolvedValue(
+      "https://id.example.com/01/09506000134352/10/LOT99",
+    );
+
+    render(<App />);
+    await act(async () => {});
+
+    expect(screen.queryByRole("tab", { name: /GS1/i })).not.toBeInTheDocument();
+
+    const fileInput = screen.getByLabelText("Import QR code image") as HTMLInputElement;
+    const file = new File(["png"], "gs1-hangtag.png", { type: "image/png" });
+    fireEvent.change(fileInput, { target: { files: [file] } });
+
+    await waitFor(() => {
+      expect(screen.getByRole("tab", { name: /GS1/i })).toBeInTheDocument();
+    });
+    expect(screen.getByRole("textbox", { name: /Product barcode number \(GTIN\)/i })).toHaveValue(
+      "09506000134352",
+    );
+    expect(screen.getByRole("textbox", { name: /Batch or lot number/i })).toHaveValue("LOT99");
   }, 15_000);
 });

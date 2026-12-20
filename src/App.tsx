@@ -869,6 +869,11 @@ function Workbench() {
                     patch={setForms}
                     validation={validation}
                     proMode={proMode}
+                    onRequestProMode={() => {
+                      if (studioMode !== "pro") {
+                        switchStudioMode("pro");
+                      }
+                    }}
                   />
                   <StylePanel
                     style={style}
