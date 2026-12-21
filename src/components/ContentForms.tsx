@@ -384,7 +384,7 @@ export function ContentForms({
                     onChange={(e) =>
                       patch((f) => ({ ...f, wifi: { ...f.wifi, hidden: e.target.checked } }))
                     }
-                    className="h-6 w-6 accent-[var(--t-accent)]"
+                    className="h-6 w-6 accent-accent"
                   />
                   Hidden network (not broadcast)
                 </label>
