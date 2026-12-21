@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
+import { unzlibSync, zlibSync } from "fflate";
 import {
   buildDrawPlan,
   computeFrameLayout,
@@ -7,7 +8,8 @@ import {
   SVG_HALFTONE_OVERLAP,
   type QRRenderOptions,
 } from "./qr";
-import { renderPDF, sanitizePdfText } from "./pdf";
+import { renderPDF, renderPDFCompressed, sanitizePdfText } from "./pdf";
+import { renderEPS } from "./eps";
 
 function decodeLatin1(bytes: Uint8Array): string {
   let out = "";
@@ -332,5 +334,104 @@ describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
     expect(stream).toContain("1 0 0 rg\n");
     expect(stream).toContain("BT\n0 1 0 rg\n");
     expect(stream).toContain("(ORDER HERE) Tj");
+  });
+
+  function extractFlateStream(pdfBytes: Uint8Array): Uint8Array {
+    const text = decodeLatin1(pdfBytes);
+    const lenMatch = text.match(/5 0 obj\n<< \/Filter \/FlateDecode \/Length (\d+) >>\nstream\n/);
+    expect(lenMatch).not.toBeNull();
+    const declaredLen = Number(lenMatch![1]);
+    const streamStart = lenMatch!.index! + lenMatch![0].length;
+    return unzlibSync(pdfBytes.subarray(streamStart, streamStart + declaredLen));
+  }
+
+  function assertAllXrefOffsetsExact(pdfBytes: Uint8Array): void {
+    const text = decodeLatin1(pdfBytes);
+    const startxref = Number(text.match(/startxref\n(\d+)\n%%EOF/)?.[1]);
+    expect(decodeLatin1(pdfBytes.subarray(startxref, startxref + 4))).toBe("xref");
+    const xrefSection = text.slice(startxref);
+    const entryMatches = Array.from(xrefSection.matchAll(/^(\d{10}) 00000 n $/gm));
+    expect(entryMatches).toHaveLength(5);
+    for (let i = 0; i < entryMatches.length; i++) {
+      const off = Number(entryMatches[i][1]);
+      const objHeader = `${i + 1} 0 obj\n`;
+      expect(decodeLatin1(pdfBytes.subarray(off, off + objHeader.length))).toBe(objHeader);
+    }
+  }
+
+  it("compresses object 5 with /Filter /FlateDecode via compressStream and preserves exact xref offsets", () => {
+    const m = createMatrix("https://stitchcode.run/flate", "M");
+    const opts: QRRenderOptions = { ...baseOpts, dotStyle: "rounded", cornerStyle: "rounded" };
+
+    const rawPdf = renderPDF(m, opts, { widthMm: 50, cropMarks: true });
+    const rawStream = decodeLatin1(rawPdf).match(/stream\n([\s\S]*?)endstream/)?.[1] ?? "";
+
+    const flatePdf = renderPDF(m, opts, {
+      widthMm: 50,
+      cropMarks: true,
+      compressStream: zlibSync,
+    });
+    expect(decodeLatin1(flatePdf)).toContain("/Filter /FlateDecode");
+    assertAllXrefOffsetsExact(flatePdf);
+
+    const inflated = decodeLatin1(extractFlateStream(flatePdf));
+    expect(inflated).toBe(rawStream);
+    expect(flatePdf.byteLength).toBeLessThan(rawPdf.byteLength / 3);
+  });
+
+  it("compresses with native CompressionStream('deflate') in renderPDFCompressed and falls back cleanly", async () => {
+    const m = createMatrix("https://stitchcode.run/native-flate", "M");
+    const opts: QRRenderOptions = { ...baseOpts, dotStyle: "dots", cornerStyle: "rounded" };
+
+    const rawPdf = renderPDF(m, opts, { widthMm: 50, cropMarks: false });
+    const rawStream = decodeLatin1(rawPdf).match(/stream\n([\s\S]*?)endstream/)?.[1] ?? "";
+
+    const compressedPdf = await renderPDFCompressed(m, opts, { widthMm: 50, cropMarks: false });
+    expect(decodeLatin1(compressedPdf)).toContain("/Filter /FlateDecode");
+    assertAllXrefOffsetsExact(compressedPdf);
+    expect(decodeLatin1(extractFlateStream(compressedPdf))).toBe(rawStream);
+    expect(compressedPdf.byteLength).toBeLessThan(rawPdf.byteLength / 3);
+
+    // Fallback when CompressionStream is unavailable
+    vi.stubGlobal("CompressionStream", undefined);
+    try {
+      const fallbackPdf = await renderPDFCompressed(m, opts, { widthMm: 50, cropMarks: false });
+      expect(decodeLatin1(fallbackPdf)).not.toContain("/Filter /FlateDecode");
+      expect(fallbackPdf).toEqual(rawPdf);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("encodes Latin-1 (0xA0-0xFF) captions as single bytes in both uncompressed and FlateDecode PDFs", async () => {
+    const m = createMatrix("https://stitchcode.run/latin1", "M");
+    const opts: QRRenderOptions = {
+      ...baseOpts,
+      frameStyle: "bottom",
+      frameText: "CAFÉ £10 ©",
+    };
+
+    const rawPdf = renderPDF(m, opts, { widthMm: 50, cropMarks: false });
+    assertAllXrefOffsetsExact(rawPdf);
+    const rawText = decodeLatin1(rawPdf);
+    expect(rawText).toContain("(CAF\xC9 \xA310 \xA9) Tj");
+
+    const compressedPdf = await renderPDFCompressed(m, opts, { widthMm: 50, cropMarks: false });
+    assertAllXrefOffsetsExact(compressedPdf);
+    const inflated = decodeLatin1(extractFlateStream(compressedPdf));
+    expect(inflated).toContain("(CAF\xC9 \xA310 \xA9) Tj");
+  });
+
+  it("achieves major payload reduction on dense V13 rounded QR codes for FlateDecode PDF and EPS procedures", async () => {
+    const m = createMatrix("https://stitchcode.run/v13/" + "A".repeat(320), "M");
+    const opts: QRRenderOptions = { ...baseOpts, dotStyle: "rounded", cornerStyle: "rounded" };
+
+    const rawPdf = renderPDF(m, opts, { widthMm: 50, cropMarks: false });
+    const flatePdf = await renderPDFCompressed(m, opts, { widthMm: 50, cropMarks: false });
+    const epsBytes = renderEPS(m, opts, { widthMm: 50, cropMarks: false });
+
+    // Uncompressed V13 rounded is ~600 KB; FlateDecode PDF should be >4x smaller and EPS >6x smaller
+    expect(flatePdf.byteLength).toBeLessThan(rawPdf.byteLength / 4);
+    expect(epsBytes.byteLength).toBeLessThan(rawPdf.byteLength / 6);
   });
 });

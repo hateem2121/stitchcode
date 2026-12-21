@@ -81,7 +81,7 @@ describe("eps.ts (pure-TS vector EPS 3.0)", () => {
     expect(strokes.length).toBe(8);
   });
 
-  it("renders square, dots, and rounded modules plus rounded finder corners with batched fills", () => {
+  it("renders square, dots, and rounded modules plus rounded finder corners with batched fills and scDict procedures", () => {
     const m = createMatrix("https://stitchcode.run/styles", "M");
 
     for (const dotStyle of ["square", "dots", "rounded"] as const) {
@@ -95,16 +95,29 @@ describe("eps.ts (pure-TS vector EPS 3.0)", () => {
       const bytes = renderEPS(m, opts, { widthMm: 50, cropMarks: false });
       const text = decodeLatin1(bytes);
 
+      expect(text).toContain("/scDict 16 dict def\n");
+      expect(text).toContain("/ci { 2 index 1 index add 2 index moveto 0 360 arc closepath } bind def\n");
+      expect(text).toContain("/rr { ");
+      expect(text).toContain("arct closepath } bind def\n");
+
+      const body = text.match(/gsave\nscDict begin\n([\s\S]*?)end\ngrestore/)?.[1] ?? "";
+      const rectCmds = plan.commands.filter((c) => c.kind === "rect");
+      const circleCmds = plan.commands.filter((c) => c.kind === "circle");
+      const roundRectCmds = plan.commands.filter((c) => c.kind === "roundRect");
+      const finderCmds = plan.commands.filter((c) => c.kind === "evenOddFinder");
+
       if (dotStyle === "square") {
-        const rectCmds = plan.commands.filter((c) => c.kind === "rect");
-        const finderCmds = plan.commands.filter((c) => c.kind === "evenOddFinder");
-        const epsRects = text.match(/ re\b/g) ?? [];
+        const epsRects = body.match(/ re\b/g) ?? [];
         expect(epsRects.length).toBe(rectCmds.length + finderCmds.length * 3);
+        expect(body.match(/ ci\n/g) ?? []).toHaveLength(0);
+        expect(body.match(/ rr\n/g) ?? []).toHaveLength(0);
       } else {
-        const curvedCmds = plan.commands.filter((c) => c.kind === "circle" || c.kind === "roundRect");
-        const finderCmds = plan.commands.filter((c) => c.kind === "evenOddFinder");
-        const bezierOps = text.match(/ c\n/g) ?? [];
-        expect(bezierOps.length).toBe(curvedCmds.length * 4 + finderCmds.length * 3 * 4);
+        const ciOps = body.match(/ ci\n/g) ?? [];
+        const rrOps = body.match(/ rr\n/g) ?? [];
+        expect(ciOps.length).toBe(circleCmds.length);
+        expect(rrOps.length).toBe(roundRectCmds.length + finderCmds.length * 3);
+        // Reusable /ci and /rr procedures eliminate inline cubic Bézier curves
+        expect(body.match(/ c\n/g) ?? []).toHaveLength(0);
       }
 
       expect(text).toMatch(/^f\*$/m);

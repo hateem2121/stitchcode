@@ -17,6 +17,7 @@ import {
   buildVectorPrintStream,
   p,
   toLatin1Bytes,
+  vectorRect,
   type VectorPrintDialect,
   type VectorPrintOptions,
 } from "./vectorPrint";
@@ -25,6 +26,19 @@ export type EPSExportOptions = VectorPrintOptions;
 
 const EPS_DIALECT: VectorPrintDialect = {
   pathPrefix: "newpath\n",
+  emitCircle(cx, cyTop, r, originX, trimTop, s) {
+    const x = originX + cx * s;
+    const y = trimTop - cyTop * s;
+    const rr = r * s;
+    return `${p(x)} ${p(y)} ${p(rr)} ci\n`;
+  },
+  emitRoundedRect(x, yTop, w, h, r, originX, trimTop, s) {
+    const rad = Math.min(r, w / 2, h / 2);
+    if (rad <= 0) return vectorRect(x, yTop, w, h, originX, trimTop, s);
+    const px = originX + x * s;
+    const py = trimTop - (yTop + h) * s;
+    return `${p(px)} ${p(py)} ${p(w * s)} ${p(h * s)} ${p(rad * s)} rr\n`;
+  },
   emitCaption({ caption, fontPt, textX, textY, inkRgb }) {
     return (
       `/Helvetica-Bold findfont\n` +
@@ -74,9 +88,11 @@ export function renderEPS(
     fontResource +
     `%%EndComments\n` +
     `%%BeginProlog\n` +
-    `/scDict 10 dict def\n` +
+    `/scDict 16 dict def\n` +
     `scDict begin\n` +
     `/re { 4 2 roll moveto 1 index 0 rlineto 0 exch rlineto neg 0 rlineto closepath } bind def\n` +
+    `/ci { 2 index 1 index add 2 index moveto 0 360 arc closepath } bind def\n` +
+    `/rr { /_r exch def 2 index add /_y1 exch def 2 index add /_x1 exch def /_y exch def /_x exch def _x _r add _y moveto _x1 _y _x1 _y1 _r arct _x1 _y1 _x _y1 _r arct _x _y1 _x _y _r arct _x _y _x1 _y _r arct closepath } bind def\n` +
     `/m { moveto } bind def\n` +
     `/l { lineto } bind def\n` +
     `/c { curveto } bind def\n` +

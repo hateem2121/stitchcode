@@ -40,8 +40,12 @@ export function rgbOps(hex: string): string {
   return `${p(r / 255)} ${p(g / 255)} ${p(b / 255)}`;
 }
 
+const utf8Encoder = new TextEncoder();
+
 /** Encode a Latin-1 string to raw single-byte `Uint8Array`. */
 export function toLatin1Bytes(str: string): Uint8Array<ArrayBuffer> {
+  const encoded = utf8Encoder.encode(str);
+  if (encoded.length === str.length) return encoded as Uint8Array<ArrayBuffer>;
   const bytes = new Uint8Array(str.length);
   for (let i = 0; i < str.length; i++) bytes[i] = str.charCodeAt(i) & 0xff;
   return bytes;
@@ -140,16 +144,28 @@ export function vectorRoundedRectPath(
   const y0 = trimTop - (yTop + h) * s; // bottom in Y-up coordinates
   const rr = rad * s;
   const c = rr * BEZIER_K;
+  const sx0 = p(x0);
+  const sx1 = p(x1);
+  const sy0 = p(y0);
+  const sy1 = p(y1);
+  const sx0r = p(x0 + rr);
+  const sx1r = p(x1 - rr);
+  const sy0r = p(y0 + rr);
+  const sy1r = p(y1 - rr);
+  const sx0c = p(x0 + rr - c);
+  const sx1c = p(x1 - rr + c);
+  const sy0c = p(y0 + rr - c);
+  const sy1c = p(y1 - rr + c);
   return (
-    `${p(x0 + rr)} ${p(y1)} m\n` +
-    `${p(x1 - rr)} ${p(y1)} l\n` +
-    `${p(x1 - rr + c)} ${p(y1)} ${p(x1)} ${p(y1 - rr + c)} ${p(x1)} ${p(y1 - rr)} c\n` +
-    `${p(x1)} ${p(y0 + rr)} l\n` +
-    `${p(x1)} ${p(y0 + rr - c)} ${p(x1 - rr + c)} ${p(y0)} ${p(x1 - rr)} ${p(y0)} c\n` +
-    `${p(x0 + rr)} ${p(y0)} l\n` +
-    `${p(x0 + rr - c)} ${p(y0)} ${p(x0)} ${p(y0 + rr - c)} ${p(x0)} ${p(y0 + rr)} c\n` +
-    `${p(x0)} ${p(y1 - rr)} l\n` +
-    `${p(x0)} ${p(y1 - rr + c)} ${p(x0 + rr - c)} ${p(y1)} ${p(x0 + rr)} ${p(y1)} c\n` +
+    `${sx0r} ${sy1} m\n` +
+    `${sx1r} ${sy1} l\n` +
+    `${sx1c} ${sy1} ${sx1} ${sy1c} ${sx1} ${sy1r} c\n` +
+    `${sx1} ${sy0r} l\n` +
+    `${sx1} ${sy0c} ${sx1c} ${sy0} ${sx1r} ${sy0} c\n` +
+    `${sx0r} ${sy0} l\n` +
+    `${sx0c} ${sy0} ${sx0} ${sy0c} ${sx0} ${sy0r} c\n` +
+    `${sx0} ${sy1r} l\n` +
+    `${sx0} ${sy1c} ${sx0c} ${sy1} ${sx0r} ${sy1} c\n` +
     `h\n`
   );
 }
@@ -166,12 +182,22 @@ export function vectorCirclePath(
   const y = trimTop - cyTop * s;
   const rr = r * s;
   const c = rr * BEZIER_K;
+  const sx = p(x);
+  const sy = p(y);
+  const sxpr = p(x + rr);
+  const sxmr = p(x - rr);
+  const sypr = p(y + rr);
+  const symr = p(y - rr);
+  const sxpc = p(x + c);
+  const sxmc = p(x - c);
+  const sypc = p(y + c);
+  const symc = p(y - c);
   return (
-    `${p(x + rr)} ${p(y)} m\n` +
-    `${p(x + rr)} ${p(y + c)} ${p(x + c)} ${p(y + rr)} ${p(x)} ${p(y + rr)} c\n` +
-    `${p(x - c)} ${p(y + rr)} ${p(x - rr)} ${p(y + c)} ${p(x - rr)} ${p(y)} c\n` +
-    `${p(x - rr)} ${p(y - c)} ${p(x - c)} ${p(y - rr)} ${p(x)} ${p(y - rr)} c\n` +
-    `${p(x + c)} ${p(y - rr)} ${p(x + rr)} ${p(y - c)} ${p(x + rr)} ${p(y)} c\n` +
+    `${sxpr} ${sy} m\n` +
+    `${sxpr} ${sypc} ${sxpc} ${sypr} ${sx} ${sypr} c\n` +
+    `${sxmc} ${sypr} ${sxmr} ${sypc} ${sxmr} ${sy} c\n` +
+    `${sxmr} ${symc} ${sxmc} ${symr} ${sx} ${symr} c\n` +
+    `${sxpc} ${symr} ${sxpr} ${symc} ${sxpr} ${sy} c\n` +
     `h\n`
   );
 }
@@ -181,12 +207,15 @@ export function vectorCommandPath(
   originX: number,
   trimTop: number,
   s: number,
+  dialect?: Pick<VectorPrintDialect, "emitCircle" | "emitRoundedRect">,
 ): string {
   if (cmd.kind === "circle") {
-    return vectorCirclePath(cmd.cx, cmd.cy, cmd.r, originX, trimTop, s);
+    const emit = dialect?.emitCircle ?? vectorCirclePath;
+    return emit(cmd.cx, cmd.cy, cmd.r, originX, trimTop, s);
   }
   if (cmd.kind === "roundRect") {
-    return vectorRoundedRectPath(cmd.x, cmd.y, cmd.w, cmd.h, cmd.rx, originX, trimTop, s);
+    const emit = dialect?.emitRoundedRect ?? vectorRoundedRectPath;
+    return emit(cmd.x, cmd.y, cmd.w, cmd.h, cmd.rx, originX, trimTop, s);
   }
   const overlap = cmd.seam === "halftone" ? SVG_HALFTONE_OVERLAP : 0;
   return vectorRect(cmd.x, cmd.y, cmd.w + overlap, cmd.h + overlap, originX, trimTop, s);
@@ -197,12 +226,14 @@ export function vectorFinderPath(
   originX: number,
   trimTop: number,
   s: number,
+  dialect?: Pick<VectorPrintDialect, "emitRoundedRect">,
 ): string {
+  const emit = dialect?.emitRoundedRect ?? vectorRoundedRectPath;
   const g = cmd.gain / 2;
   return (
-    vectorRoundedRectPath(cmd.x + g, cmd.y + g, 7 - cmd.gain, 7 - cmd.gain, cmd.rOuter, originX, trimTop, s) +
-    vectorRoundedRectPath(cmd.x + 1 - g, cmd.y + 1 - g, 5 + cmd.gain, 5 + cmd.gain, cmd.rInner, originX, trimTop, s) +
-    vectorRoundedRectPath(cmd.x + 2 + g, cmd.y + 2 + g, 3 - cmd.gain, 3 - cmd.gain, cmd.rCore, originX, trimTop, s)
+    emit(cmd.x + g, cmd.y + g, 7 - cmd.gain, 7 - cmd.gain, cmd.rOuter, originX, trimTop, s) +
+    emit(cmd.x + 1 - g, cmd.y + 1 - g, 5 + cmd.gain, 5 + cmd.gain, cmd.rInner, originX, trimTop, s) +
+    emit(cmd.x + 2 + g, cmd.y + 2 + g, 3 - cmd.gain, 3 - cmd.gain, cmd.rCore, originX, trimTop, s)
   );
 }
 
@@ -217,6 +248,26 @@ export interface VectorPrintCaptionParams {
 export interface VectorPrintDialect {
   /** Optional prefix emitted before filled paths (`"newpath\n"` for EPS, `""` for PDF). */
   pathPrefix: string;
+  /** Optional dialect-specific circle subpath emitter (defaults to cubic Bézier path). */
+  emitCircle?: (
+    cx: number,
+    cyTop: number,
+    r: number,
+    originX: number,
+    trimTop: number,
+    s: number,
+  ) => string;
+  /** Optional dialect-specific rounded-rectangle subpath emitter (defaults to cubic Bézier path). */
+  emitRoundedRect?: (
+    x: number,
+    yTop: number,
+    w: number,
+    h: number,
+    r: number,
+    originX: number,
+    trimTop: number,
+    s: number,
+  ) => string;
   /** Format-specific caption font setup and text emission. */
   emitCaption(params: VectorPrintCaptionParams): string;
   /** Format-specific crop-mark stroke setup and per-segment operator syntax. */
@@ -251,16 +302,15 @@ export function buildVectorPrintStream(
   const { trimW, trimH, s, bleedPt, originX, trimBottom, trimTop } = geometry;
 
   const frame = computeFrameLayout(o, layout, sanitizer.strip);
+  const emitRoundedRect = dialect.emitRoundedRect ?? vectorRoundedRectPath;
 
-  let stream = "";
+  const parts: string[] = [];
   let batchFill: string | null = null;
   let batchRule: "f" | "f*" | null = null;
-  let batchOps: string[] = [];
 
   const flushBatch = () => {
-    if (batchOps.length > 0 && batchFill !== null && batchRule !== null) {
-      stream += `${rgbOps(batchFill)} rg\n${dialect.pathPrefix}${batchOps.join("")}${batchRule}\n`;
-      batchOps = [];
+    if (batchRule !== null) {
+      parts.push(`${batchRule}\n`);
       batchFill = null;
       batchRule = null;
     }
@@ -270,8 +320,10 @@ export function buildVectorPrintStream(
   for (const cmd of plan.commands) {
     if (cmd.kind === "rect" && cmd.seam === "background") {
       flushBatch();
-      stream += `${rgbOps(cmd.fill)} rg\n${dialect.pathPrefix}`;
-      stream += `${p(originX - bleedPt)} ${p(trimBottom - bleedPt)} ${p(trimW + bleedPt * 2)} ${p(trimH + bleedPt * 2)} re f\n`;
+      parts.push(
+        `${rgbOps(cmd.fill)} rg\n${dialect.pathPrefix}` +
+          `${p(originX - bleedPt)} ${p(trimBottom - bleedPt)} ${p(trimW + bleedPt * 2)} ${p(trimH + bleedPt * 2)} re f\n`,
+      );
       continue;
     }
     const rule: "f" | "f*" = cmd.kind === "evenOddFinder" ? "f*" : "f";
@@ -279,11 +331,12 @@ export function buildVectorPrintStream(
       flushBatch();
       batchFill = cmd.fill;
       batchRule = rule;
+      parts.push(`${rgbOps(cmd.fill)} rg\n${dialect.pathPrefix}`);
     }
-    batchOps.push(
+    parts.push(
       cmd.kind === "evenOddFinder"
-        ? vectorFinderPath(cmd, originX, trimTop, s)
-        : vectorCommandPath(cmd, originX, trimTop, s),
+        ? vectorFinderPath(cmd, originX, trimTop, s, dialect)
+        : vectorCommandPath(cmd, originX, trimTop, s, dialect),
     );
   }
   flushBatch();
@@ -292,10 +345,10 @@ export function buildVectorPrintStream(
   if (frame) {
     const { text: caption, charCount } = sanitizer.sanitize(frame.caption);
 
-    stream += `${rgbOps(frame.fill)} rg\n${dialect.pathPrefix}`;
+    parts.push(`${rgbOps(frame.fill)} rg\n${dialect.pathPrefix}`);
     if (frame.style === "box") {
-      stream +=
-        vectorRoundedRectPath(
+      parts.push(
+        emitRoundedRect(
           frame.outer.x,
           frame.outer.y,
           frame.outer.w,
@@ -304,12 +357,13 @@ export function buildVectorPrintStream(
           originX,
           trimTop,
           s,
-        ) +
-        vectorRect(frame.cutout.x, frame.cutout.y, frame.cutout.w, frame.cutout.h, originX, trimTop, s) +
-        `f*\n`;
+        ),
+        vectorRect(frame.cutout.x, frame.cutout.y, frame.cutout.w, frame.cutout.h, originX, trimTop, s),
+        `f*\n`,
+      );
     } else {
-      stream +=
-        vectorRoundedRectPath(
+      parts.push(
+        emitRoundedRect(
           frame.bar.x,
           frame.bar.y,
           frame.bar.w,
@@ -318,7 +372,9 @@ export function buildVectorPrintStream(
           originX,
           trimTop,
           s,
-        ) + `f\n`;
+        ),
+        `f\n`,
+      );
     }
 
     const visibleLen = Math.max(1, charCount);
@@ -329,13 +385,15 @@ export function buildVectorPrintStream(
     const barCenterY = trimTop - (frame.bar.y + frame.bar.h * 0.5) * s;
     const textY = barCenterY - fontPt * 0.34;
 
-    stream += dialect.emitCaption({
-      caption,
-      fontPt,
-      textX,
-      textY,
-      inkRgb: rgbOps(frame.ink),
-    });
+    parts.push(
+      dialect.emitCaption({
+        caption,
+        fontPt,
+        textX,
+        textY,
+        inkRgb: rgbOps(frame.ink),
+      }),
+    );
   }
 
   /* 3. Registration crop marks (8 hairline strokes strictly outside bleed) */
@@ -350,20 +408,22 @@ export function buildVectorPrintStream(
     const mark = (x1: number, y1: number, x2: number, y2: number) =>
       `${linePrefix}${p(x1)} ${p(y1)} m ${p(x2)} ${p(y2)} l ${strokeOp}\n`;
 
-    stream += setup;
-    // Top-left
-    stream += mark(xL - gap - len, yT, xL - gap, yT);
-    stream += mark(xL, yT + gap, xL, yT + gap + len);
-    // Top-right
-    stream += mark(xR + gap, yT, xR + gap + len, yT);
-    stream += mark(xR, yT + gap, xR, yT + gap + len);
-    // Bottom-left
-    stream += mark(xL - gap - len, yB, xL - gap, yB);
-    stream += mark(xL, yB - gap - len, xL, yB - gap);
-    // Bottom-right
-    stream += mark(xR + gap, yB, xR + gap + len, yB);
-    stream += mark(xR, yB - gap - len, xR, yB - gap);
+    parts.push(
+      setup,
+      // Top-left
+      mark(xL - gap - len, yT, xL - gap, yT),
+      mark(xL, yT + gap, xL, yT + gap + len),
+      // Top-right
+      mark(xR + gap, yT, xR + gap + len, yT),
+      mark(xR, yT + gap, xR, yT + gap + len),
+      // Bottom-left
+      mark(xL - gap - len, yB, xL - gap, yB),
+      mark(xL, yB - gap - len, xL, yB - gap),
+      // Bottom-right
+      mark(xR + gap, yB, xR + gap + len, yB),
+      mark(xR, yB - gap - len, xR, yB - gap),
+    );
   }
 
-  return { stream, geometry, hasFrame: frame !== null };
+  return { stream: parts.join(""), geometry, hasFrame: frame !== null };
 }
