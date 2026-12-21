@@ -25,7 +25,7 @@ import {
   suggestCleanGs1Domain,
   validateGs1Fields,
 } from "../lib/payloads";
-import { IndustrialCard, Seg, Tele, TextInput, useToast } from "./ui";
+import { IndustrialCard, Seg, Tele, TextArea, TextInput, useToast } from "./ui";
 
 const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
   url: LinkIcon,
@@ -660,55 +660,6 @@ export function ContentForms({
 }
 
 /* ------------------------- field atoms ---------------------------- */
-
-function TextArea({
-  label,
-  value,
-  onChange,
-  onBlur,
-  error,
-  placeholder,
-  rows = 4,
-}: {
-  label: string;
-  value: string;
-  onChange: (v: string) => void;
-  onBlur?: () => void;
-  error?: string;
-  placeholder?: string;
-  rows?: number;
-}) {
-  const id = useId();
-  const errorId = `${id}-error`;
-  const hasError = Boolean(error);
-  return (
-    <div>
-      <label htmlFor={id} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
-        {label}
-      </label>
-      <textarea
-        id={id}
-        value={value}
-        aria-invalid={hasError ? "true" : undefined}
-        aria-describedby={hasError ? errorId : undefined}
-        onChange={(e) => onChange(e.target.value)}
-        onBlur={onBlur}
-        placeholder={placeholder}
-        rows={rows}
-        className={`w-full resize-none rounded-[12px] border-[1.5px] bg-surface px-4 py-2.5 text-[13px] font-semibold leading-relaxed text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal ${
-          hasError
-            ? "border-danger focus:ring-2 focus:ring-danger/25"
-            : "border-ink"
-        }`}
-      />
-      {hasError && (
-        <p id={errorId} role="alert" className="mt-1.5 px-1 text-[11.5px] font-bold text-danger">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
 
 function Note({ children, tone }: { children: React.ReactNode; tone: "warn" | "danger" }) {
   return (
