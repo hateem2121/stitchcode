@@ -9,11 +9,13 @@ import * as pdfMod from "./pdf";
 import type { BatchZipWorkerRequest, BatchZipWorkerResponse } from "./batchZip.worker";
 import {
   BATCH_MAX_ROWS,
+  isSameBatchPreview,
   parseBatchTable,
   resolveRowPayload,
   sanitizeFilename,
   generateBatchZip,
   type BatchMapping,
+  type BatchPreviewSnapshot,
 } from "./batch";
 
 describe("batch.ts", () => {
@@ -47,6 +49,101 @@ describe("batch.ts", () => {
     const parsedTsv = parseBatchTable(tsv, true);
     expect(parsedTsv.delimiter).toBe("\t");
     expect(parsedTsv.rows).toHaveLength(2);
+  });
+
+  it("handles embedded newlines, empty/whitespace lines, hasHeader=false, and overflow edge cases past BATCH_MAX_ROWS", () => {
+    // Embedded newlines, escaped quotes, quoted commas, and blank/whitespace-only lines
+    const multilineCsv = [
+      "\uFEFFsku,url,caption",
+      '  "SKU-1", "https://example.com/1","Line 1\nLine ""2"", ok"',
+      "   ",
+      " , , ",
+      '"SKU-2","https://example.com/2","""""quoted"""""',
+      "",
+      '"SKU-3","https://example.com/3","plain"',
+    ].join("\n");
+    const parsedMulti = parseBatchTable(multilineCsv, true);
+    expect(parsedMulti.headers).toEqual(["sku", "url", "caption"]);
+    expect(parsedMulti.rows).toEqual([
+      ['"SKU-1"', '"https://example.com/1"', 'Line 1\nLine "2", ok'],
+      ["SKU-2", "https://example.com/2", '""quoted""'],
+      ["SKU-3", "https://example.com/3", "plain"],
+    ]);
+    expect(parsedMulti.totalRowCount).toBe(3);
+    expect(parsedMulti.truncated).toBe(false);
+
+    // hasHeader = false generates synthetic headers and keeps up to BATCH_MAX_ROWS rows
+    const noHeaderSmall = parseBatchTable("A,B\nC,D,E", false);
+    expect(noHeaderSmall.headers).toEqual(["Column 1", "Column 2", "Column 3"]);
+    expect(noHeaderSmall.rows).toEqual([
+      ["A", "B", ""],
+      ["C", "D", "E"],
+    ]);
+    expect(noHeaderSmall.totalRowCount).toBe(2);
+    expect(noHeaderSmall.truncated).toBe(false);
+
+    const noHeaderOverflow = Array.from(
+      { length: BATCH_MAX_ROWS + 3 },
+      (_, i) => `R${i},https://example.com/${i}`,
+    ).join("\n");
+    const parsedNoHeaderOverflow = parseBatchTable(noHeaderOverflow, false);
+    expect(parsedNoHeaderOverflow.headers).toEqual(["Column 1", "Column 2"]);
+    expect(parsedNoHeaderOverflow.rows).toHaveLength(BATCH_MAX_ROWS);
+    expect(parsedNoHeaderOverflow.rows[0]).toEqual(["R0", "https://example.com/0"]);
+    expect(parsedNoHeaderOverflow.rows[BATCH_MAX_ROWS - 1]).toEqual([
+      `R${BATCH_MAX_ROWS - 1}`,
+      `https://example.com/${BATCH_MAX_ROWS - 1}`,
+    ]);
+    expect(parsedNoHeaderOverflow.totalRowCount).toBe(BATCH_MAX_ROWS + 3);
+    expect(parsedNoHeaderOverflow.truncated).toBe(true);
+
+    // Overflow rows past BATCH_MAX_ROWS: wider non-empty row updates colCount,
+    // multi-line quoted fields and "" escapes do not drift totalRowCount,
+    // and whitespace-only / comma-only rows (even wider ones) are ignored.
+    const overflowLines = [
+      "sku,url",
+      ...Array.from({ length: BATCH_MAX_ROWS }, (_, i) => `S${i},https://example.com/${i}`),
+      "   ",
+      " , , , , , ",
+      '"S-multi","https://example.com/m","line1\n""line2""\nline3"',
+      "S-wide,https://example.com/w,extra1,extra2",
+      '"",""',
+      "S-last,https://example.com/last",
+    ];
+    const parsedOverflow = parseBatchTable(overflowLines.join("\r\n"), true);
+    expect(parsedOverflow.rows).toHaveLength(BATCH_MAX_ROWS);
+    expect(parsedOverflow.totalRowCount).toBe(BATCH_MAX_ROWS + 3);
+    expect(parsedOverflow.truncated).toBe(true);
+    expect(parsedOverflow.headers).toEqual(["sku", "url", "Column 3", "Column 4"]);
+    expect(parsedOverflow.rows[0]).toEqual(["S0", "https://example.com/0", "", ""]);
+    expect(parsedOverflow.rows[BATCH_MAX_ROWS - 1]).toEqual([
+      `S${BATCH_MAX_ROWS - 1}`,
+      `https://example.com/${BATCH_MAX_ROWS - 1}`,
+      "",
+      "",
+    ]);
+  });
+
+  it("compares all seven BatchPreviewSnapshot fields in isSameBatchPreview", () => {
+    const base: BatchPreviewSnapshot = {
+      hasRows: true,
+      rowIndex: 0,
+      totalRows: 500,
+      filename: "SKU-001",
+      payload: "https://example.com/1",
+      captionOverride: "SCAN ME",
+      error: null,
+    };
+
+    expect(isSameBatchPreview(base, base)).toBe(true);
+    expect(isSameBatchPreview(base, { ...base })).toBe(true);
+    expect(isSameBatchPreview(base, { ...base, hasRows: false })).toBe(false);
+    expect(isSameBatchPreview(base, { ...base, rowIndex: 1 })).toBe(false);
+    expect(isSameBatchPreview(base, { ...base, totalRows: 499 })).toBe(false);
+    expect(isSameBatchPreview(base, { ...base, filename: "SKU-002" })).toBe(false);
+    expect(isSameBatchPreview(base, { ...base, payload: "https://example.com/2" })).toBe(false);
+    expect(isSameBatchPreview(base, { ...base, captionOverride: "OTHER" })).toBe(false);
+    expect(isSameBatchPreview(base, { ...base, error: "Empty payload cell" })).toBe(false);
   });
 
   it("sanitizes path-traversal, Windows reserved names, and deduplicates case-insensitive + pre-suffixed collisions without overwriting", async () => {

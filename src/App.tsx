@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion, MotionConfig, animate } from "motion/react";
 import { QrCode, WifiOff, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
 import { sanitizeSvg } from "./lib/sanitizeSvg";
@@ -19,7 +19,7 @@ import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { BatchPanel } from "./components/BatchPanel";
-import type { BatchPreviewSnapshot } from "./lib/batch";
+import { isSameBatchPreview, type BatchPreviewSnapshot } from "./lib/batch";
 import { SITE_URL } from "./lib/site";
 import { RecentBuilds } from "./components/RecentBuilds";
 import { ErrorBoundary } from "./components/ErrorBoundary";
@@ -572,6 +572,10 @@ function Workbench() {
     error: null,
   });
 
+  const handleBatchPreviewChange = useCallback((next: BatchPreviewSnapshot) => {
+    setBatchPreview((prev) => (isSameBatchPreview(prev, next) ? prev : next));
+  }, []);
+
   const proMode = studioMode === "pro";
   const isBatchMode = proMode && workspace === "batch";
 
@@ -957,7 +961,7 @@ function Workbench() {
                     style={style}
                     sampleRowIndex={batchSampleIndex}
                     onSampleRowIndexChange={setBatchSampleIndex}
-                    onPreviewChange={setBatchPreview}
+                    onPreviewChange={handleBatchPreviewChange}
                   />
                 ) : (
                   <ContentForms

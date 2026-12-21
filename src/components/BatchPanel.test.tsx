@@ -256,4 +256,67 @@ describe("BatchPanel component", () => {
       }),
     );
   });
+
+  it("skips onPreviewChange when editing a non-previewed row and emits when editing the previewed row", () => {
+    const onPreviewChange = vi.fn();
+    render(
+      <ToastProvider>
+        <BatchPanel
+          style={DEFAULT_STYLE}
+          sampleRowIndex={0}
+          onPreviewChange={onPreviewChange}
+        />
+      </ToastProvider>,
+    );
+
+    const textarea = screen.getByLabelText(/CSV or TSV batch input/i);
+    const initialCsv = [
+      "sku,url,caption",
+      "SKU-0,https://example.com/0,CAP-0",
+      "SKU-1,https://example.com/1,CAP-1",
+      "SKU-2,https://example.com/2,CAP-2",
+    ].join("\n");
+
+    fireEvent.change(textarea, { target: { value: initialCsv } });
+    expect(onPreviewChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        hasRows: true,
+        rowIndex: 0,
+        totalRows: 3,
+        filename: "SKU-0",
+        payload: "https://example.com/0",
+      }),
+    );
+
+    onPreviewChange.mockClear();
+
+    // Editing row 2 while previewing row 0 leaves the preview snapshot unchanged -> no emission
+    const editedOtherRow = [
+      "sku,url,caption",
+      "SKU-0,https://example.com/0,CAP-0",
+      "SKU-1,https://example.com/1,CAP-1",
+      "SKU-2-UPDATED,https://example.com/2-updated,CAP-2",
+    ].join("\n");
+    fireEvent.change(textarea, { target: { value: editedOtherRow } });
+    expect(onPreviewChange).not.toHaveBeenCalled();
+
+    // Editing row 0 while previewing row 0 changes the preview snapshot -> emits update
+    const editedPreviewedRow = [
+      "sku,url,caption",
+      "SKU-0,https://example.com/0-updated,CAP-0",
+      "SKU-1,https://example.com/1,CAP-1",
+      "SKU-2-UPDATED,https://example.com/2-updated,CAP-2",
+    ].join("\n");
+    fireEvent.change(textarea, { target: { value: editedPreviewedRow } });
+    expect(onPreviewChange).toHaveBeenCalledTimes(1);
+    expect(onPreviewChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        hasRows: true,
+        rowIndex: 0,
+        totalRows: 3,
+        filename: "SKU-0",
+        payload: "https://example.com/0-updated",
+      }),
+    );
+  });
 });
