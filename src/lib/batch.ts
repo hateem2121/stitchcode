@@ -3,7 +3,8 @@
  * labels, serialized SKUs, event badges). Runs 100% locally in the browser
  * using `fflate` for DEFLATE ZIP packaging.
  */
-import { Zip, ZipDeflate, ZipPassThrough, strToU8 } from "fflate";
+import { strToU8 } from "fflate";
+import { createBatchZipStream } from "./batchZipStream";
 import type { BatchZipWorkerRequest, BatchZipWorkerResponse } from "./batchZip.worker";
 import {
   canvasToBlob,
@@ -290,50 +291,23 @@ function toTransferableBuffer(data: Uint8Array): ArrayBuffer {
 }
 
 function createSyncZipWriter(): BatchZipWriter {
-  const chunks: Uint8Array[] = [];
-  let totalZipBytes = 0;
-  let zipError: Error | null = null;
-  const zipStream = new Zip((err, chunk) => {
-    if (err) {
-      zipError = err;
-      return;
-    }
-    if (chunk.byteLength > 0) {
-      chunks.push(chunk);
-      totalZipBytes += chunk.byteLength;
-    }
-  });
+  const stream = createBatchZipStream();
 
   return {
     async addDeflated(name: string, data: Uint8Array): Promise<void> {
-      const entry = new ZipDeflate(name, { level: 6 });
-      zipStream.add(entry);
-      entry.push(data, true);
-      if (zipError) throw zipError;
+      stream.addDeflated(name, data);
     },
     async addStored(name: string, data: Uint8Array): Promise<void> {
-      const entry = new ZipPassThrough(name);
-      zipStream.add(entry);
-      entry.push(data, true);
-      if (zipError) throw zipError;
+      stream.addStored(name, data);
     },
     async finish(): Promise<Uint8Array<ArrayBuffer>> {
-      zipStream.end();
-      if (zipError) throw zipError;
-      const zip = new Uint8Array(totalZipBytes);
-      let offset = 0;
-      for (const chunk of chunks) {
-        zip.set(chunk, offset);
-        offset += chunk.byteLength;
-      }
-      chunks.length = 0;
-      return zip;
+      return stream.finish();
     },
     abort(): void {
-      chunks.length = 0;
+      stream.reset();
     },
     dispose(): void {
-      chunks.length = 0;
+      stream.reset();
     },
   };
 }
