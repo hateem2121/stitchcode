@@ -7,15 +7,15 @@ import { SITE_URL } from "./site";
 
 export type QRType = "url" | "text" | "wifi" | "vcard" | "email" | "sms" | "phone" | "gs1";
 
-export const QR_TYPE_META: Record<QRType, { label: string; short: string }> = {
-  url: { label: "Website link", short: "Link" },
-  text: { label: "Short message", short: "Text" },
-  wifi: { label: "Wi-Fi network", short: "Wi-Fi" },
-  vcard: { label: "Contact card", short: "Card" },
-  email: { label: "Email draft", short: "Email" },
-  sms: { label: "Text message", short: "Message" },
-  phone: { label: "Phone call", short: "Phone" },
-  gs1: { label: "GS1 Digital Link", short: "GS1" },
+export const QR_TYPE_META: Record<QRType, { short: string }> = {
+  url: { short: "Link" },
+  text: { short: "Text" },
+  wifi: { short: "Wi-Fi" },
+  vcard: { short: "Card" },
+  email: { short: "Email" },
+  sms: { short: "Message" },
+  phone: { short: "Phone" },
+  gs1: { short: "GS1" },
 };
 
 interface WifiForm {
@@ -147,7 +147,7 @@ export function gs1CheckDigit(digitsWithoutCheck: string): number {
 
 type GtinResult =
   | { ok: true; gtin14: string }
-  | { ok: false; reason: string; expectedCheckDigit?: number };
+  | { ok: false; reason: string };
 
 /** Validates a GTIN-8, GTIN-12, GTIN-13, or GTIN-14 and pads to 14 digits per GS1 AI (01). */
 export function normalizeGtin14(raw: string): GtinResult {
@@ -167,7 +167,6 @@ export function normalizeGtin14(raw: string): GtinResult {
     return {
       ok: false,
       reason: `Last barcode digit doesn't match — it should be ${expected}, not ${actual}`,
-      expectedCheckDigit: expected,
     };
   }
   return { ok: true, gtin14: digits.padStart(14, "0") };

@@ -450,7 +450,6 @@ describe("payloads.ts", () => {
       const res = normalizeGtin14("9506000134359");
       expect(res.ok).toBe(false);
       if (!res.ok) {
-        expect(res.expectedCheckDigit).toBe(2);
         expect(res.reason).toContain("2");
       }
       const issues = validate("gs1", {

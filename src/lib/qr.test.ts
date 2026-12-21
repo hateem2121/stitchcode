@@ -30,8 +30,9 @@ describe("qr.ts", () => {
       expect(matrix).toBeDefined();
       expect(matrix.version).toBeGreaterThanOrEqual(1);
       expect(matrix.size).toBeGreaterThanOrEqual(21); // Version 1 is 21x21
-      expect(matrix.data.length).toBe(matrix.size * matrix.size);
       expect(typeof matrix.get).toBe("function");
+      expect(matrix.get(0, 0)).toBe(true); // Top-left finder pattern corner is dark
+      expect(typeof matrix.get(matrix.size - 1, matrix.size - 1)).toBe("boolean");
     });
 
     it("should generate higher version matrix for longer payloads", () => {

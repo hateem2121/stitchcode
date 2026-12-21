@@ -24,17 +24,23 @@ function applyInlayDamage(
   regionN: number,
 ): ReturnType<typeof createMatrix> {
   const size = matrix.size;
-  const data = Uint8Array.from(matrix.data);
   const ox = Math.floor((size - regionN) / 2);
   const centers = alignmentCenters(matrix.version);
-  for (let j = 0; j < regionN; j++) {
-    for (let i = 0; i < regionN; i++) {
-      const x = ox + i;
-      const y = ox + j;
-      if (!isFunctional(x, y, size, centers)) data[y * size + x] = 0;
-    }
-  }
-  return { ...matrix, data, get: (x, y) => data[y * size + x] === 1 };
+  return {
+    ...matrix,
+    get: (x, y) => {
+      if (
+        x >= ox &&
+        x < ox + regionN &&
+        y >= ox &&
+        y < ox + regionN &&
+        !isFunctional(x, y, size, centers)
+      ) {
+        return false;
+      }
+      return matrix.get(x, y);
+    },
+  };
 }
 
 describe("qrSafety per-block gate", () => {

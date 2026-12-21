@@ -298,7 +298,7 @@ describe("history labeling, pinning, and eviction protection", () => {
 
     for (let i = 0; i < PINNED_MAX; i++) {
       const res = togglePinHistory(history, `item-${i}`);
-      expect(res.pinned).toBe(true);
+      expect(res.items.find((x) => x.id === `item-${i}`)?.pinned).toBe(true);
       expect(res.limitReached).toBeUndefined();
       history = res.items;
     }
@@ -310,7 +310,7 @@ describe("history labeling, pinning, and eviction protection", () => {
 
     // Unpinning returns item to unpinned group
     const unpinned = togglePinHistory(history, "item-0");
-    expect(unpinned.pinned).toBe(false);
+    expect(unpinned.items.find((x) => x.id === "item-0")?.pinned).toBeUndefined();
     expect(unpinned.items.filter((x) => x.pinned)).toHaveLength(PINNED_MAX - 1);
   });
 

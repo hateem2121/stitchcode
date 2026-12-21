@@ -61,17 +61,15 @@ describe("vectorPrint.ts (shared EPS & PDF print pipeline)", () => {
         { widthMm: 45.5, cropMarks: true },
       );
 
-      expect(geo.widthMm).toBe(45.5);
+      const expectedOuterPad = (BLEED_MM + 6) * MM_TO_PT;
       expect(geo.trimW).toBeCloseTo(45.5 * MM_TO_PT, 6);
       expect(geo.trimH).toBeCloseTo(45.5 * MM_TO_PT * 1.25, 6);
       expect(geo.bleedPt).toBeCloseTo(BLEED_MM * MM_TO_PT, 6);
-      expect(geo.markPadPt).toBeCloseTo(6 * MM_TO_PT, 6);
-      expect(geo.outerPad).toBeCloseTo(9 * MM_TO_PT, 6);
-      expect(geo.pageW).toBeCloseTo(geo.trimW + geo.outerPad * 2, 6);
-      expect(geo.pageH).toBeCloseTo(geo.trimH + geo.outerPad * 2, 6);
-      expect(geo.originX).toBe(geo.outerPad);
-      expect(geo.trimBottom).toBe(geo.outerPad);
-      expect(geo.trimTop).toBeCloseTo(geo.outerPad + geo.trimH, 6);
+      expect(geo.pageW).toBeCloseTo(geo.trimW + expectedOuterPad * 2, 6);
+      expect(geo.pageH).toBeCloseTo(geo.trimH + expectedOuterPad * 2, 6);
+      expect(geo.originX).toBeCloseTo(expectedOuterPad, 6);
+      expect(geo.trimBottom).toBeCloseTo(expectedOuterPad, 6);
+      expect(geo.trimTop).toBeCloseTo(expectedOuterPad + geo.trimH, 6);
     });
   });
 
