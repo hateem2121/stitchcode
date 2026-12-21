@@ -85,6 +85,101 @@ describe("PreviewPanel component", () => {
     expect(onSelectRow).toHaveBeenLastCalledWith(2);
   });
 
+  it("wraps batch row switcher on mobile with 36x36px steppers, second-line caption pill, and single-row disabled state", () => {
+    const onSelectRow = vi.fn();
+
+    const { rerender } = render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://example.com/tag/HOODIE-OLV-L"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="HOODIE-OLV-L"
+          logoGrid={null}
+          logoN={0}
+          proMode
+          batchContext={{
+            hasRows: true,
+            rowIndex: 2,
+            totalRows: 3,
+            filename: "HOODIE-OLV-L",
+            captionOverride: "AUTHENTICITY",
+            onSelectRow,
+          }}
+        />
+      </ToastProvider>,
+    );
+
+    const switcher = screen.getByTestId("batch-row-switcher");
+    expect(switcher).toHaveClass("flex-wrap", "lg:flex-nowrap");
+
+    const prevBtn = screen.getByRole("button", { name: "Previous sample row" });
+    const nextBtn = screen.getByRole("button", { name: "Next sample row" });
+    expect(prevBtn).toHaveClass("h-9", "w-9", "lg:h-6", "lg:w-6");
+    expect(nextBtn).toHaveClass("h-9", "w-9", "lg:h-6", "lg:w-6");
+    expect(prevBtn).toBeEnabled();
+    expect(nextBtn).toBeEnabled();
+
+    const indicator = screen.getByTestId("batch-row-indicator");
+    expect(indicator).not.toHaveClass("truncate");
+    expect(indicator).toHaveClass("lg:truncate");
+
+    const caption = screen.getByTestId("batch-row-caption");
+    expect(caption).toHaveClass("rounded-full", "lg:max-w-[120px]", "lg:truncate");
+
+    // Single-row CSV keeps both stepper buttons disabled
+    rerender(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://example.com/tag/ONLY-SKU"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="ONLY-SKU"
+          logoGrid={null}
+          logoN={0}
+          proMode
+          batchContext={{
+            hasRows: true,
+            rowIndex: 0,
+            totalRows: 1,
+            filename: "ONLY-SKU",
+            captionOverride: "",
+            onSelectRow,
+          }}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByRole("button", { name: "Previous sample row" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next sample row" })).toBeDisabled();
+
+    // Empty-state prompt allows wrapping on mobile while preserving lg:truncate on desktop
+    rerender(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://example.com/sample"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="sample"
+          logoGrid={null}
+          logoN={0}
+          proMode
+          batchContext={{
+            hasRows: false,
+            rowIndex: 0,
+            totalRows: 0,
+            filename: "sample",
+            captionOverride: "",
+            onSelectRow,
+          }}
+        />
+      </ToastProvider>,
+    );
+    const emptyIndicator = screen.getByTestId("batch-row-indicator");
+    expect(emptyIndicator).toHaveTextContent(/Sample preview/i);
+    expect(emptyIndicator).not.toHaveClass("truncate");
+    expect(emptyIndicator).toHaveClass("lg:truncate");
+  });
+
   it("toggles the touch-friendly Magnify loupe and repositions lens on pointer interaction", async () => {
     const user = userEvent.setup();
     render(

@@ -365,11 +365,11 @@ export function PreviewPanel({
         {batchContext && (
           <div
             data-testid="batch-row-switcher"
-            className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface2/40 px-5 py-2"
+            className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-b border-line bg-surface2/40 px-3 py-2.5 sm:px-5 lg:flex-nowrap lg:justify-between lg:px-5 lg:py-2"
           >
             {batchContext.hasRows ? (
               <>
-                <div className="flex min-w-0 items-center gap-1.5">
+                <div className="flex w-full min-w-0 items-center justify-between gap-2 lg:w-auto lg:justify-start lg:gap-1.5">
                   <button
                     type="button"
                     aria-label="Previous sample row"
@@ -379,13 +379,13 @@ export function PreviewPanel({
                         (batchContext.rowIndex - 1 + batchContext.totalRows) % batchContext.totalRows,
                       )
                     }
-                    className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink/40 bg-surface text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                    className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink/60 bg-surface text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40 lg:h-6 lg:w-6 lg:border-ink/40"
                   >
-                    <ChevronLeft size={13} aria-hidden="true" />
+                    <ChevronLeft className="h-4 w-4 lg:h-[13px] lg:w-[13px]" aria-hidden="true" />
                   </button>
                   <span
                     data-testid="batch-row-indicator"
-                    className="min-w-0 truncate font-mono text-[11px] font-bold text-ink"
+                    className="min-w-0 flex-1 text-center font-mono text-[11px] font-bold leading-snug text-ink [overflow-wrap:anywhere] lg:flex-initial lg:truncate lg:text-left lg:leading-normal"
                     title={`Row ${batchContext.rowIndex + 1} of ${batchContext.totalRows} · ${batchContext.filename}`}
                   >
                     Row {batchContext.rowIndex + 1} of {batchContext.totalRows} · {batchContext.filename}
@@ -397,15 +397,15 @@ export function PreviewPanel({
                     onClick={() =>
                       batchContext.onSelectRow((batchContext.rowIndex + 1) % batchContext.totalRows)
                     }
-                    className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink/40 bg-surface text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                    className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink/60 bg-surface text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40 lg:h-6 lg:w-6 lg:border-ink/40"
                   >
-                    <ChevronRight size={13} aria-hidden="true" />
+                    <ChevronRight className="h-4 w-4 lg:h-[13px] lg:w-[13px]" aria-hidden="true" />
                   </button>
                 </div>
                 {batchContext.captionOverride && (
                   <span
                     data-testid="batch-row-caption"
-                    className="max-w-[120px] shrink-0 truncate font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink-muted"
+                    className="max-w-full rounded-full border border-line bg-surface2/80 px-2.5 py-0.5 text-center font-mono text-[10px] font-bold uppercase leading-snug tracking-[0.08em] text-ink-muted [overflow-wrap:anywhere] lg:max-w-[120px] lg:shrink-0 lg:truncate lg:rounded-none lg:border-0 lg:bg-transparent lg:px-0 lg:py-0 lg:text-right lg:leading-normal"
                     title={batchContext.captionOverride}
                   >
                     {batchContext.captionOverride}
@@ -415,7 +415,7 @@ export function PreviewPanel({
             ) : (
               <span
                 data-testid="batch-row-indicator"
-                className="truncate font-mono text-[10.5px] font-bold text-ink-muted"
+                className="w-full text-center font-mono text-[10.5px] font-bold leading-snug text-ink-muted [overflow-wrap:anywhere] lg:w-auto lg:truncate lg:text-left lg:leading-normal"
               >
                 Sample preview · Load or paste a CSV to preview rows
               </span>

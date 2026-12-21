@@ -445,9 +445,9 @@ function MobilePreviewBar({
       role="region"
       aria-label="Live QR preview bar"
       data-testid="mobile-preview-bar"
-      className="sticky top-[61px] z-30 mb-4 flex h-[56px] items-center justify-between gap-2.5 rounded-[12px] border-[1.5px] border-ink bg-surface/95 px-3 shadow-brutal-sm backdrop-blur-md lg:hidden"
+      className="sticky top-[61px] z-30 mb-4 flex min-h-[56px] items-center justify-between gap-2.5 rounded-[12px] border-[1.5px] border-ink bg-surface/95 px-3 py-2 shadow-brutal-sm backdrop-blur-md lg:hidden"
     >
-      <div className="flex min-w-0 items-center gap-2.5">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5">
         <div
           data-testid="mobile-preview-thumb"
           className={`flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[6px] border border-ink p-0.5 ${
@@ -465,8 +465,12 @@ function MobilePreviewBar({
             <ScanLine size={16} className="text-danger" aria-hidden="true" />
           )}
         </div>
-        <div className="min-w-0">
-          <span className="block truncate font-display text-[12px] font-black leading-tight text-ink">
+        <div className="min-w-0 flex-1">
+          <span
+            data-testid="mobile-preview-title"
+            title={title}
+            className="line-clamp-2 font-display text-[12px] font-black leading-tight text-ink [overflow-wrap:anywhere]"
+          >
             {title}
           </span>
           <span

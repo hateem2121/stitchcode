@@ -442,4 +442,171 @@ test.describe("StitchCode Studio E2E", () => {
     expect(guards.consoleErrors).toEqual([]);
     expect(guards.pageErrors).toEqual([]);
   });
+
+  test("wraps batch row switcher, enlarges mobile steppers, and keeps SKU titles readable at 320x568, 390x844, and 1280x800", async ({
+    page,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto("/");
+    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+    // Enter Print Pro -> Batch CSV (empty state first)
+    await page.getByRole("radio", { name: "Print Pro", exact: true }).click();
+    await page.getByRole("radio", { name: "Batch CSV", exact: true }).click();
+
+    const switcher = page.getByTestId("batch-row-switcher");
+    const indicator = page.getByTestId("batch-row-indicator");
+    const mobileBar = page.getByTestId("mobile-preview-bar");
+    const mobileTitle = page.getByTestId("mobile-preview-title");
+    const proofBtn = page.getByRole("button", { name: /Jump to live QR proof/i });
+
+    // Empty-state prompt wraps cleanly on 320px and 390px without horizontal clipping or overflow
+    for (const viewport of [
+      { width: 320, height: 568 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await switcher.scrollIntoViewIfNeeded();
+      await expect(indicator).toContainText("Sample preview");
+
+      const emptyMetrics = await page.evaluate(() => {
+        const ind = document.querySelector('[data-testid="batch-row-indicator"]') as HTMLElement;
+        const title = document.querySelector('[data-testid="mobile-preview-title"]') as HTMLElement;
+        const btn = document.querySelector('button[aria-label="Jump to live QR proof"]') as HTMLElement;
+        return {
+          pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+          indicatorClip: ind.scrollWidth - ind.clientWidth,
+          titleClip: title.scrollWidth - title.clientWidth,
+          titleRight: title.getBoundingClientRect().right,
+          btnLeft: btn.getBoundingClientRect().left,
+        };
+      });
+
+      expect(emptyMetrics.pageOverflow, `empty overflow at ${viewport.width}`).toBeLessThanOrEqual(0);
+      expect(emptyMetrics.indicatorClip, `empty indicator clip at ${viewport.width}`).toBeLessThanOrEqual(1);
+      expect(emptyMetrics.titleClip, `empty mobile title clip at ${viewport.width}`).toBeLessThanOrEqual(1);
+      expect(emptyMetrics.titleRight, `empty mobile title overlap at ${viewport.width}`).toBeLessThanOrEqual(
+        emptyMetrics.btnLeft + 1,
+      );
+    }
+
+    // Load 3-row demo and advance to Row 3 (HOODIE-OLV-L · AUTHENTICITY)
+    await page.getByRole("button", { name: /Load 3-row demo/i }).click();
+    await expect(indicator).toHaveText("Row 1 of 3 · TEE-BLK-S");
+
+    const nextBtn = page.getByRole("button", { name: "Next sample row" });
+    const prevBtn = page.getByRole("button", { name: "Previous sample row" });
+    await nextBtn.click();
+    await nextBtn.click();
+    await expect(indicator).toHaveText("Row 3 of 3 · HOODIE-OLV-L");
+    await expect(page.getByTestId("batch-row-caption")).toHaveText("AUTHENTICITY");
+
+    // Verify 320x568 and 390x844 mobile layouts
+    for (const viewport of [
+      { width: 320, height: 568 },
+      { width: 390, height: 844 },
+    ]) {
+      await page.setViewportSize(viewport);
+      await switcher.scrollIntoViewIfNeeded();
+      await expect(mobileBar).toBeVisible();
+      await expect(mobileTitle).toHaveText("Row 3 of 3 · HOODIE-OLV-L");
+      await expect(proofBtn).toBeVisible();
+
+      const mobileMetrics = await page.evaluate(() => {
+        const prev = document.querySelector('button[aria-label="Previous sample row"]') as HTMLElement;
+        const next = document.querySelector('button[aria-label="Next sample row"]') as HTMLElement;
+        const ind = document.querySelector('[data-testid="batch-row-indicator"]') as HTMLElement;
+        const cap = document.querySelector('[data-testid="batch-row-caption"]') as HTMLElement;
+        const title = document.querySelector('[data-testid="mobile-preview-title"]') as HTMLElement;
+        const proof = document.querySelector('button[aria-label="Jump to live QR proof"]') as HTMLElement;
+
+        const prevRect = prev.getBoundingClientRect();
+        const nextRect = next.getBoundingClientRect();
+        const capRect = cap.getBoundingClientRect();
+        const titleRect = title.getBoundingClientRect();
+        const proofRect = proof.getBoundingClientRect();
+
+        return {
+          pageOverflow: document.documentElement.scrollWidth - window.innerWidth,
+          prevW: prevRect.width,
+          prevH: prevRect.height,
+          nextW: nextRect.width,
+          nextH: nextRect.height,
+          prevBottom: prevRect.bottom,
+          capTop: capRect.top,
+          indicatorClip: ind.scrollWidth - ind.clientWidth,
+          captionClip: cap.scrollWidth - cap.clientWidth,
+          titleClip: title.scrollWidth - title.clientWidth,
+          titleRight: titleRect.right,
+          proofLeft: proofRect.left,
+        };
+      });
+
+      expect(mobileMetrics.pageOverflow, `page overflow at ${viewport.width}`).toBeLessThanOrEqual(0);
+      expect(mobileMetrics.prevW, `prev width at ${viewport.width}`).toBeGreaterThanOrEqual(36);
+      expect(mobileMetrics.prevH, `prev height at ${viewport.width}`).toBeGreaterThanOrEqual(36);
+      expect(mobileMetrics.nextW, `next width at ${viewport.width}`).toBeGreaterThanOrEqual(36);
+      expect(mobileMetrics.nextH, `next height at ${viewport.width}`).toBeGreaterThanOrEqual(36);
+      expect(mobileMetrics.indicatorClip, `indicator clip at ${viewport.width}`).toBeLessThanOrEqual(1);
+      expect(mobileMetrics.captionClip, `caption clip at ${viewport.width}`).toBeLessThanOrEqual(1);
+      expect(mobileMetrics.capTop, `caption wraps below steppers at ${viewport.width}`).toBeGreaterThanOrEqual(
+        mobileMetrics.prevBottom - 1,
+      );
+      expect(mobileMetrics.titleClip, `mobile bar title clip at ${viewport.width}`).toBeLessThanOrEqual(1);
+      expect(mobileMetrics.titleRight, `mobile bar title overlap at ${viewport.width}`).toBeLessThanOrEqual(
+        mobileMetrics.proofLeft + 1,
+      );
+    }
+
+    // Verify 1280x800 desktop layout stays single-line with 24x24px steppers
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await expect(mobileBar).toBeHidden();
+
+    const desktopMetrics = await page.evaluate(() => {
+      const prev = document.querySelector('button[aria-label="Previous sample row"]') as HTMLElement;
+      const next = document.querySelector('button[aria-label="Next sample row"]') as HTMLElement;
+      const cap = document.querySelector('[data-testid="batch-row-caption"]') as HTMLElement;
+      const prevRect = prev.getBoundingClientRect();
+      const nextRect = next.getBoundingClientRect();
+      const capRect = cap.getBoundingClientRect();
+      return {
+        prevW: prevRect.width,
+        prevH: prevRect.height,
+        nextW: nextRect.width,
+        nextH: nextRect.height,
+        verticalCenterDelta: Math.abs(
+          capRect.top + capRect.height / 2 - (prevRect.top + prevRect.height / 2),
+        ),
+      };
+    });
+
+    expect(Math.abs(desktopMetrics.prevW - 24)).toBeLessThanOrEqual(1);
+    expect(Math.abs(desktopMetrics.prevH - 24)).toBeLessThanOrEqual(1);
+    expect(Math.abs(desktopMetrics.nextW - 24)).toBeLessThanOrEqual(1);
+    expect(Math.abs(desktopMetrics.nextH - 24)).toBeLessThanOrEqual(1);
+    expect(desktopMetrics.verticalCenterDelta).toBeLessThanOrEqual(6);
+
+    // Single-row CSV with long custom SKU & caption wraps cleanly on 320px and keeps steppers disabled
+    await page.setViewportSize({ width: 320, height: 568 });
+    const csvInput = page.getByLabel(/CSV or TSV batch input/i);
+    await csvInput.fill(
+      [
+        "sku,url,caption",
+        "ULTRA-LONG-CUSTOM-SKU-FILENAME-2026-EDITION,https://example.com/tag/CUSTOM,AUTHENTICATED GARMENT CARE LABEL",
+      ].join("\n"),
+    );
+    await expect(prevBtn).toBeDisabled();
+    await expect(nextBtn).toBeDisabled();
+    await expect(indicator).toContainText("ULTRA-LONG-CUSTOM-SKU-FILENAME-2026-EDITION");
+
+    const longOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    expect(longOverflow).toBeLessThanOrEqual(0);
+
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
 });

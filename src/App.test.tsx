@@ -803,7 +803,13 @@ describe("App component & progressive disclosure", () => {
 
     // Empty CSV falls back cleanly to a sample placeholder QR preview
     expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent(/Sample preview/i);
-    expect(screen.getByTestId("mobile-preview-bar")).toHaveTextContent(/Sample row preview/i);
+    const mobileBar = screen.getByTestId("mobile-preview-bar");
+    const mobileTitle = screen.getByTestId("mobile-preview-title");
+    expect(mobileBar).toHaveTextContent(/Sample row preview/i);
+    expect(mobileBar).toHaveClass("min-h-[56px]", "py-2");
+    expect(mobileBar).not.toHaveClass("h-[56px]");
+    expect(mobileTitle).toHaveClass("line-clamp-2");
+    expect(mobileTitle).not.toHaveClass("truncate");
     expect(screen.getByTestId("preview-batch-footer")).toBeInTheDocument();
     expect(screen.queryByTestId("preview-export-dock")).not.toBeInTheDocument();
     expect(screen.getByRole("img", { name: /Live QR code preview on white paper/i })).toBeInTheDocument();
