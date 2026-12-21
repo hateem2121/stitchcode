@@ -26,7 +26,7 @@ import {
   renderCanvas,
   renderSVG,
 } from "../lib/qr";
-import { renderPDF } from "../lib/pdf";
+import { renderPDFCompressed } from "../lib/pdf";
 import { renderEPS } from "../lib/eps";
 import {
   clampExportPx,
@@ -387,10 +387,10 @@ export function PreviewPanel({
     toast("success", "SVG saved — compact vector paths, sharp at any size");
   };
 
-  const onDownloadPdf = () => {
+  const onDownloadPdf = async () => {
     if (!effectiveMatrix) return;
     try {
-      const pdfBytes = renderPDF(effectiveMatrix, exportOpts(), {
+      const pdfBytes = await renderPDFCompressed(effectiveMatrix, exportOpts(), {
         widthMm: safePdfWidthMm,
         cropMarks: style.pdfCropMarks,
       });

@@ -3,7 +3,7 @@
  * labels, serialized SKUs, event badges). Runs 100% locally in the browser
  * using `fflate` for DEFLATE ZIP packaging.
  */
-import { strToU8 } from "fflate";
+import { strToU8, zlibSync } from "fflate";
 import { createBatchZipStream } from "./batchZipStream";
 import type { BatchZipWorkerRequest, BatchZipWorkerResponse } from "./batchZip.worker";
 import {
@@ -929,8 +929,10 @@ export async function generateBatchZip(
           const pdfBytes = renderPDF(matrix, exportOpts, {
             widthMm: rowStyle.pdfWidthMm,
             cropMarks: rowStyle.pdfCropMarks,
+            compressStream: zlibSync,
           });
-          await writer.addDeflated(`${filename}.pdf`, pdfBytes);
+          // PDF content stream is already FlateDecode-compressed — pass-through avoids double DEFLATE
+          await writer.addStored(`${filename}.pdf`, pdfBytes);
           if (opts.signal?.aborted) break;
         }
         if (opts.format === "eps") {

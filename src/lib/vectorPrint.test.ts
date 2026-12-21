@@ -3,11 +3,14 @@ import { createMatrix, logoRegionModules, type QRRenderOptions } from "./qr";
 import { renderEPS } from "./eps";
 import { renderPDF } from "./pdf";
 import {
+  BEZIER_K,
   BLEED_MM,
   MM_TO_PT,
   clampVectorPrintWidthMm,
   computeVectorPrintGeometry,
   p,
+  toLatin1Bytes,
+  vectorRoundedRectPath,
 } from "./vectorPrint";
 
 function decodeLatin1(bytes: Uint8Array): string {
@@ -70,6 +73,27 @@ describe("vectorPrint.ts (shared EPS & PDF print pipeline)", () => {
       expect(geo.originX).toBeCloseTo(expectedOuterPad, 6);
       expect(geo.trimBottom).toBeCloseTo(expectedOuterPad, 6);
       expect(geo.trimTop).toBeCloseTo(expectedOuterPad + geo.trimH, 6);
+    });
+  });
+
+  describe("toLatin1Bytes and vectorRoundedRectPath edge cases", () => {
+    it("encodes pure ASCII via fast path and Latin-1 (0xA0-0xFF) as single bytes", () => {
+      const ascii = toLatin1Bytes("SCAN ME 123");
+      expect(ascii.byteLength).toBe(11);
+      expect(decodeLatin1(ascii)).toBe("SCAN ME 123");
+
+      const latin1 = toLatin1Bytes("CAFÉ £10 ©");
+      // Must be 10 single bytes, NOT multi-byte UTF-8 (which would be 13 bytes)
+      expect(latin1.byteLength).toBe(10);
+      expect(latin1[3]).toBe(0xc9); // É
+      expect(latin1[5]).toBe(0xa3); // £
+      expect(latin1[9]).toBe(0xa9); // ©
+      expect(decodeLatin1(latin1)).toBe("CAFÉ £10 ©");
+    });
+
+    it("falls back to re when vectorRoundedRectPath receives r <= 0", () => {
+      expect(vectorRoundedRectPath(2, 3, 4, 5, 0, 10, 100, 2)).toBe("14 84 8 10 re\n");
+      expect(vectorRoundedRectPath(2, 3, 4, 5, -1, 10, 100, 2)).toBe("14 84 8 10 re\n");
     });
   });
 
@@ -146,7 +170,48 @@ describe("vectorPrint.ts (shared EPS & PDF print pipeline)", () => {
         const epsBody = epsText.match(/gsave\nscDict begin\n([\s\S]*?)end\ngrestore/)?.[1] ?? "";
         const pdfStream = pdfText.match(/stream\n([\s\S]*?)endstream/)?.[1] ?? "";
 
-        // Normalize only the three dialect differences in EPS to verify 100% geometry identity with PDF
+        // Normalize dialect differences in EPS, expanding /ci and /rr calls to their
+        // canonical Bezier subpaths to verify geometric parity with PDF.
+        const expandEpsCurve = (line: string): string => {
+          const ciMatch = line.match(/^(-?[0-9.]+) (-?[0-9.]+) (-?[0-9.]+) ci$/);
+          if (ciMatch) {
+            const x = Number(ciMatch[1]);
+            const y = Number(ciMatch[2]);
+            const rr = Number(ciMatch[3]);
+            const c = rr * BEZIER_K;
+            return (
+              `${p(x + rr)} ${p(y)} m\n` +
+              `${p(x + rr)} ${p(y + c)} ${p(x + c)} ${p(y + rr)} ${p(x)} ${p(y + rr)} c\n` +
+              `${p(x - c)} ${p(y + rr)} ${p(x - rr)} ${p(y + c)} ${p(x - rr)} ${p(y)} c\n` +
+              `${p(x - rr)} ${p(y - c)} ${p(x - c)} ${p(y - rr)} ${p(x)} ${p(y - rr)} c\n` +
+              `${p(x + c)} ${p(y - rr)} ${p(x + rr)} ${p(y - c)} ${p(x + rr)} ${p(y)} c\n` +
+              `h`
+            );
+          }
+          const rrMatch = line.match(/^(-?[0-9.]+) (-?[0-9.]+) (-?[0-9.]+) (-?[0-9.]+) (-?[0-9.]+) rr$/);
+          if (rrMatch) {
+            const x0 = Number(rrMatch[1]);
+            const y0 = Number(rrMatch[2]);
+            const x1 = x0 + Number(rrMatch[3]);
+            const y1 = y0 + Number(rrMatch[4]);
+            const rr = Number(rrMatch[5]);
+            const c = rr * BEZIER_K;
+            return (
+              `${p(x0 + rr)} ${p(y1)} m\n` +
+              `${p(x1 - rr)} ${p(y1)} l\n` +
+              `${p(x1 - rr + c)} ${p(y1)} ${p(x1)} ${p(y1 - rr + c)} ${p(x1)} ${p(y1 - rr)} c\n` +
+              `${p(x1)} ${p(y0 + rr)} l\n` +
+              `${p(x1)} ${p(y0 + rr - c)} ${p(x1 - rr + c)} ${p(y0)} ${p(x1 - rr)} ${p(y0)} c\n` +
+              `${p(x0 + rr)} ${p(y0)} l\n` +
+              `${p(x0 + rr - c)} ${p(y0)} ${p(x0)} ${p(y0 + rr - c)} ${p(x0)} ${p(y0 + rr)} c\n` +
+              `${p(x0)} ${p(y1 - rr)} l\n` +
+              `${p(x0)} ${p(y1 - rr + c)} ${p(x0 + rr - c)} ${p(y1)} ${p(x0 + rr)} ${p(y1)} c\n` +
+              `h`
+            );
+          }
+          return line;
+        };
+
         const normalizedEpsBody = epsBody
           .replace(/^newpath\n/gm, "")
           .replace(
@@ -154,9 +219,30 @@ describe("vectorPrint.ts (shared EPS & PDF print pipeline)", () => {
             "BT\n$2 rg\n/F1 $1 Tf\n$3 $4 Td\n($5) Tj\nET\n",
           )
           .replace("0 0 0 rg 0.25 setlinewidth\n", "0 0 0 RG 0.25 w\n")
-          .replace(/^newpath (.* l )stroke$/gm, "$1S");
+          .replace(/^newpath (.* l )stroke$/gm, "$1S")
+          .split("\n")
+          .map(expandEpsCurve)
+          .join("\n");
 
-        expect(normalizedEpsBody).toBe(pdfStream);
+        const epsLines = normalizedEpsBody.split("\n");
+        const pdfLines = pdfStream.split("\n");
+        expect(epsLines.length).toBe(pdfLines.length);
+        for (let i = 0; i < pdfLines.length; i++) {
+          if (epsLines[i] === pdfLines[i]) continue;
+          // Rounding cx/cy/r before expanding /ci or /rr can differ by <= 0.002 pt from direct Bezier rounding
+          const eTokens = epsLines[i].split(" ");
+          const pTokens = pdfLines[i].split(" ");
+          expect(eTokens.length).toBe(pTokens.length);
+          for (let j = 0; j < pTokens.length; j++) {
+            const en = Number(eTokens[j]);
+            const pn = Number(pTokens[j]);
+            if (Number.isFinite(en) && Number.isFinite(pn)) {
+              expect(Math.abs(en - pn)).toBeLessThanOrEqual(0.002);
+            } else {
+              expect(eTokens[j]).toBe(pTokens[j]);
+            }
+          }
+        }
       }
     });
   });

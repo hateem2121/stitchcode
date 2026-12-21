@@ -446,6 +446,7 @@ describe("PreviewPanel component", () => {
     );
 
     fireEvent.click(screen.getByRole("button", { name: /Save PDF/i }));
+    await waitFor(() => expect(blobs).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: /Save EPS/i }));
 
     expect(blobs).toHaveLength(2);

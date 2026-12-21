@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { Zip, unzipSync, strFromU8, strToU8 } from "fflate";
+import { Zip, unzipSync, unzlibSync, strFromU8, strToU8 } from "fflate";
 import { createBatchZipStream, type BatchZipStream } from "./batchZipStream";
 import { DEFAULT_STYLE } from "./style";
 import * as styleMod from "./style";
@@ -521,10 +521,17 @@ describe("batch.ts", () => {
       verifyDecode: false,
     });
     const pdfEntries = unzipSync(pdfBatch.zip);
-    const pdf1 = strFromU8(pdfEntries["tag-1.pdf"]);
-    expect(pdf1).toContain("1 0 0 rg\n");
-    expect(pdf1).toContain("BT\n1 1 1 rg\n");
-    expect(pdf1).toContain("(VIEW MENU) Tj");
+    const pdf1Bytes = pdfEntries["tag-1.pdf"];
+    const pdf1Raw = Array.from(pdf1Bytes, (b) => String.fromCharCode(b)).join("");
+    const lenMatch = pdf1Raw.match(/5 0 obj\n<< \/Filter \/FlateDecode \/Length (\d+) >>\nstream\n/);
+    expect(lenMatch).not.toBeNull();
+    const streamStart = lenMatch!.index! + lenMatch![0].length;
+    const pdf1Stream = strFromU8(
+      unzlibSync(pdf1Bytes.subarray(streamStart, streamStart + Number(lenMatch![1]))),
+    );
+    expect(pdf1Stream).toContain("1 0 0 rg\n");
+    expect(pdf1Stream).toContain("BT\n1 1 1 rg\n");
+    expect(pdf1Stream).toContain("(VIEW MENU) Tj");
   });
 
   it("generates valid EPS files + manifest.csv in ZIP using pdfWidthMm and pdfCropMarks", async () => {
