@@ -50,7 +50,7 @@ export function renderEPS(
   m: QRMatrix,
   o: QRRenderOptions,
   epsOpts: EPSExportOptions,
-): Uint8Array {
+): Uint8Array<ArrayBuffer> {
   const { stream: body, geometry, hasFrame } = buildVectorPrintStream(
     m,
     o,

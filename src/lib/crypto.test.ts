@@ -11,7 +11,7 @@ import {
   __resetVaultForTests,
 } from "./crypto";
 
-function b64ToBytes(b64: string): Uint8Array {
+function b64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(b64);
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
@@ -19,12 +19,12 @@ function b64ToBytes(b64: string): Uint8Array {
 }
 
 async function unsealRaw(
-  rawKey: Uint8Array,
+  rawKey: Uint8Array<ArrayBuffer>,
   packed: string | Uint8Array | ArrayBufferView,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   const key = await crypto.subtle.importKey(
     "raw",
-    rawKey as unknown as ArrayBuffer,
+    rawKey,
     { name: "AES-GCM", length: 256 },
     false,
     ["decrypt"],
@@ -36,9 +36,9 @@ async function unsealRaw(
   const iv = raw.slice(0, 12);
   const ct = raw.slice(12);
   const plain = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: iv as unknown as ArrayBuffer },
+    { name: "AES-GCM", iv },
     key,
-    ct as unknown as ArrayBuffer,
+    ct,
   );
   return new Uint8Array(plain);
 }
@@ -222,10 +222,7 @@ describe("crypto vault v2", () => {
       location.hostname,
     ].join("|");
     const digest = new Uint8Array(
-      await crypto.subtle.digest(
-        "SHA-256",
-        new TextEncoder().encode(parts) as unknown as ArrayBuffer,
-      ),
+      await crypto.subtle.digest("SHA-256", new TextEncoder().encode(parts)),
     );
     let pw = "";
     for (const b of digest) pw += String.fromCharCode(b);
@@ -235,7 +232,7 @@ describe("crypto vault v2", () => {
     const iv = crypto.getRandomValues(new Uint8Array(12));
     const material = await crypto.subtle.importKey(
       "raw",
-      new TextEncoder().encode(password) as unknown as ArrayBuffer,
+      new TextEncoder().encode(password),
       "PBKDF2",
       false,
       ["deriveKey"],
@@ -244,7 +241,7 @@ describe("crypto vault v2", () => {
       {
         name: "PBKDF2",
         hash: "SHA-256",
-        salt: salt as unknown as ArrayBuffer,
+        salt,
         iterations: 350_000,
       },
       material,
@@ -255,9 +252,9 @@ describe("crypto vault v2", () => {
     const history = [{ id: "v1", ts: 7, payload: "https://v1.example" }];
     const ct = new Uint8Array(
       await crypto.subtle.encrypt(
-        { name: "AES-GCM", iv: iv as unknown as ArrayBuffer },
+        { name: "AES-GCM", iv },
         key,
-        new TextEncoder().encode(JSON.stringify(history)) as unknown as ArrayBuffer,
+        new TextEncoder().encode(JSON.stringify(history)),
       ),
     );
     const blob = new Uint8Array(16 + 12 + ct.length);
@@ -380,6 +377,25 @@ describe("crypto vault v2", () => {
 
     const storedLegacy = await readIdbKey<{ v: number; ct: unknown }>("history");
     expect(typeof storedLegacy?.ct).toBe("string");
+    expect(await vaultGet("history")).toEqual(payload);
+  });
+
+  it("decrypts BlobRecord.ct stored as a generic ArrayBufferView (DataView with offset) or raw ArrayBuffer", async () => {
+    await openVault();
+    const payload = [{ id: "views", ts: 25, payload: "https://views.example" }];
+    await vaultSet("history", payload);
+
+    const raw = await readIdbKey<{ v: number; ct: Uint8Array }>("history");
+    const bytes = new Uint8Array(raw!.ct);
+
+    // Store as a DataView with a non-zero byteOffset into a larger ArrayBuffer
+    const padded = new Uint8Array(bytes.byteLength + 8);
+    padded.set(bytes, 4);
+    await writeIdbKey("history", { v: 2, ct: new DataView(padded.buffer, 4, bytes.byteLength) });
+    expect(await vaultGet("history")).toEqual(payload);
+
+    // Store as a raw ArrayBuffer
+    await writeIdbKey("history", { v: 2, ct: bytes.buffer.slice(0) });
     expect(await vaultGet("history")).toEqual(payload);
   });
 

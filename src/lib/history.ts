@@ -196,9 +196,7 @@ export interface HistoryEnvelopeV2 {
 
 async function hashLogo(logo: string): Promise<string> {
   const bytes = new TextEncoder().encode(logo);
-  const digest = new Uint8Array(
-    await crypto.subtle.digest("SHA-256", bytes as unknown as ArrayBuffer),
-  );
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   let hex = "";
   for (let i = 0; i < digest.length; i++) {
     hex += digest[i].toString(16).padStart(2, "0");
