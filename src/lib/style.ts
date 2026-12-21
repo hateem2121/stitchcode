@@ -222,9 +222,8 @@ export function toExportRenderOptions(
   s: StyleState,
   logoGrid: Uint8Array | null,
   logoN: number,
-  bgOverride?: string,
 ): QRRenderOptions {
-  const opts = toRenderOptions(s, logoGrid, logoN, bgOverride);
+  const opts = toRenderOptions(s, logoGrid, logoN);
   return { ...opts, margin: exportMargin(opts.margin) };
 }
 
@@ -272,13 +271,12 @@ export async function verifyQRCanvasDecode(
 /**
  * Create a QR matrix, rasterise any configured logo, and render the styled SVG.
  * Composites the logo over `"transparent"` when `style.transparentBg` is true,
- * otherwise over `style.bg` (e.g. `"#ffffff"`) even when `bgOverride` is `"transparent"`.
+ * otherwise over `style.bg` (e.g. `"#ffffff"`).
  */
 export async function renderStyledSVG(
   payload: string,
   style: StyleState,
   px: number,
-  bgOverride?: string,
 ): Promise<string> {
   const m = createMatrix(payload, style.ec);
   let logoGrid: Uint8Array | null = null;
@@ -296,5 +294,5 @@ export async function renderStyledSVG(
       fade: style.logoFade,
     });
   }
-  return renderSVG(m, toRenderOptions(style, logoGrid, logoN, bgOverride), px);
+  return renderSVG(m, toRenderOptions(style, logoGrid, logoN), px);
 }

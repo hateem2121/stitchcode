@@ -95,13 +95,14 @@ describe("style.ts", () => {
   });
 
   describe("renderStyledSVG", () => {
-    it("renders SVG without a logo and forwards margin and bgOverride", async () => {
+    it("renders SVG without a logo and forwards margin and transparentBg", async () => {
       const style: StyleState = {
         ...DEFAULT_STYLE,
         logo: null,
         margin: 2,
+        transparentBg: true,
       };
-      const svg = await renderStyledSVG("https://stitchcode.run", style, 96, "transparent");
+      const svg = await renderStyledSVG("https://stitchcode.run", style, 96);
 
       expect(svg).toContain("<svg");
       expect(svg).toContain('width="96"');
@@ -117,7 +118,7 @@ describe("style.ts", () => {
       expect(opts.logoRes).toBe(3);
     });
 
-    it("rasterises a stitch logo with res 3 and preserves style.bg when bgOverride is transparent", async () => {
+    it("rasterises a stitch logo with res 3 and composites over style.bg", async () => {
       const style: StyleState = {
         ...DEFAULT_STYLE,
         ec: "H",
@@ -130,7 +131,7 @@ describe("style.ts", () => {
       const expectedMatrix = qr.createMatrix("https://stitchcode.run", "H");
       const expectedN = qr.logoRegionModules(expectedMatrix.size, 0.5);
 
-      const svg = await renderStyledSVG("https://stitchcode.run", style, 420, "transparent");
+      const svg = await renderStyledSVG("https://stitchcode.run", style, 420);
 
       expect(svg).toContain("<svg");
       expect(qr.logoToGrid).toHaveBeenCalledWith(
@@ -149,7 +150,7 @@ describe("style.ts", () => {
 
       const [, opts, px] = vi.mocked(qr.renderSVG).mock.calls[0];
       expect(px).toBe(420);
-      expect(opts.bg).toBe("transparent");
+      expect(opts.bg).toBe("#ffffff");
       expect(opts.logoN).toBe(expectedN);
       expect(opts.logoRes).toBe(3);
       expect(opts.logoMode).toBe("stitch");
@@ -310,10 +311,9 @@ describe("style.ts", () => {
       expect(lowMargin.logoN).toBe(3);
 
       const highMargin = toExportRenderOptions(
-        { ...DEFAULT_STYLE, margin: 6 },
+        { ...DEFAULT_STYLE, margin: 6, bg: "#eeeeee" },
         null,
         0,
-        "#eeeeee",
       );
       expect(highMargin.margin).toBe(6);
       expect(highMargin.bg).toBe("#eeeeee");

@@ -416,12 +416,7 @@ function MobilePreviewBar({
 
   const thumbSvg = useMemo(() => {
     if (!effectiveMatrix) return "";
-    const opts = toRenderOptions(
-      style,
-      logoGrid,
-      logoN,
-      style.transparentBg ? "transparent" : style.bg,
-    );
+    const opts = toRenderOptions(style, logoGrid, logoN);
     return sanitizeSvg(renderSVG(effectiveMatrix, opts, 96));
   }, [effectiveMatrix, style, logoGrid, logoN]);
 
