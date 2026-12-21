@@ -66,6 +66,15 @@
   --t-info-inv: var(--t-accent);
   --t-checker-a: #e7e5dc;
   --t-checker-b: #f7f6f1;
+  /* Sticky chrome clearance (header + mobile preview bar + 15px focus-ring buffer) */
+  --sticky-chrome-offset: 132px;
+}
+
+@media (min-width: 1024px) {
+  :root {
+    /* Desktop sticky header (61px) + 15px focus-ring buffer */
+    --sticky-chrome-offset: 76px;
+  }
 }
 
 /* ---------------------- 1 · Comelea Alpine (default) ---------------- */
@@ -186,6 +195,7 @@
 /* ------------------------------------------------------------------ */
 html {
   scroll-behavior: smooth;
+  scroll-padding-top: var(--sticky-chrome-offset);
   overflow-x: clip;
 }
 body {

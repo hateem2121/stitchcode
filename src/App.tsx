@@ -887,7 +887,7 @@ function Workbench() {
         workspace={workspace}
         onWorkspaceChange={setWorkspace}
       />
-      <section id="studio" className="mx-auto max-w-6xl scroll-mt-24 px-5 pt-2 pb-12 sm:px-8">
+      <section id="studio" className="mx-auto max-w-6xl px-5 pt-2 pb-12 sm:px-8">
         <div className="space-y-6">
           <div>
             <MobilePreviewBar

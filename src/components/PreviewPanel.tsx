@@ -343,7 +343,7 @@ export function PreviewPanel({
     >
       <IndustrialCard
         id="preview"
-        className="flex flex-col scroll-mt-32 lg:max-h-[min(calc(100dvh-108px),var(--preview-fit-h,calc(100dvh-108px)))] lg:scroll-mt-24"
+        className="flex flex-col lg:max-h-[min(calc(100dvh-108px),var(--preview-fit-h,calc(100dvh-108px)))]"
         stripe={verified ? "var(--t-ok)" : "var(--t-accent)"}
       >
         {/* pinned header strip */}

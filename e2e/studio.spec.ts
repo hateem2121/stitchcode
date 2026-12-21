@@ -442,4 +442,228 @@ test.describe("StitchCode Studio E2E", () => {
     expect(guards.consoleErrors).toEqual([]);
     expect(guards.pageErrors).toEqual([]);
   });
+
+  test("keeps reverse-tabbed studio controls and anchor targets unobstructed below sticky chrome on desktop and mobile", async ({
+    page,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+
+    const waitForScrollSettle = async () => {
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            let lastY = window.scrollY;
+            let stableFrames = 0;
+            let totalFrames = 0;
+            const step = () => {
+              totalFrames += 1;
+              if (Math.abs(window.scrollY - lastY) < 0.5) {
+                stableFrames += 1;
+              } else {
+                stableFrames = 0;
+                lastY = window.scrollY;
+              }
+              if (stableFrames >= 3 || totalFrames >= 60) {
+                resolve();
+              } else {
+                requestAnimationFrame(step);
+              }
+            };
+            requestAnimationFrame(step);
+          }),
+      );
+    };
+
+    const verifyReverseTabThroughStudio = async (
+      viewport: { width: number; height: number },
+      expectedScrollPaddingTop: string,
+    ) => {
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+      await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+      const scrollPaddingTop = await page.evaluate(
+        () => getComputedStyle(document.documentElement).scrollPaddingTop,
+      );
+      expect(scrollPaddingTop).toBe(expectedScrollPaddingTop);
+
+      // Focus the first interactive control inside #anatomy and reverse-tab through #studio
+      const anatomyFirstControl = page.locator("#anatomy button").first();
+      await anatomyFirstControl.scrollIntoViewIfNeeded();
+      await anatomyFirstControl.focus();
+      await waitForScrollSettle();
+
+      const obscured: Array<{
+        step: number;
+        label: string;
+        top: number;
+        bottom: number;
+        stickyBottom: number;
+      }> = [];
+      let checkedStudioControls = 0;
+
+      for (let step = 0; step < 120; step += 1) {
+        await page.keyboard.press("Shift+Tab");
+        await waitForScrollSettle();
+
+        const snapshot = await page.evaluate(() => {
+          const active = document.activeElement as HTMLElement | null;
+          if (!active || active === document.body) {
+            return { done: true, inStudio: false, inStickyChrome: false, label: "", top: 0, bottom: 0, stickyBottom: 0 };
+          }
+          const header = document.querySelector("header");
+          const mobileBar = document.querySelector<HTMLElement>('[data-testid="mobile-preview-bar"]');
+          const studio = document.getElementById("studio");
+          const anatomy = document.getElementById("anatomy");
+
+          const inHeader = Boolean(header?.contains(active));
+          const inMobileBar = Boolean(mobileBar?.contains(active));
+          const inStudio = Boolean(studio?.contains(active));
+          const inAnatomy = Boolean(anatomy?.contains(active));
+
+          let stickyBottom = 0;
+          if (header) {
+            const hRect = header.getBoundingClientRect();
+            if (hRect.height > 0 && hRect.bottom > stickyBottom) {
+              stickyBottom = hRect.bottom;
+            }
+          }
+          if (mobileBar) {
+            const mStyle = getComputedStyle(mobileBar);
+            const mRect = mobileBar.getBoundingClientRect();
+            if (mStyle.display !== "none" && mRect.height > 0 && mRect.bottom > stickyBottom) {
+              stickyBottom = mRect.bottom;
+            }
+          }
+
+          const rect = active.getBoundingClientRect();
+          const label =
+            active.getAttribute("aria-label") ||
+            active.textContent?.trim().slice(0, 48) ||
+            `${active.tagName.toLowerCase()}#${active.id}`;
+
+          return {
+            done: !inStudio && !inAnatomy,
+            inStudio,
+            inStickyChrome: inHeader || inMobileBar,
+            label,
+            top: Math.round(rect.top * 10) / 10,
+            bottom: Math.round(rect.bottom * 10) / 10,
+            stickyBottom: Math.round(stickyBottom * 10) / 10,
+          };
+        });
+
+        if (snapshot.done) {
+          break;
+        }
+        if (snapshot.inStudio && !snapshot.inStickyChrome) {
+          checkedStudioControls += 1;
+          if (snapshot.top < snapshot.stickyBottom) {
+            obscured.push({
+              step,
+              label: snapshot.label,
+              top: snapshot.top,
+              bottom: snapshot.bottom,
+              stickyBottom: snapshot.stickyBottom,
+            });
+          }
+        }
+      }
+
+      expect(
+        checkedStudioControls,
+        `expected to traverse studio controls at ${viewport.width}x${viewport.height}`,
+      ).toBeGreaterThan(10);
+      expect(
+        obscured,
+        `obscured controls at ${viewport.width}x${viewport.height}`,
+      ).toEqual([]);
+    };
+
+    // 1. Desktop (1280x800): reverse-tabbing + header anchor navigation
+    await verifyReverseTabThroughStudio({ width: 1280, height: 800 }, "76px");
+
+    for (const [label, targetId] of [
+      ["Make a code", "studio"],
+      ["Inside a code", "anatomy"],
+      ["Tips", "checklist"],
+      ["Questions", "faq"],
+    ] as const) {
+      await page.locator("header nav").getByRole("link", { name: label }).click();
+      await waitForScrollSettle();
+
+      const anchorMetrics = await page.evaluate((id) => {
+        const header = document.querySelector("header")!;
+        const target = document.getElementById(id)!;
+        const heading = target.querySelector("h2");
+        const headerBottom = header.getBoundingClientRect().bottom;
+        const targetTop = target.getBoundingClientRect().top;
+        const headingTop = heading ? heading.getBoundingClientRect().top : targetTop;
+        const maxScrollY = document.documentElement.scrollHeight - window.innerHeight;
+        return {
+          headerBottom,
+          targetTop,
+          headingTop,
+          clampedAtBottom: window.scrollY >= maxScrollY - 2,
+        };
+      }, targetId);
+
+      expect(
+        anchorMetrics.targetTop,
+        `#${targetId} top should clear desktop header`,
+      ).toBeGreaterThanOrEqual(anchorMetrics.headerBottom - 1);
+      expect(
+        anchorMetrics.headingTop,
+        `#${targetId} heading should clear desktop header`,
+      ).toBeGreaterThanOrEqual(anchorMetrics.headerBottom - 1);
+      if (!anchorMetrics.clampedAtBottom) {
+        // Avoid double-offset dead space (76px scroll-padding-top vs 61px header = ~15px gap)
+        expect(
+          anchorMetrics.targetTop,
+          `#${targetId} top should not have excessive double-offset dead space`,
+        ).toBeLessThanOrEqual(anchorMetrics.headerBottom + 32);
+      }
+    }
+
+    // 2. Mobile (390x844): reverse-tabbing + MobilePreviewBar jump-to-preview
+    await verifyReverseTabThroughStudio({ width: 390, height: 844 }, "132px");
+
+    await page.locator('[data-testid="mobile-preview-bar"]').getByRole("button").click();
+    await waitForScrollSettle();
+
+    const previewMetrics = await page.evaluate(() => {
+      const header = document.querySelector("header")!;
+      const mobileBar = document.querySelector<HTMLElement>('[data-testid="mobile-preview-bar"]')!;
+      const preview = document.getElementById("preview")!;
+      const stickyBottom = Math.max(
+        header.getBoundingClientRect().bottom,
+        mobileBar.getBoundingClientRect().bottom,
+      );
+      const previewTop = preview.getBoundingClientRect().top;
+      const maxScrollY = document.documentElement.scrollHeight - window.innerHeight;
+      return {
+        stickyBottom,
+        previewTop,
+        clampedAtBottom: window.scrollY >= maxScrollY - 2,
+      };
+    });
+
+    expect(previewMetrics.previewTop).toBeGreaterThanOrEqual(previewMetrics.stickyBottom - 1);
+    if (!previewMetrics.clampedAtBottom) {
+      expect(previewMetrics.previewTop).toBeLessThanOrEqual(previewMetrics.stickyBottom + 32);
+    }
+
+    // 3. Reduced motion preserves scroll-padding-top while resetting scroll-behavior to auto
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    const reducedStyles = await page.evaluate(() => {
+      const cs = getComputedStyle(document.documentElement);
+      return { scrollBehavior: cs.scrollBehavior, scrollPaddingTop: cs.scrollPaddingTop };
+    });
+    expect(reducedStyles.scrollBehavior).toBe("auto");
+    expect(reducedStyles.scrollPaddingTop).toBe("132px");
+
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
 });
