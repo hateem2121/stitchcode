@@ -183,6 +183,7 @@ describe("BatchPanel component", () => {
     fireEvent.click(cleanupBtn);
     expect(domainInput).toHaveValue("https://brand.com/products");
     expect(domainInput).not.toHaveAttribute("aria-invalid");
+    expect(domainInput).toHaveFocus();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(buildBtn).toBeEnabled();
 

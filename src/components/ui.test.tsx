@@ -471,6 +471,7 @@ describe("TextInput component", () => {
     const actionBtn = screen.getByRole("button", { name: "Use https://brand.com" });
     fireEvent.click(actionBtn);
     expect(onFix).toHaveBeenCalledTimes(1);
+    expect(input).toHaveFocus();
 
     // Without errorAction, only the alert message renders
     rerender(

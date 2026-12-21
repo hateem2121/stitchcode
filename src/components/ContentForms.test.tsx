@@ -375,6 +375,7 @@ describe("ContentForms component", () => {
     fireEvent.click(cleanQueryBtn);
     expect(domainInput).toHaveValue("id.example.com/foo");
     expect(domainInput).not.toHaveAttribute("aria-invalid");
+    expect(domainInput).toHaveFocus();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(
       screen.getByText("https://id.example.com/foo/01/09506000134352/10/LOT42"),
@@ -388,6 +389,7 @@ describe("ContentForms component", () => {
     expect(screen.queryByRole("button", { name: /Copy link/i })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Use id.example.com" }));
     expect(domainInput).toHaveValue("id.example.com");
+    expect(domainInput).toHaveFocus();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     // Dotless host: dotless-host error with NO cleanup button and blocked preview

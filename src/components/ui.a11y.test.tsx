@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -7,9 +8,10 @@ import { PreviewPanel } from "./PreviewPanel";
 import { RecentBuilds } from "./RecentBuilds";
 import { Anatomy } from "./Sections";
 import { ContentForms } from "./ContentForms";
+import { BatchPanel } from "./BatchPanel";
 import App from "../App";
 import { DEFAULT_STYLE, type StyleState } from "../lib/style";
-import { DEFAULT_FORMS } from "../lib/payloads";
+import { DEFAULT_FORMS, validateFields } from "../lib/payloads";
 import { createMatrix } from "../lib/qr";
 import { openVault, vaultSet } from "../lib/crypto";
 
@@ -443,4 +445,82 @@ describe("Shared UI primitives accessibility", () => {
     expect(restoreBtn).toHaveAttribute("type", "button");
     expect(restoreBtn.getAttribute("aria-label")).toMatch(/^Restore .+ \(URL\)$/);
   }, 15_000);
+
+  it("restores keyboard focus to Brand website domain input after ContentForms GS1 cleanup activation", async () => {
+    const user = userEvent.setup();
+
+    function StatefulGs1Form() {
+      const [forms, setForms] = useState(() => ({
+        ...DEFAULT_FORMS,
+        gs1: {
+          domain: "id.example.com",
+          gtin: "9506000134352",
+          cpv: "",
+          lot: "LOT42",
+          serial: "",
+          expiry: "",
+        },
+      }));
+      return (
+        <ToastProvider>
+          <ContentForms
+            type="gs1"
+            setType={vi.fn()}
+            forms={forms}
+            patch={setForms}
+            proMode
+            validation={validateFields("gs1", forms, "M")}
+          />
+        </ToastProvider>
+      );
+    }
+
+    render(<StatefulGs1Form />);
+    const domainInput = screen.getByRole("textbox", { name: /Brand website domain/i });
+
+    await user.clear(domainInput);
+    await user.type(domainInput, "id.example.com/foo?bar=1");
+    expect(domainInput).toHaveAttribute("aria-invalid", "true");
+
+    const cleanupBtn = screen.getByRole("button", { name: "Use id.example.com/foo" });
+    await user.tab();
+    expect(cleanupBtn).toHaveFocus();
+
+    await user.keyboard("{Enter}");
+    expect(domainInput).toHaveValue("id.example.com/foo");
+    expect(domainInput).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("button", { name: "Use id.example.com/foo" })).not.toBeInTheDocument();
+    expect(domainInput).toHaveFocus();
+    expect(document.activeElement).not.toBe(document.body);
+  });
+
+  it("restores keyboard focus to Brand website domain input after BatchPanel GS1 cleanup activation", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <ToastProvider>
+        <BatchPanel style={DEFAULT_STYLE} />
+      </ToastProvider>,
+    );
+
+    await user.click(screen.getByRole("button", { name: /GS1 hangtag demo/i }));
+    const domainInput = screen.getByRole("textbox", { name: /Brand website domain/i });
+
+    await user.clear(domainInput);
+    await user.type(domainInput, "https://brand.com/products?ref=qr");
+    expect(domainInput).toHaveAttribute("aria-invalid", "true");
+
+    const cleanupBtn = screen.getByRole("button", { name: "Use https://brand.com/products" });
+    await user.tab();
+    expect(cleanupBtn).toHaveFocus();
+
+    await user.keyboard(" ");
+    expect(domainInput).toHaveValue("https://brand.com/products");
+    expect(domainInput).not.toHaveAttribute("aria-invalid");
+    expect(
+      screen.queryByRole("button", { name: "Use https://brand.com/products" }),
+    ).not.toBeInTheDocument();
+    expect(domainInput).toHaveFocus();
+    expect(document.activeElement).not.toBe(document.body);
+  });
 });

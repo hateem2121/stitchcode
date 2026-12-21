@@ -892,6 +892,7 @@ export function TextInput({
   disabled?: boolean;
 }) {
   const id = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
   const errorId = `${id}-error`;
   const helperId = `${id}-helper`;
   const hasError = Boolean(error) && !disabled;
@@ -911,6 +912,7 @@ export function TextInput({
         {tip && <Tip text={tip} label={label} />}
       </div>
       <input
+        ref={inputRef}
         id={id}
         type={type}
         value={value}
@@ -935,7 +937,10 @@ export function TextInput({
             </p>
             <button
               type="button"
-              onClick={errorAction.onClick}
+              onClick={() => {
+                errorAction.onClick();
+                inputRef.current?.focus();
+              }}
               className="inline-flex max-w-full cursor-pointer items-center rounded-full border-[1.5px] border-ink bg-ink px-2.5 py-1 text-left font-mono text-[10.5px] font-bold break-all text-bg shadow-brutal-sm transition-colors hover:bg-ink/90 active:scale-95"
             >
               {errorAction.label}
