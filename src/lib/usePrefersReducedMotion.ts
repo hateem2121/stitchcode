@@ -25,10 +25,8 @@ export function usePrefersReducedMotion(): boolean {
       setReduced(event.matches);
     };
 
-    if (typeof mql.addEventListener === "function") {
-      mql.addEventListener("change", onChange);
-      return () => mql.removeEventListener("change", onChange);
-    }
+    mql.addEventListener("change", onChange);
+    return () => mql.removeEventListener("change", onChange);
   }, []);
 
   return reduced;
