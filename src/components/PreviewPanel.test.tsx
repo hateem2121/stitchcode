@@ -1,10 +1,18 @@
-import { describe, it, expect, vi } from "vitest";
+import { Profiler } from "react";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PreviewPanel } from "./PreviewPanel";
 import { DEFAULT_STYLE } from "../lib/style";
 import { createMatrix } from "../lib/qr";
 import { ToastProvider } from "./ui";
+
+const originalMatchMedia = window.matchMedia;
+
+afterEach(() => {
+  window.matchMedia = originalMatchMedia;
+  vi.restoreAllMocks();
+});
 
 describe("PreviewPanel component", () => {
   const matrix = createMatrix("https://RUN-APPAREL.github.io/stitchcode", "M");
@@ -564,5 +572,231 @@ describe("PreviewPanel component", () => {
     fireEvent.keyDown(mmInput, { key: "Enter" });
     expect(currentStyle.pdfWidthMm).toBe(300);
     expect(mmInput.value).toBe("300");
+  });
+
+  it("attaches no scroll/resize listener and sets no --preview-fit-h on < 1024px viewports", () => {
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: () => true,
+    })) as unknown as typeof window.matchMedia;
+
+    const addSpy = vi.spyOn(window, "addEventListener");
+
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    const scrollOrResizeCalls = addSpy.mock.calls.filter(
+      ([type]) => type === "scroll" || type === "resize",
+    );
+    expect(scrollOrResizeCalls).toHaveLength(0);
+
+    const wrapper = document.getElementById("preview")!.parentElement!;
+    expect(wrapper.style.getPropertyValue("--preview-fit-h")).toBe("");
+
+    window.dispatchEvent(new Event("scroll"));
+    expect(wrapper.style.getPropertyValue("--preview-fit-h")).toBe("");
+  });
+
+  it("updates --preview-fit-h via ref on >= 1024px with zero React renders and cleans up across breakpoint and proMode changes", () => {
+    let isDesktop = true;
+    const mqlListeners = new Set<(e: MediaQueryListEvent) => void>();
+    window.matchMedia = vi.fn((query: string) => ({
+      get matches() {
+        return query === "(min-width: 1024px)" ? isDesktop : false;
+      },
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
+        if (query === "(min-width: 1024px)" && typeof cb === "function") {
+          mqlListeners.add(cb as (e: MediaQueryListEvent) => void);
+        }
+      },
+      removeEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
+        if (query === "(min-width: 1024px)" && typeof cb === "function") {
+          mqlListeners.delete(cb as (e: MediaQueryListEvent) => void);
+        }
+      },
+      dispatchEvent: () => true,
+    })) as unknown as typeof window.matchMedia;
+
+    const rafCallbacks = new Map<number, FrameRequestCallback>();
+    let nextRafId = 1;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb: FrameRequestCallback) => {
+      const id = nextRafId++;
+      rafCallbacks.set(id, cb);
+      return id;
+    });
+    const cancelRafSpy = vi
+      .spyOn(window, "cancelAnimationFrame")
+      .mockImplementation((id: number) => {
+        rafCallbacks.delete(id);
+      });
+    const flushRaf = () => {
+      const pending = Array.from(rafCallbacks.values());
+      rafCallbacks.clear();
+      for (const cb of pending) cb(performance.now());
+    };
+
+    const addSpy = vi.spyOn(window, "addEventListener");
+    const removeSpy = vi.spyOn(window, "removeEventListener");
+
+    const origInnerHeight = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 900 });
+
+    let currentTop = 200;
+    const onRender = vi.fn();
+
+    try {
+      const { rerender, unmount } = render(
+        <Profiler id="preview-scroll" onRender={onRender}>
+          <ToastProvider>
+            <PreviewPanel
+              payload="https://stitchcode.run"
+              matrix={matrix}
+              style={DEFAULT_STYLE}
+              filenameBase="stitchcode-test"
+              logoGrid={null}
+              logoN={0}
+              onAutoFix={onAutoFix}
+              proMode={false}
+            />
+          </ToastProvider>
+        </Profiler>,
+      );
+
+      const wrapper = document.getElementById("preview")!.parentElement!;
+      vi.spyOn(wrapper, "getBoundingClientRect").mockImplementation(
+        () =>
+          ({
+            top: currentTop,
+            bottom: currentTop + 500,
+            left: 0,
+            right: 400,
+            width: 400,
+            height: 500,
+            x: 0,
+            y: currentTop,
+            toJSON: () => {},
+          }) as DOMRect,
+      );
+
+      // Initial rAF sets --preview-fit-h = 900 - 200 - 16 = 684px
+      flushRaf();
+      expect(wrapper.style.getPropertyValue("--preview-fit-h")).toBe("684px");
+
+      onRender.mockClear();
+
+      // Scroll while top > 93 updates --preview-fit-h without triggering React renders
+      currentTop = 150;
+      window.dispatchEvent(new Event("scroll"));
+      flushRaf();
+      expect(wrapper.style.getPropertyValue("--preview-fit-h")).toBe("734px");
+      expect(onRender).toHaveBeenCalledTimes(0);
+
+      // Scroll until sticky engages (top <= 93) clears --preview-fit-h with zero React renders
+      currentTop = 92;
+      window.dispatchEvent(new Event("scroll"));
+      flushRaf();
+      expect(wrapper.style.getPropertyValue("--preview-fit-h")).toBe("");
+      expect(onRender).toHaveBeenCalledTimes(0);
+
+      // Scroll back above sticky threshold restores --preview-fit-h
+      currentTop = 200;
+      window.dispatchEvent(new Event("scroll"));
+      flushRaf();
+      expect(wrapper.style.getPropertyValue("--preview-fit-h")).toBe("684px");
+      expect(onRender).toHaveBeenCalledTimes(0);
+
+      // Crossing below 1024px detaches listeners, cancels pending rAF, and removes --preview-fit-h
+      currentTop = 250;
+      window.dispatchEvent(new Event("scroll")); // queues pending rAF
+      expect(rafCallbacks.size).toBeGreaterThan(0);
+
+      isDesktop = false;
+      for (const cb of mqlListeners) cb({ matches: false } as MediaQueryListEvent);
+
+      expect(cancelRafSpy).toHaveBeenCalled();
+      expect(rafCallbacks.size).toBe(0);
+      expect(wrapper.style.getPropertyValue("--preview-fit-h")).toBe("");
+      expect(onRender).toHaveBeenCalledTimes(0);
+
+      // Scroll while < 1024px does nothing
+      window.dispatchEvent(new Event("scroll"));
+      flushRaf();
+      expect(wrapper.style.getPropertyValue("--preview-fit-h")).toBe("");
+
+      // Crossing back >= 1024px re-attaches listeners and immediately computes --preview-fit-h
+      isDesktop = true;
+      for (const cb of mqlListeners) cb({ matches: true } as MediaQueryListEvent);
+      flushRaf();
+      expect(wrapper.style.getPropertyValue("--preview-fit-h")).toBe("634px");
+      expect(onRender).toHaveBeenCalledTimes(0);
+
+      // Toggling proMode cleans up and re-subscribes without leaking listeners
+      rerender(
+        <Profiler id="preview-scroll" onRender={onRender}>
+          <ToastProvider>
+            <PreviewPanel
+              payload="https://stitchcode.run"
+              matrix={matrix}
+              style={DEFAULT_STYLE}
+              filenameBase="stitchcode-test"
+              logoGrid={null}
+              logoN={0}
+              onAutoFix={onAutoFix}
+              proMode={true}
+            />
+          </ToastProvider>
+        </Profiler>,
+      );
+      expect(mqlListeners.size).toBe(1);
+
+      unmount();
+      expect(mqlListeners.size).toBe(0);
+      const scrollAdded = addSpy.mock.calls.filter(([type]) => type === "scroll").length;
+      const scrollRemoved = removeSpy.mock.calls.filter(([type]) => type === "scroll").length;
+      expect(scrollRemoved).toBe(scrollAdded);
+    } finally {
+      if (origInnerHeight) Object.defineProperty(window, "innerHeight", origInnerHeight);
+    }
+  });
+
+  it("renders cleanly when window.matchMedia is unavailable", () => {
+    window.matchMedia = undefined as unknown as typeof window.matchMedia;
+
+    expect(() =>
+      render(
+        <ToastProvider>
+          <PreviewPanel
+            payload="https://stitchcode.run"
+            matrix={matrix}
+            style={DEFAULT_STYLE}
+            filenameBase="stitchcode-test"
+            logoGrid={null}
+            logoN={0}
+            onAutoFix={onAutoFix}
+          />
+        </ToastProvider>,
+      ),
+    ).not.toThrow();
   });
 });

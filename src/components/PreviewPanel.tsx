@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Dialog as RadixDialog } from "radix-ui";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
 import {
@@ -126,27 +126,79 @@ export function PreviewPanel({
   /* Keep the desktop preview card bounded within the visible viewport even at scrollY=0
      before sticky engages at top: 92px; on < lg breakpoints the lg:max-h utility is inactive. */
   const stickyRef = useRef<HTMLDivElement>(null);
-  const [fitMaxHeight, setFitMaxHeight] = useState<number | null>(null);
+  const lastFitMaxHeightRef = useRef<number | null>(null);
   useEffect(() => {
     const el = stickyRef.current;
-    if (!el || typeof window === "undefined") return;
+    if (!el || typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia("(min-width: 1024px)");
     let raf = 0;
+    let listening = false;
+
+    const applyFitMaxHeight = (next: number | null) => {
+      if (lastFitMaxHeightRef.current === next) return;
+      lastFitMaxHeightRef.current = next;
+      if (next !== null) {
+        el.style.setProperty("--preview-fit-h", `${next}px`);
+      } else {
+        el.style.removeProperty("--preview-fit-h");
+      }
+    };
+
     const update = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
         const top = el.getBoundingClientRect().top;
         const remaining = Math.floor(window.innerHeight - Math.max(92, top) - 16);
         const next = top > 93 ? Math.max(420, remaining) : null;
-        setFitMaxHeight((prev) => (prev === next ? prev : next));
+        applyFitMaxHeight(next);
       });
     };
-    update();
-    window.addEventListener("scroll", update, { passive: true });
-    window.addEventListener("resize", update, { passive: true });
+
+    const attach = () => {
+      if (listening) return;
+      listening = true;
+      update();
+      window.addEventListener("scroll", update, { passive: true });
+      window.addEventListener("resize", update, { passive: true });
+    };
+
+    const detach = () => {
+      cancelAnimationFrame(raf);
+      if (listening) {
+        listening = false;
+        window.removeEventListener("scroll", update);
+        window.removeEventListener("resize", update);
+      }
+      applyFitMaxHeight(null);
+    };
+
+    const onMediaChange = (event: MediaQueryListEvent) => {
+      if (event.matches) {
+        attach();
+      } else {
+        detach();
+      }
+    };
+
+    if (mql.matches) {
+      attach();
+    } else {
+      applyFitMaxHeight(null);
+    }
+
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", onMediaChange);
+    }
+
     return () => {
       cancelAnimationFrame(raf);
-      window.removeEventListener("scroll", update);
-      window.removeEventListener("resize", update);
+      if (listening) {
+        window.removeEventListener("scroll", update);
+        window.removeEventListener("resize", update);
+      }
+      if (typeof mql.removeEventListener === "function") {
+        mql.removeEventListener("change", onMediaChange);
+      }
     };
   }, [proMode]);
 
@@ -156,7 +208,10 @@ export function PreviewPanel({
   const scopeRef = useRef<HTMLDivElement>(null);
   const lensRaf = useRef(0);
   const finePointer = useMemo(
-    () => typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches,
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: fine)").matches,
     [],
   );
   const positionLens = (el: HTMLDivElement, clientX: number, clientY: number) => {
@@ -200,9 +255,6 @@ export function PreviewPanel({
   };
   const showCheckerboard = style.transparentBg && substrate === "white";
 
-  /* style state → renderer options (merged-logo grid included) */
-  const renderOpts = (bg: string) => toRenderOptions(style, logoGrid, logoN, bg);
-
   /* spec floor: every EXPORT (PNG/SVG/PDF/print sheet) carries at least the
      4-module quiet zone from ISO 18004. The live preview shows exactly what
      was built; downloads never violate the spec. */
@@ -210,8 +262,10 @@ export function PreviewPanel({
 
   /* transparent-bg render so the code sits ON the substrate */
   const printedSVG = useMemo(
-    () => (effectiveMatrix ? renderSVG(effectiveMatrix, renderOpts("transparent"), 640) : ""),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () =>
+      effectiveMatrix
+        ? renderSVG(effectiveMatrix, toRenderOptions(style, logoGrid, logoN, "transparent"), 640)
+        : "",
     [effectiveMatrix, style, logoGrid, logoN],
   );
 
@@ -253,16 +307,14 @@ export function PreviewPanel({
 
   const onDownloadPdf = () => {
     if (!effectiveMatrix) return;
+    const cropSuffix = style.pdfCropMarks ? " + crop marks" : "";
     try {
       const pdfBytes = renderPDF(effectiveMatrix, exportOpts(), {
         widthMm: safePdfWidthMm,
         cropMarks: style.pdfCropMarks,
       });
       downloadBlob(new Blob([pdfBytes], { type: "application/pdf" }), `${filenameBase}.pdf`);
-      toast(
-        "success",
-        `Vector PDF saved at ${safePdfWidthMm} mm${style.pdfCropMarks ? " + crop marks" : ""}`,
-      );
+      toast("success", `Vector PDF saved at ${safePdfWidthMm} mm${cropSuffix}`);
     } catch {
       toast("error", "PDF export failed — try again");
     }
@@ -270,16 +322,14 @@ export function PreviewPanel({
 
   const onDownloadEps = () => {
     if (!effectiveMatrix) return;
+    const cropSuffix = style.pdfCropMarks ? " + crop marks" : "";
     try {
       const epsBytes = renderEPS(effectiveMatrix, exportOpts(), {
         widthMm: safePdfWidthMm,
         cropMarks: style.pdfCropMarks,
       });
       downloadBlob(new Blob([epsBytes], { type: "application/postscript" }), `${filenameBase}.eps`);
-      toast(
-        "success",
-        `Vector EPS saved at ${safePdfWidthMm} mm${style.pdfCropMarks ? " + crop marks" : ""}`,
-      );
+      toast("success", `Vector EPS saved at ${safePdfWidthMm} mm${cropSuffix}`);
     } catch {
       toast("error", "EPS export failed — try again");
     }
@@ -313,11 +363,16 @@ export function PreviewPanel({
 
   const onShare = async () => {
     if (!effectiveMatrix) return;
+    const hasCanShare = typeof navigator.canShare === "function";
     try {
       const blob = await doPng();
       if (!blob) return;
       const file = new File([blob], `${filenameBase}.png`, { type: "image/png" });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      let canShareFile = false;
+      if (hasCanShare) {
+        canShareFile = navigator.canShare({ files: [file] });
+      }
+      if (canShareFile) {
         await navigator.share({ files: [file], title: "My QR code" });
         toast("success", "Shared!");
       } else {
@@ -326,7 +381,9 @@ export function PreviewPanel({
       }
     } catch (err) {
       /* dismissals are quiet; real failures get a toast */
-      if (err instanceof DOMException && err.name === "AbortError") return;
+      if (err instanceof DOMException) {
+        if (err.name === "AbortError") return;
+      }
       toast("error", "Sharing failed — use Download instead");
     }
   };
@@ -335,11 +392,6 @@ export function PreviewPanel({
     <div
       ref={stickyRef}
       className="space-y-4 lg:sticky lg:top-[92px] lg:z-40"
-      style={
-        fitMaxHeight
-          ? ({ "--preview-fit-h": `${fitMaxHeight}px` } as CSSProperties)
-          : undefined
-      }
     >
       <IndustrialCard
         id="preview"

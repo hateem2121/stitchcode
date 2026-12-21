@@ -115,22 +115,60 @@ export default function App() {
 /* ------------------------------------------------------------------ */
 function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => void }) {
   const reduced = usePrefersReducedMotion();
-  const [progress, setProgress] = useState(0);
+  const barRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    const h = document.documentElement;
     let raf = 0;
-    const onScroll = () => {
+    let lastRatio = 0;
+    let cachedMax = Math.max(0, h.scrollHeight - h.clientHeight);
+    const hasResizeObserver = typeof ResizeObserver === "function";
+
+    const updateMax = () => {
+      cachedMax = Math.max(0, h.scrollHeight - h.clientHeight);
+    };
+
+    const scheduleUpdate = () => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
-        const h = document.documentElement;
-        const max = h.scrollHeight - h.clientHeight;
-        setProgress(max > 0 ? h.scrollTop / max : 0);
+        const max =
+          hasResizeObserver && cachedMax > 0
+            ? cachedMax
+            : Math.max(0, h.scrollHeight - h.clientHeight);
+        const ratio = max > 0 ? Math.min(1, Math.max(0, h.scrollTop / max)) : 0;
+        if (ratio === lastRatio) return;
+        lastRatio = ratio;
+        if (barRef.current) {
+          barRef.current.style.transform = `scaleX(${ratio})`;
+        }
       });
     };
-    onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
+
+    const onResize = () => {
+      updateMax();
+      scheduleUpdate();
+    };
+
+    scheduleUpdate();
+    window.addEventListener("scroll", scheduleUpdate, { passive: true });
+    window.addEventListener("resize", onResize, { passive: true });
+
+    let ro: ResizeObserver | null = null;
+    if (hasResizeObserver) {
+      ro = new ResizeObserver(() => {
+        updateMax();
+        scheduleUpdate();
+      });
+      ro.observe(h);
+      if (document.body) {
+        ro.observe(document.body);
+      }
+    }
+
     return () => {
       cancelAnimationFrame(raf);
-      window.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", scheduleUpdate);
+      window.removeEventListener("resize", onResize);
+      ro?.disconnect();
     };
   }, []);
   return (
@@ -217,9 +255,10 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
         </div>
       </div>
       <div
+        ref={barRef}
         aria-hidden
         className="pointer-events-none absolute inset-x-0 bottom-[-1.5px] h-[2.5px] origin-left bg-accent2"
-        style={{ transform: `scaleX(${progress})` }}
+        style={{ transform: "scaleX(0)" }}
       />
     </header>
   );

@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, act, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -855,4 +856,102 @@ describe("App component & progressive disclosure", () => {
     expect(screen.getByText(/valid calendar date/i)).toBeInTheDocument();
     expect(screen.getByTestId("mobile-preview-status")).toHaveTextContent(/fix errors/i);
   }, 20_000);
+
+  it("updates Header scroll progress bar via ref with zero React renders on scroll", async () => {
+    // Enable reduced motion so Stat counter animation does not schedule extra renders.
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: () => true,
+    })) as unknown as typeof window.matchMedia;
+
+    const rafCallbacks = new Map<number, FrameRequestCallback>();
+    let nextRafId = 1;
+    vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb: FrameRequestCallback) => {
+      const id = nextRafId++;
+      rafCallbacks.set(id, cb);
+      return id;
+    });
+    vi.spyOn(window, "cancelAnimationFrame").mockImplementation((id: number) => {
+      rafCallbacks.delete(id);
+    });
+    const flushRaf = () => {
+      const pending = Array.from(rafCallbacks.values());
+      rafCallbacks.clear();
+      for (const cb of pending) cb(performance.now());
+    };
+
+    const docEl = document.documentElement;
+    const origScrollHeight = Object.getOwnPropertyDescriptor(docEl, "scrollHeight");
+    const origClientHeight = Object.getOwnPropertyDescriptor(docEl, "clientHeight");
+    const origScrollTop = Object.getOwnPropertyDescriptor(docEl, "scrollTop");
+
+    let scrollHeight = 2000;
+    let clientHeight = 1000;
+    let scrollTop = 0;
+    Object.defineProperty(docEl, "scrollHeight", {
+      configurable: true,
+      get: () => scrollHeight,
+    });
+    Object.defineProperty(docEl, "clientHeight", {
+      configurable: true,
+      get: () => clientHeight,
+    });
+    Object.defineProperty(docEl, "scrollTop", {
+      configurable: true,
+      get: () => scrollTop,
+    });
+
+    const onRender = vi.fn();
+    try {
+      render(
+        <Profiler id="app-scroll" onRender={onRender}>
+          <App />
+        </Profiler>,
+      );
+      await act(async () => {});
+      flushRaf();
+
+      const progressBar = document.querySelector("header > div[aria-hidden]") as HTMLElement | null;
+      expect(progressBar).not.toBeNull();
+      expect(progressBar!.style.transform).toBe("scaleX(0)");
+
+      onRender.mockClear();
+
+      // Scroll halfway down: transform mutates directly without React commits
+      scrollTop = 500;
+      window.dispatchEvent(new Event("scroll"));
+      flushRaf();
+      expect(progressBar!.style.transform).toBe("scaleX(0.5)");
+      expect(onRender).toHaveBeenCalledTimes(0);
+
+      // Scroll to bottom
+      scrollTop = 1000;
+      window.dispatchEvent(new Event("scroll"));
+      flushRaf();
+      expect(progressBar!.style.transform).toBe("scaleX(1)");
+      expect(onRender).toHaveBeenCalledTimes(0);
+
+      // Zero scrollable height resets cleanly to scaleX(0) without NaN
+      scrollHeight = 1000;
+      clientHeight = 1000;
+      scrollTop = 0;
+      window.dispatchEvent(new Event("resize"));
+      flushRaf();
+      expect(progressBar!.style.transform).toBe("scaleX(0)");
+      expect(onRender).toHaveBeenCalledTimes(0);
+    } finally {
+      if (origScrollHeight) Object.defineProperty(docEl, "scrollHeight", origScrollHeight);
+      else delete (docEl as unknown as Record<string, unknown>).scrollHeight;
+      if (origClientHeight) Object.defineProperty(docEl, "clientHeight", origClientHeight);
+      else delete (docEl as unknown as Record<string, unknown>).clientHeight;
+      if (origScrollTop) Object.defineProperty(docEl, "scrollTop", origScrollTop);
+      else delete (docEl as unknown as Record<string, unknown>).scrollTop;
+    }
+  }, 15_000);
 });
