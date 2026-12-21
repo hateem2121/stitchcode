@@ -5,6 +5,7 @@ import babel from "@rolldown/plugin-babel";
 import tailwindcss from "@tailwindcss/vite";
 import {
   DEFAULT_SITE_URL,
+  buildAiManifestLinks,
   buildJsonLdGraph,
   buildLlmsFullTxt,
   buildLlmsTxt,
@@ -68,10 +69,11 @@ function resolveConfiguredSiteUrl(config: ResolvedConfig): string {
 }
 
 /**
- * Injects the single-source schema.org JSON-LD @graph into index.html and
- * emits sitemap.xml, llms.txt, and llms-full.txt using the canonical site URL
- * and package version (while keeping `base: "./"` intact for Electron and
- * portable builds).
+ * Injects alternate discovery links for llms.txt / llms-full.txt and the
+ * single-source schema.org JSON-LD @graph into index.html, and emits
+ * sitemap.xml, llms.txt, and llms-full.txt using the canonical site URL and
+ * package version (while keeping `base: "./"` intact for Electron and portable
+ * builds).
  */
 function seoMetadataPlugin(): Plugin {
   let version = "0.0.0";
@@ -89,12 +91,18 @@ function seoMetadataPlugin(): Plugin {
     },
     transformIndexHtml() {
       const jsonLd = serializeJsonLd(buildJsonLdGraph(version, siteUrl));
+      const aiManifestLinks = buildAiManifestLinks(siteUrl).map((attrs) => ({
+        tag: "link",
+        attrs: { ...attrs },
+        injectTo: "head" as const,
+      }));
       return [
+        ...aiManifestLinks,
         {
           tag: "script",
           attrs: { type: "application/ld+json" },
           children: jsonLd,
-          injectTo: "head",
+          injectTo: "head" as const,
         },
       ];
     },

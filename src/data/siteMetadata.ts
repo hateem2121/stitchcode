@@ -321,6 +321,44 @@ export function normalizeSiteUrl(raw?: string | null): string {
   return trimmed ? `${trimmed}/` : DEFAULT_SITE_URL;
 }
 
+export type AiManifestLink = {
+  readonly rel: "alternate";
+  readonly type: "text/plain";
+  readonly title: string;
+  readonly href: string;
+};
+
+/**
+ * Joins a relative asset path onto the normalized canonical site URL with a
+ * single slash separator.
+ */
+export function resolveSiteAssetUrl(assetPath: string, rawSiteUrl?: string | null): string {
+  const cleanAsset = assetPath.trim().replace(/^\/+/, "");
+  return `${normalizeSiteUrl(rawSiteUrl)}${cleanAsset}`;
+}
+
+/**
+ * Builds HTML `<link rel="alternate" type="text/plain">` attribute descriptors
+ * for the generated `llms.txt` and `llms-full.txt` AI discovery manifests.
+ */
+export function buildAiManifestLinks(rawSiteUrl?: string | null): readonly AiManifestLink[] {
+  const siteUrl = normalizeSiteUrl(rawSiteUrl);
+  return [
+    {
+      rel: "alternate",
+      type: "text/plain",
+      title: `${SITE_INFO.shortName} LLM Summary (llms.txt)`,
+      href: resolveSiteAssetUrl("llms.txt", siteUrl),
+    },
+    {
+      rel: "alternate",
+      type: "text/plain",
+      title: `${SITE_INFO.shortName} Full Technical Specification (llms-full.txt)`,
+      href: resolveSiteAssetUrl("llms-full.txt", siteUrl),
+    },
+  ];
+}
+
 /**
  * Builds the linked schema.org JSON-LD @graph for RUN STITCHCODE.
  */
