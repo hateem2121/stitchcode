@@ -62,13 +62,29 @@ export interface UseCaseItem {
 
 export const DEFAULT_SITE_URL = "https://run-apparel.github.io/stitchcode/";
 
-const REPOSITORY_URL = "https://github.com/RUN-APPAREL/stitchcode";
+const ORGANIZATION_PROFILE_URL = "https://github.com/RUN-APPAREL";
+const REPOSITORY_URL = `${ORGANIZATION_PROFILE_URL}/stitchcode`;
 
 export const ORGANIZATION = {
   name: "RUN-APPAREL",
   url: DEFAULT_SITE_URL,
+  description:
+    "Sportswear, apparel manufacturing, and print production software studio building offline QR code prepress, GS1 Digital Link, and garment labeling tools.",
   contactUrl: `${REPOSITORY_URL}/issues`,
-  sameAs: [DEFAULT_SITE_URL, REPOSITORY_URL],
+  sameAs: [ORGANIZATION_PROFILE_URL],
+  knowsAbout: [
+    "QR code prepress",
+    "ISO 18004",
+    "ISO/IEC 15415:2024 dot-gain compensation",
+    "GS1 Digital Link",
+    "Apparel labeling",
+    "Garment hangtags and textile care labels",
+    "Digital Product Passports (DPP)",
+  ],
+  brand: {
+    name: "RUN STITCHCODE",
+    alternateName: "Stitchcode QR Code Studio",
+  },
 } as const;
 
 const SITE_INFO = {
@@ -366,10 +382,10 @@ export function buildJsonLdGraph(version: string, rawSiteUrl?: string) {
   const siteUrl = normalizeSiteUrl(rawSiteUrl);
   const orgId = `${siteUrl}#organization`;
   const websiteId = `${siteUrl}#website`;
+  const webpageId = `${siteUrl}#webpage`;
   const softwareId = `${siteUrl}#software`;
+  const sourceId = `${siteUrl}#source`;
   const faqId = `${siteUrl}#faq`;
-
-  const orgSameAs = Array.from(new Set([siteUrl, SITE_INFO.repositoryUrl]));
 
   return {
     "@context": "https://schema.org",
@@ -379,6 +395,14 @@ export function buildJsonLdGraph(version: string, rawSiteUrl?: string) {
         "@id": orgId,
         name: ORGANIZATION.name,
         url: siteUrl,
+        description: ORGANIZATION.description,
+        knowsAbout: [...ORGANIZATION.knowsAbout],
+        brand: {
+          "@type": "Brand",
+          name: ORGANIZATION.brand.name,
+          alternateName: ORGANIZATION.brand.alternateName,
+          url: siteUrl,
+        },
         contactPoint: {
           "@type": "ContactPoint",
           contactType: "technical support",
@@ -390,7 +414,7 @@ export function buildJsonLdGraph(version: string, rawSiteUrl?: string) {
           width: 512,
           height: 512,
         },
-        sameAs: orgSameAs,
+        sameAs: [...ORGANIZATION.sameAs],
       },
       {
         "@type": "WebSite",
@@ -401,6 +425,26 @@ export function buildJsonLdGraph(version: string, rawSiteUrl?: string) {
         inLanguage: SITE_INFO.inLanguage,
         publisher: {
           "@id": orgId,
+        },
+      },
+      {
+        "@type": "WebPage",
+        "@id": webpageId,
+        url: siteUrl,
+        name: SITE_INFO.name,
+        description: SITE_INFO.description,
+        inLanguage: SITE_INFO.inLanguage,
+        isPartOf: {
+          "@id": websiteId,
+        },
+        mainEntity: {
+          "@id": softwareId,
+        },
+        about: {
+          "@id": softwareId,
+        },
+        hasPart: {
+          "@id": faqId,
         },
       },
       {
@@ -426,12 +470,18 @@ export function buildJsonLdGraph(version: string, rawSiteUrl?: string) {
           height: 630,
         },
         license: SITE_INFO.licenseUrl,
-        codeRepository: SITE_INFO.repositoryUrl,
         isAccessibleForFree: true,
         offers: {
           "@type": "Offer",
           price: "0",
           priceCurrency: "USD",
+        },
+        audience: {
+          "@type": "BusinessAudience",
+          name: "Apparel, Sportswear & Print Production Teams",
+          audienceType:
+            "Apparel manufacturers, sportswear brands, garment label printers, and prepress teams",
+          description: `B2B production teams building QR codes for ${B2B_USE_CASES.map((u) => u.title).join(", ")}.`,
         },
         publisher: {
           "@id": orgId,
@@ -439,11 +489,26 @@ export function buildJsonLdGraph(version: string, rawSiteUrl?: string) {
         featureList: [...SOFTWARE_INFO.featureList],
       },
       {
+        "@type": "SoftwareSourceCode",
+        "@id": sourceId,
+        name: `${SOFTWARE_INFO.name} Source Code`,
+        url: SITE_INFO.repositoryUrl,
+        codeRepository: SITE_INFO.repositoryUrl,
+        license: SITE_INFO.licenseUrl,
+        programmingLanguage: ["TypeScript", "JavaScript"],
+        targetProduct: {
+          "@id": softwareId,
+        },
+        author: {
+          "@id": orgId,
+        },
+      },
+      {
         "@type": "FAQPage",
         "@id": faqId,
         url: `${siteUrl}#faq`,
         isPartOf: {
-          "@id": websiteId,
+          "@id": webpageId,
         },
         mainEntity: FAQS.map((item) => ({
           "@type": "Question",

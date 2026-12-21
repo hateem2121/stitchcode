@@ -29,6 +29,7 @@ import {
   MIN_PRINT_WIDTH_MM as STYLE_MIN_PRINT_WIDTH_MM,
 } from "../lib/style";
 import {
+  B2B_USE_CASES,
   DEFAULT_SITE_URL,
   EXPORT_FORMATS,
   FAQS,
@@ -207,27 +208,84 @@ function assertPrintProFeatureCoverage(
   expect(text).not.toMatch(/2048\s*(?:×\s*2048\s*)?px/i);
 }
 
+function collectIdReferences(value: unknown, refs: string[] = []): string[] {
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      collectIdReferences(item, refs);
+    }
+    return refs;
+  }
+  if (value && typeof value === "object") {
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record);
+    if (keys.length === 1 && keys[0] === "@id" && typeof record["@id"] === "string") {
+      refs.push(record["@id"]);
+      return refs;
+    }
+    for (const nested of Object.values(record)) {
+      collectIdReferences(nested, refs);
+    }
+  }
+  return refs;
+}
+
 function assertValidJsonLdGraph(graph: JsonLdGraph, expectedVersion: string, expectedSiteUrl: string) {
   expect(graph["@context"]).toBe("https://schema.org");
   expect(Array.isArray(graph["@graph"])).toBe(true);
+  expect(graph["@graph"]).toHaveLength(6);
 
   const byType = new Map<string, JsonLdNode>();
+  const definedIds = new Set<string>();
   for (const node of graph["@graph"]) {
-    byType.set(getTypeKey(node["@type"]), node);
+    const typeKey = getTypeKey(node["@type"]);
+    byType.set(typeKey, node);
+    if (typeof node["@id"] === "string") {
+      definedIds.add(node["@id"]);
+    }
+
+    // Schema.org domain rule: codeRepository is valid exclusively on SoftwareSourceCode
+    if (typeKey === "SoftwareSourceCode") {
+      expect(node.codeRepository).toBe("https://github.com/RUN-APPAREL/stitchcode");
+    } else {
+      expect(node.codeRepository).toBeUndefined();
+    }
   }
 
   expect([...byType.keys()].sort()).toEqual([
     "FAQPage",
     "Organization",
     "SoftwareApplication,WebApplication",
+    "SoftwareSourceCode",
+    "WebPage",
     "WebSite",
   ]);
+
+  // Every @id reference in the graph must resolve to a defined node @id
+  const allRefs = collectIdReferences(graph["@graph"]);
+  expect(allRefs.length).toBeGreaterThan(0);
+  for (const ref of allRefs) {
+    expect(definedIds.has(ref)).toBe(true);
+  }
 
   const org = byType.get("Organization")!;
   expect(org.name).toBe(ORGANIZATION.name);
   expect(org["@id"]).toBe(`${expectedSiteUrl}#organization`);
   expect(org.url).toBe(expectedSiteUrl);
   expect(org.email).toBeUndefined();
+  expect(typeof org.description).toBe("string");
+  expect((org.description as string).length).toBeGreaterThan(0);
+  expect(Array.isArray(org.knowsAbout)).toBe(true);
+  const knowsAboutText = (org.knowsAbout as string[]).join(" | ");
+  expect(knowsAboutText).toMatch(/QR code prepress/i);
+  expect(knowsAboutText).toMatch(/ISO 18004/i);
+  expect(knowsAboutText).toMatch(/GS1 Digital Link/i);
+  expect(knowsAboutText).toMatch(/apparel labeling/i);
+  expect(org.brand).toEqual({
+    "@type": "Brand",
+    name: ORGANIZATION.brand.name,
+    alternateName: ORGANIZATION.brand.alternateName,
+    url: expectedSiteUrl,
+  });
   expect(org.contactPoint).toEqual({
     "@type": "ContactPoint",
     contactType: "technical support",
@@ -239,17 +297,29 @@ function assertValidJsonLdGraph(graph: JsonLdGraph, expectedVersion: string, exp
     width: 512,
     height: 512,
   });
-  expect(org.sameAs).toEqual([expectedSiteUrl, "https://github.com/RUN-APPAREL/stitchcode"]);
+  expect(org.sameAs).toEqual(["https://github.com/RUN-APPAREL"]);
+  expect(org.sameAs as string[]).not.toContain(expectedSiteUrl);
+  expect(org.sameAs as string[]).not.toContain("https://github.com/RUN-APPAREL/stitchcode");
 
   const website = byType.get("WebSite")!;
+  expect(website["@id"]).toBe(`${expectedSiteUrl}#website`);
   expect(website.url).toBe(expectedSiteUrl);
   expect(website.publisher).toEqual({ "@id": `${expectedSiteUrl}#organization` });
+
+  const webpage = byType.get("WebPage")!;
+  expect(webpage["@id"]).toBe(`${expectedSiteUrl}#webpage`);
+  expect(webpage.url).toBe(expectedSiteUrl);
+  expect(webpage.isPartOf).toEqual({ "@id": `${expectedSiteUrl}#website` });
+  expect(webpage.mainEntity).toEqual({ "@id": `${expectedSiteUrl}#software` });
+  expect(webpage.about).toEqual({ "@id": `${expectedSiteUrl}#software` });
+  expect(webpage.hasPart).toEqual({ "@id": `${expectedSiteUrl}#faq` });
 
   const software = byType.get("SoftwareApplication,WebApplication")!;
   expect(software["@type"]).toEqual(["SoftwareApplication", "WebApplication"]);
   expect(software["@id"]).toBe(`${expectedSiteUrl}#software`);
   expect(software.softwareVersion).toBe(expectedVersion);
   expect(software.url).toBe(expectedSiteUrl);
+  expect(software.codeRepository).toBeUndefined();
   expect(software.publisher).toEqual({ "@id": `${expectedSiteUrl}#organization` });
   expect(software.image).toEqual({
     "@type": "ImageObject",
@@ -265,6 +335,26 @@ function assertValidJsonLdGraph(graph: JsonLdGraph, expectedVersion: string, exp
   });
   expect(typeof software.keywords).toBe("string");
   expect((software.keywords as string).length).toBeGreaterThan(0);
+  const audience = software.audience as {
+    "@type": string;
+    name: string;
+    audienceType: string;
+    description: string;
+  };
+  expect(audience["@type"]).toBe("BusinessAudience");
+  expect(audience.name.length).toBeGreaterThan(0);
+  expect(audience.audienceType.length).toBeGreaterThan(0);
+  for (const useCase of B2B_USE_CASES) {
+    expect(audience.description).toContain(useCase.title);
+  }
+
+  const source = byType.get("SoftwareSourceCode")!;
+  expect(source["@id"]).toBe(`${expectedSiteUrl}#source`);
+  expect(source.codeRepository).toBe("https://github.com/RUN-APPAREL/stitchcode");
+  expect(source.license).toBe("https://github.com/RUN-APPAREL/stitchcode/blob/main/LICENSE");
+  expect(source.programmingLanguage).toEqual(["TypeScript", "JavaScript"]);
+  expect(source.targetProduct).toEqual({ "@id": `${expectedSiteUrl}#software` });
+  expect(source.author).toEqual({ "@id": `${expectedSiteUrl}#organization` });
 
   const serialized = JSON.stringify(graph);
   expect(serialized).not.toContain("raw.githubusercontent.com");
@@ -285,7 +375,8 @@ function assertValidJsonLdGraph(graph: JsonLdGraph, expectedVersion: string, exp
   expect(software.keywords as string).toContain(`${MAX_EXPORT_PX}px`);
 
   const faqPage = byType.get("FAQPage")!;
-  expect(faqPage.isPartOf).toEqual({ "@id": `${expectedSiteUrl}#website` });
+  expect(faqPage["@id"]).toBe(`${expectedSiteUrl}#faq`);
+  expect(faqPage.isPartOf).toEqual({ "@id": `${expectedSiteUrl}#webpage` });
   const mainEntity = faqPage.mainEntity as Array<{
     "@type": string;
     name: string;
