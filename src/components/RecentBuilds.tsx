@@ -71,7 +71,7 @@ function HistoryThumb({
 
   const sanitizedThumb = cachedSvg ?? (rendered?.sig === sig ? rendered.svg : "");
   return (
-    <div data-thumb-id={item.id} className="mx-auto aspect-square w-32">
+    <div data-thumb-id={item.id} className="mx-auto aspect-square w-32" aria-hidden="true">
       {sanitizedThumb ? (
         <div className="qr-live" dangerouslySetInnerHTML={{ __html: sanitizedThumb }} />
       ) : (

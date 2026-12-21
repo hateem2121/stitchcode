@@ -467,7 +467,7 @@ export function PreviewPanel({
               <button
                 type="button"
                 aria-pressed={loupeOn}
-                aria-label={loupeOn ? "Turn off QR magnifier" : "Magnify QR code"}
+                aria-label="Magnify QR code"
                 onClick={onToggleLoupe}
                 className={`inline-flex min-h-[28px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] px-2.5 py-1 font-mono text-[10.5px] font-bold transition-colors ${
                   loupeOn
@@ -746,7 +746,7 @@ export function PreviewPanel({
                 onClick={onCopy}
                 disabled={!effectiveMatrix}
                 title="Copy to clipboard"
-                aria-label="Copy QR code to clipboard"
+                aria-label="Copy PNG to clipboard"
                 className="w-full px-2! py-1.5! text-[10.5px]!"
               >
                 <Copy size={12} aria-hidden="true" /> Copy PNG
@@ -770,7 +770,7 @@ export function PreviewPanel({
                     variant="ghost"
                     disabled={!effectiveMatrix}
                     title="Open a ready-to-print sheet"
-                    aria-label="Print QR code"
+                    aria-label="Print it (QR code)"
                     className="w-full px-2! py-1.5! text-[10.5px]!"
                   >
                     <Printer size={12} aria-hidden="true" /> Print it

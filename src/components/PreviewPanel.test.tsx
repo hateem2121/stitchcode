@@ -34,8 +34,8 @@ describe("PreviewPanel component", () => {
     expect(screen.getByText("Save image")).toBeInTheDocument();
     expect(screen.getByText("Save SVG")).toBeInTheDocument();
     expect(screen.queryByText(/4-square blank border/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy QR code to clipboard" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Print QR code" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy PNG to clipboard" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Print it (QR code)" })).toBeInTheDocument();
 
     // Live QR container has role="img" with descriptive aria-label
     const qrImg = screen.getByRole("img", { name: /Live QR code preview on white paper/i });
@@ -240,7 +240,7 @@ describe("PreviewPanel component", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("exposes dialog trigger ARIA attributes and restores focus to Print QR code on Escape, Close, backdrop click, and afterprint", async () => {
+  it("exposes dialog trigger ARIA attributes and restores focus to Print it (QR code) on Escape, Close, backdrop click, and afterprint", async () => {
     const user = userEvent.setup();
     render(
       <ToastProvider>
@@ -256,7 +256,7 @@ describe("PreviewPanel component", () => {
       </ToastProvider>,
     );
 
-    const printBtn = screen.getByRole("button", { name: "Print QR code" });
+    const printBtn = screen.getByRole("button", { name: "Print it (QR code)" });
     expect(printBtn).toHaveAttribute("aria-haspopup", "dialog");
     expect(printBtn).toHaveAttribute("aria-expanded", "false");
 
