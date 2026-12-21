@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ClampedNumberInput, ColorField, Pill, Seg, Tip, ToastProvider, useToast } from "./ui";
+import { ClampedNumberInput, ColorField, Pill, Seg, TextInput, Tip, ToastProvider, useToast } from "./ui";
 
 describe("ColorField focus-visible accessibility", () => {
   it("exposes focus-visible outlines on swatch label, pill container, and hex input", () => {
@@ -401,5 +401,102 @@ describe("ClampedNumberInput component", () => {
       />,
     );
     expect(input.value).toBe("75");
+  });
+});
+
+describe("TextInput component", () => {
+  it("associates label, sets aria-required, forwards change/blur, and applies standard focus styling", () => {
+    const onChange = vi.fn();
+    const onBlur = vi.fn();
+    render(
+      <TextInput
+        label="Brand website domain"
+        required
+        type="url"
+        value="id.example.com"
+        onChange={onChange}
+        onBlur={onBlur}
+        placeholder="id.example.com"
+        helper="Your brand's resolver domain."
+      />,
+    );
+
+    const input = screen.getByLabelText(/Brand website domain/i) as HTMLInputElement;
+    expect(input).toHaveAttribute("type", "url");
+    expect(input).toHaveAttribute("aria-required", "true");
+    expect(input).not.toHaveAttribute("aria-invalid");
+    expect(input).toHaveAttribute("placeholder", "id.example.com");
+    expect(input.value).toBe("id.example.com");
+
+    const helper = screen.getByText("Your brand's resolver domain.");
+    expect(input).toHaveAttribute("aria-describedby", helper.id);
+
+    expect(input.className).toContain("py-2");
+    expect(input.className).toContain("text-[13px]");
+    expect(input.className).toContain("placeholder:text-ink-muted/60");
+    expect(input.className).toContain("focus:shadow-brutal");
+    expect(input.className).not.toContain("outline-none");
+
+    fireEvent.change(input, { target: { value: "qr.brand.com" } });
+    expect(onChange).toHaveBeenCalledWith("qr.brand.com");
+
+    fireEvent.blur(input);
+    expect(onBlur).toHaveBeenCalledTimes(1);
+  });
+
+  it("wires aria-invalid, aria-describedby, role=alert, and errorAction when error is present", () => {
+    const onChange = vi.fn();
+    const onFix = vi.fn();
+    const { rerender } = render(
+      <TextInput
+        label="Brand website domain"
+        required
+        value="https://brand.com?ref=qr"
+        onChange={onChange}
+        error="Remove the query string (?ref=qr) from your brand domain."
+        errorAction={{ label: "Use https://brand.com", onClick: onFix }}
+        helper="Hidden while error is shown."
+      />,
+    );
+
+    const input = screen.getByLabelText(/Brand website domain/i);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Remove the query string (?ref=qr) from your brand domain.");
+    expect(input).toHaveAttribute("aria-invalid", "true");
+    expect(input).toHaveAttribute("aria-describedby", alert.id);
+    expect(input.className).toContain("border-danger");
+    expect(input.className).toContain("focus:ring-2");
+    expect(screen.queryByText("Hidden while error is shown.")).not.toBeInTheDocument();
+
+    const actionBtn = screen.getByRole("button", { name: "Use https://brand.com" });
+    fireEvent.click(actionBtn);
+    expect(onFix).toHaveBeenCalledTimes(1);
+
+    // Without errorAction, only the alert message renders
+    rerender(
+      <TextInput
+        label="Brand website domain"
+        required
+        value="notadomain"
+        onChange={onChange}
+        error="Enter a full domain name with a dot."
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Enter a full domain name with a dot.");
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+
+    // When disabled, error state is suppressed
+    rerender(
+      <TextInput
+        label="Brand website domain"
+        value="notadomain"
+        onChange={onChange}
+        error="Enter a full domain name with a dot."
+        disabled
+      />,
+    );
+    expect(screen.getByLabelText(/Brand website domain/i)).toBeDisabled();
+    expect(screen.getByLabelText(/Brand website domain/i)).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
