@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Dialog as RadixDialog } from "radix-ui";
+import { Dialog as RadixDialog, Popover as RadixPopover } from "radix-ui";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
 import {
   Download,
@@ -13,6 +13,7 @@ import {
   Share2,
   Search,
   FileText,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleCheck,
@@ -44,6 +45,8 @@ import {
   type ScanVerification,
   type SubstrateId,
 } from "../lib/useScanVerification";
+import { derivePreviewStatus } from "../lib/previewStatus";
+import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
 import { ClampedNumberInput, IndustrialCard, PassFail, Pill, SpecCell, Tele, useToast } from "./ui";
 
 const LOUPE_ZOOM = 3.2;
@@ -101,6 +104,7 @@ export function PreviewPanel({
   batchContext?: BatchPreviewContext;
 }) {
   const toast = useToast();
+  const reduced = usePrefersReducedMotion();
   const hasValidationErrors = Boolean(validationErrors && validationErrors.length > 0);
   const effectiveMatrix = hasValidationErrors ? null : matrix;
   const [localSubstrate, setLocalSubstrate] = useState<SubstrateId>("white");
@@ -123,10 +127,33 @@ export function PreviewPanel({
   const { substrate: sub, checks, decode, passed, totalChecks, totalPassed, verified, subContrast } =
     verification;
 
+  /* Track whether the preview was previously verified so the top stripe stays
+     calm during the 450ms decode debounce instead of flashing amber. */
+  const [wasVerified, setWasVerified] = useState(false);
+  const isBlockingOrWarn =
+    hasValidationErrors ||
+    !effectiveMatrix ||
+    passed < checks.length ||
+    (decode !== null && decode.status !== "testing" && !verified);
+  if (verified && !wasVerified) {
+    setWasVerified(true);
+  } else if (isBlockingOrWarn && wasVerified) {
+    setWasVerified(false);
+  }
+
+  const previewStatus = derivePreviewStatus({
+    hasValidationErrors,
+    hasMatrix: Boolean(effectiveMatrix),
+    verification,
+    wasVerified,
+  });
+
   /* Keep the desktop preview card bounded within the visible viewport even at scrollY=0
      before sticky engages at top: 92px; on < lg breakpoints the lg:max-h utility is inactive. */
   const stickyRef = useRef<HTMLDivElement>(null);
+  const scrollBodyRef = useRef<HTMLDivElement>(null);
   const [fitMaxHeight, setFitMaxHeight] = useState<number | null>(null);
+  const [hasMoreBelow, setHasMoreBelow] = useState(false);
   useEffect(() => {
     const el = stickyRef.current;
     if (!el || typeof window === "undefined") return;
@@ -149,6 +176,36 @@ export function PreviewPanel({
       window.removeEventListener("resize", update);
     };
   }, [proMode]);
+
+  /* Detect vertical overflow inside preview-scroll-body so a subtle bottom fade
+     and scroll cue appear only when unrevealed specs/checks sit below the fold. */
+  useEffect(() => {
+    const el = scrollBodyRef.current;
+    if (!el) return;
+    const checkOverflow = () => {
+      const remaining = el.scrollHeight - el.clientHeight - el.scrollTop;
+      setHasMoreBelow(remaining > 8);
+    };
+    checkOverflow();
+    el.addEventListener("scroll", checkOverflow, { passive: true });
+    window.addEventListener("resize", checkOverflow, { passive: true });
+    const ro = typeof ResizeObserver === "function" ? new ResizeObserver(checkOverflow) : null;
+    ro?.observe(el);
+    return () => {
+      el.removeEventListener("scroll", checkOverflow);
+      window.removeEventListener("resize", checkOverflow);
+      ro?.disconnect();
+    };
+  }, [effectiveMatrix, proMode, fitMaxHeight, style.margin, style.frameStyle, checks.length, batchContext?.hasRows]);
+
+  const scrollToSpecs = () => {
+    const el = scrollBodyRef.current;
+    if (!el) return;
+    el.scrollTo({
+      top: el.scrollTop + Math.max(180, Math.round(el.clientHeight * 0.75)),
+      behavior: reduced ? "auto" : "smooth",
+    });
+  };
 
   /* print-shop loupe: magnify the squares under the cursor or via tap-to-zoom toggle */
   const [loupeOn, setLoupeOn] = useState(false);
@@ -344,21 +401,18 @@ export function PreviewPanel({
       <IndustrialCard
         id="preview"
         className="flex flex-col scroll-mt-32 lg:max-h-[min(calc(100dvh-108px),var(--preview-fit-h,calc(100dvh-108px)))] lg:scroll-mt-24"
-        stripe={verified ? "var(--t-ok)" : "var(--t-accent)"}
+        stripe={previewStatus.stripe}
       >
         {/* pinned header strip */}
-        <div className="flex shrink-0 items-center justify-between gap-2 border-b-[1.5px] border-line bg-surface2/60 px-5 py-2.5">
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b-[1.5px] border-line bg-surface2/60 px-5 py-2">
           <div className="flex items-center gap-2">
-            <span className="pulse-dot h-2 w-2 rounded-full bg-ok" />
+            <span
+              data-testid="preview-status-dot"
+              className={`h-2 w-2 rounded-full ${previewStatus.dotClass}`}
+            />
             <h2 className="font-display text-[15px] font-black tracking-tight text-ink">03 · Your QR code</h2>
           </div>
-          {hasValidationErrors ? (
-            <Tele tone="danger">fix errors to export</Tele>
-          ) : effectiveMatrix && verified ? (
-            <Tele tone="ok">✓ ready to scan</Tele>
-          ) : effectiveMatrix && !verified ? (
-            <Tele tone="warn">check the notes below</Tele>
-          ) : null}
+          <Tele tone={previewStatus.badgeTone}>{previewStatus.label}</Tele>
         </div>
 
         {/* batch sample-row switcher strip */}
@@ -423,14 +477,16 @@ export function PreviewPanel({
           </div>
         )}
 
-        {/* internally scrollable middle body */}
+        {/* internally scrollable middle body with overflow scroll cue */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
         <div
+          ref={scrollBodyRef}
           data-testid="preview-scroll-body"
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3"
         >
         {/* substrate selector */}
-        <div className="px-5 pt-2.5">
-          <span className="mb-1.5 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink-muted">
+        <div className="px-5 pt-2">
+          <span className="mb-1 flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-[0.08em] text-ink-muted">
             <Layers size={12} /> See it on…
           </span>
           <div className="flex flex-wrap gap-1">
@@ -455,11 +511,11 @@ export function PreviewPanel({
 
         {/* QR viewport on substrate */}
         <div
-          className={`scan-sweep relative mx-5 mt-2.5 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-4 pb-3 pt-2 ${
+          className={`scan-sweep relative mx-5 mt-2 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-4 pb-2.5 pt-2 ${
             showCheckerboard ? "bg-checkerboard" : sub.cls
           }`}
         >
-          <div className="relative z-2 mb-1.5 flex w-full items-center justify-between gap-2">
+          <div className="relative z-2 mb-1 flex w-full items-center justify-between gap-2">
             <span className="-rotate-1 border border-ink/25 bg-surface/90 px-2 py-[3px] font-mono text-micro font-bold uppercase tracking-[0.16em] text-ink-dim">
               {showCheckerboard ? "transparent · paper" : `on ${sub.label.toLowerCase()} · ${sub.finish}`}
             </span>
@@ -469,7 +525,7 @@ export function PreviewPanel({
                 aria-pressed={loupeOn}
                 aria-label="Magnify QR code"
                 onClick={onToggleLoupe}
-                className={`inline-flex min-h-[28px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] px-2.5 py-1 font-mono text-[10.5px] font-bold transition-colors ${
+                className={`inline-flex min-h-[26px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-[10.5px] font-bold transition-colors ${
                   loupeOn
                     ? "border-ink bg-ink text-bg shadow-brutal-accent"
                     : "border-ink bg-surface/95 text-ink hover:bg-ink hover:text-bg"
@@ -481,7 +537,7 @@ export function PreviewPanel({
             )}
           </div>
           {effectiveMatrix ? (
-            <div className="relative w-full max-w-[196px]">
+            <div className="relative w-full max-w-[196px] [@media(min-width:1024px)_and_(max-height:760px)]:max-w-[148px]">
               <div
                 ref={scopeRef}
                 role="img"
@@ -694,6 +750,22 @@ export function PreviewPanel({
           </p>
         )}
         </div>
+        {hasMoreBelow && (
+          <div
+            data-testid="preview-scroll-cue"
+            className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex justify-center bg-gradient-to-t from-surface via-surface/90 to-transparent pb-1.5 pt-5"
+          >
+            <button
+              type="button"
+              onClick={scrollToSpecs}
+              aria-label="Scroll to specs and checks"
+              className="pointer-events-auto inline-flex cursor-pointer items-center gap-1 rounded-full border border-ink/25 bg-surface/95 px-2.5 py-0.5 font-mono text-[10px] font-bold text-ink-dim shadow-sm transition-colors hover:border-ink hover:text-ink"
+            >
+              Specs &amp; checks ↓
+            </button>
+          </div>
+        )}
+        </div>
 
         {/* pinned export footer dock */}
         {batchContext ? (
@@ -703,39 +775,45 @@ export function PreviewPanel({
           >
             <div
               className={`flex items-center gap-2 rounded-[10px] border px-3 py-2 font-mono text-[11px] font-bold ${
-                hasValidationErrors
+                previewStatus.state === "error"
                   ? "border-danger/40 bg-danger/10 text-danger"
-                  : effectiveMatrix && verified
+                  : previewStatus.state === "verified"
                     ? "border-ok/35 bg-ok/10 text-ok"
-                    : "border-warn/40 bg-warn/10 text-warn"
+                    : previewStatus.state === "testing"
+                      ? "border-line bg-surface2/60 text-ink-dim"
+                      : "border-warn/40 bg-warn/10 text-warn"
               }`}
             >
-              {effectiveMatrix && verified && !hasValidationErrors ? (
+              {previewStatus.state === "verified" ? (
                 <CircleCheck size={14} className="shrink-0" aria-hidden="true" />
+              ) : previewStatus.state === "testing" ? (
+                <span className="pulse-dot h-2 w-2 shrink-0 rounded-full bg-ink-muted" aria-hidden="true" />
               ) : (
                 <TriangleAlert size={14} className="shrink-0" aria-hidden="true" />
               )}
               <span className="leading-snug">
-                {hasValidationErrors
+                {previewStatus.state === "error"
                   ? `Row ${batchContext.rowIndex + 1} has an error · Fix CSV or column mapping before building ZIP`
-                  : effectiveMatrix && verified
+                  : previewStatus.state === "verified"
                     ? `All ${totalChecks} scan checks passed · Previewing live batch style`
-                    : `${totalPassed}/${totalChecks} scan checks passed · Review notes before building ZIP`}
+                    : previewStatus.state === "testing"
+                      ? "Checking scan… Previewing live batch style"
+                      : `${totalPassed}/${totalChecks} scan checks passed · Review notes before building ZIP`}
               </span>
             </div>
           </div>
         ) : (
           <div
             data-testid="preview-export-dock"
-            className="shrink-0 border-t-[1.5px] border-ink bg-surface px-4 py-2.5 sm:px-5 sm:py-3"
+            className="shrink-0 border-t-[1.5px] border-ink bg-surface px-4 py-2 sm:px-5 sm:py-2.5"
           >
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             {/* Row 1: Primary downloads */}
             <div className="grid grid-cols-2 gap-2">
-              <Pill onClick={onDownloadPng} disabled={!effectiveMatrix} className="w-full px-3! py-2! text-[12px]!">
+              <Pill onClick={onDownloadPng} disabled={!effectiveMatrix} className="w-full px-3! py-1.5! text-[12px]!">
                 <Download size={14} aria-hidden="true" /> Save image
               </Pill>
-              <Pill variant="dark" onClick={onDownloadSvg} disabled={!effectiveMatrix} className="w-full px-3! py-2! text-[12px]!">
+              <Pill variant="dark" onClick={onDownloadSvg} disabled={!effectiveMatrix} className="w-full px-3! py-1.5! text-[12px]!">
                 <ImageIcon size={14} aria-hidden="true" /> Save SVG
               </Pill>
             </div>
@@ -747,7 +825,7 @@ export function PreviewPanel({
                 disabled={!effectiveMatrix}
                 title="Copy to clipboard"
                 aria-label="Copy PNG to clipboard"
-                className="w-full px-2! py-1.5! text-[10.5px]!"
+                className="w-full px-2! py-1! text-[10.5px]!"
               >
                 <Copy size={12} aria-hidden="true" /> Copy PNG
               </Pill>
@@ -757,7 +835,7 @@ export function PreviewPanel({
                 disabled={!effectiveMatrix}
                 title="Copy SVG markup to clipboard"
                 aria-label="Copy SVG to clipboard"
-                className="w-full px-2! py-1.5! text-[10.5px]!"
+                className="w-full px-2! py-1! text-[10.5px]!"
               >
                 <Copy size={12} aria-hidden="true" /> Copy SVG
               </Pill>
@@ -771,7 +849,7 @@ export function PreviewPanel({
                     disabled={!effectiveMatrix}
                     title="Open a ready-to-print sheet"
                     aria-label="Print it (QR code)"
-                    className="w-full px-2! py-1.5! text-[10.5px]!"
+                    className="w-full px-2! py-1! text-[10.5px]!"
                   >
                     <Printer size={12} aria-hidden="true" /> Print it
                   </Pill>
@@ -794,7 +872,7 @@ export function PreviewPanel({
                   disabled={!effectiveMatrix}
                   title="Send to a friend"
                   aria-label="Share QR code"
-                  className="w-full px-2! py-1.5! text-[10.5px]!"
+                  className="w-full px-2! py-1! text-[10.5px]!"
                 >
                   <Share2 size={12} aria-hidden="true" /> Share
                 </Pill>
@@ -802,78 +880,104 @@ export function PreviewPanel({
             </div>
           </div>
           {proMode && (
-            <div className="mt-2 rounded-[10px] border-[1.5px] border-ink/25 bg-surface2/55 px-2.5 py-2">
-              <div className="flex flex-wrap items-center justify-between gap-1.5">
-                <span className="font-mono text-[9.5px] font-bold uppercase tracking-[0.06em] text-ink-dim">
-                  Print Vector · exact mm
-                </span>
-                <div className="flex items-center gap-1.5">
-                  <Pill
-                    variant="dark"
-                    onClick={onDownloadPdf}
-                    disabled={!effectiveMatrix}
-                    className="gap-1! px-2.5! py-1! text-[10px]! tracking-[0.05em]!"
-                  >
-                    <FileText size={12} aria-hidden="true" /> Save PDF
-                  </Pill>
-                  <Pill
-                    variant="dark"
-                    onClick={onDownloadEps}
-                    disabled={!effectiveMatrix}
-                    className="gap-1! px-2.5! py-1! text-[10px]! tracking-[0.05em]!"
-                  >
-                    <FileText size={12} aria-hidden="true" /> Save EPS
-                  </Pill>
-                </div>
+            <div
+              data-testid="print-vector-bar"
+              className="mt-1.5 flex items-center justify-between gap-2 rounded-[10px] border-[1.5px] border-ink/25 bg-surface2/55 px-2 py-1"
+            >
+              <div className="flex items-center gap-1.5">
+                <Pill
+                  variant="dark"
+                  onClick={onDownloadPdf}
+                  disabled={!effectiveMatrix}
+                  className="gap-1! px-2.5! py-1! text-[10px]! tracking-[0.05em]!"
+                >
+                  <FileText size={11} aria-hidden="true" /> Save PDF
+                </Pill>
+                <Pill
+                  variant="dark"
+                  onClick={onDownloadEps}
+                  disabled={!effectiveMatrix}
+                  className="gap-1! px-2.5! py-1! text-[10px]! tracking-[0.05em]!"
+                >
+                  <FileText size={11} aria-hidden="true" /> Save EPS
+                </Pill>
               </div>
               {setStyle && (
-                <>
-                  <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                    {[25, 35, 50, 75, 100].map((mm) => (
-                      <button
-                        key={mm}
-                        type="button"
-                        onClick={() => setStyle((s) => ({ ...s, pdfWidthMm: mm }))}
-                        aria-pressed={safePdfWidthMm === mm}
-                        className={`min-h-[24px] rounded-full border-[1.5px] px-2 py-0.5 font-mono text-[10px] font-bold transition-colors ${
-                          safePdfWidthMm === mm
-                            ? "border-ink bg-ink text-bg"
-                            : "border-line bg-surface text-ink-muted hover:border-ink hover:text-ink"
-                        }`}
-                      >
-                        {mm}mm
-                      </button>
-                    ))}
-                    <ClampedNumberInput
-                      value={safePdfWidthMm}
-                      min={MIN_PRINT_WIDTH_MM}
-                      max={MAX_PRINT_WIDTH_MM}
-                      onCommit={(pdfWidthMm) => setStyle((s) => ({ ...s, pdfWidthMm }))}
-                      unit="mm"
-                      ariaLabel="Custom print width in millimeters"
-                      size="sm"
-                      className="ml-auto"
-                    />
-                  </div>
-                  <div className="mt-1.5 flex items-center justify-end">
-                    <label className="flex cursor-pointer items-center gap-1.5 text-[10.5px] font-bold text-ink-dim">
-                      <input
-                        type="checkbox"
-                        checked={style.pdfCropMarks}
-                        onChange={(e) =>
-                          setStyle((s) => ({ ...s, pdfCropMarks: e.target.checked }))
-                        }
-                        className="h-3.5 w-3.5 accent-accent"
-                      />
-                      Crop marks + 3mm bleed
-                    </label>
-                  </div>
-                </>
+                <RadixPopover.Root>
+                  <RadixPopover.Trigger asChild>
+                    <button
+                      type="button"
+                      data-testid="print-vector-settings-trigger"
+                      aria-label="Print vector size and bleed settings"
+                      className="inline-flex min-h-[26px] shrink-0 cursor-pointer items-center gap-1 rounded-full border-[1.5px] border-ink/30 bg-surface px-2.5 py-0.5 font-mono text-[10px] font-bold text-ink transition-colors hover:border-ink"
+                    >
+                      <span>
+                        {safePdfWidthMm}mm{style.pdfCropMarks ? " · bleed" : ""}
+                      </span>
+                      <ChevronDown size={11} aria-hidden="true" />
+                    </button>
+                  </RadixPopover.Trigger>
+                  <RadixPopover.Portal>
+                    <RadixPopover.Content
+                      side="top"
+                      align="end"
+                      sideOffset={8}
+                      collisionPadding={12}
+                      className="z-60 w-[264px] rounded-[12px] border-[1.5px] border-ink bg-surface p-3 shadow-brutal focus-visible:outline-hidden"
+                    >
+                      <p className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink-dim">
+                        Print Vector · exact mm
+                      </p>
+                      <div className="mt-2 flex flex-wrap items-center gap-1">
+                        {[25, 35, 50, 75, 100].map((mm) => (
+                          <button
+                            key={mm}
+                            type="button"
+                            onClick={() => setStyle((s) => ({ ...s, pdfWidthMm: mm }))}
+                            aria-pressed={safePdfWidthMm === mm}
+                            className={`min-h-[24px] cursor-pointer rounded-full border-[1.5px] px-2 py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                              safePdfWidthMm === mm
+                                ? "border-ink bg-ink text-bg"
+                                : "border-line bg-surface text-ink-muted hover:border-ink hover:text-ink"
+                            }`}
+                          >
+                            {mm}mm
+                          </button>
+                        ))}
+                      </div>
+                      <div className="mt-2.5 flex items-center justify-between gap-2">
+                        <span className="font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-ink-muted">
+                          Custom width
+                        </span>
+                        <ClampedNumberInput
+                          value={safePdfWidthMm}
+                          min={MIN_PRINT_WIDTH_MM}
+                          max={MAX_PRINT_WIDTH_MM}
+                          onCommit={(pdfWidthMm) => setStyle((s) => ({ ...s, pdfWidthMm }))}
+                          unit="mm"
+                          ariaLabel="Custom print width in millimeters"
+                          size="sm"
+                        />
+                      </div>
+                      <label className="mt-2.5 flex cursor-pointer items-center gap-1.5 border-t border-line-soft pt-2 text-[11px] font-bold text-ink-dim">
+                        <input
+                          type="checkbox"
+                          checked={style.pdfCropMarks}
+                          onChange={(e) =>
+                            setStyle((s) => ({ ...s, pdfCropMarks: e.target.checked }))
+                          }
+                          className="h-3.5 w-3.5 accent-accent"
+                        />
+                        Crop marks + 3mm bleed
+                      </label>
+                    </RadixPopover.Content>
+                  </RadixPopover.Portal>
+                </RadixPopover.Root>
               )}
             </div>
           )}
           {effectiveMatrix && (
-            <p className="mt-2 flex items-center justify-between text-[10.5px] font-semibold text-ink-muted">
+            <p className="mt-1.5 flex items-center justify-between text-[10.5px] font-semibold text-ink-muted">
               <span>
                 Prints about <span className="font-bold text-ink-dim">{printCm} cm</span> wide
               </span>

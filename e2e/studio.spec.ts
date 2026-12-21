@@ -442,4 +442,119 @@ test.describe("StitchCode Studio E2E", () => {
     expect(guards.consoleErrors).toEqual([]);
     expect(guards.pageErrors).toEqual([]);
   });
+
+  test("keeps live QR unclipped across 1280x720, 1280x800, and 1440x900 in Studio and Print Pro, with compact Print Vector popover, scroll cue, and calm status transitions", async ({
+    page,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+    const viewports = [
+      { width: 1280, height: 720 },
+      { width: 1280, height: 800 },
+      { width: 1440, height: 900 },
+    ];
+
+    await page.setViewportSize(viewports[0]);
+    await page.goto("/");
+    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+    const measureClip = async () =>
+      page.evaluate(() => {
+        const scrollBody = document.querySelector<HTMLElement>('[data-testid="preview-scroll-body"]');
+        const qrLive = document.querySelector<HTMLElement>("#preview .qr-live");
+        const dock = document.querySelector<HTMLElement>('[data-testid="preview-export-dock"]');
+        const h1 = document.querySelector<HTMLElement>("#top h1");
+        if (!scrollBody || !qrLive || !dock || !h1) return null;
+        const sbRect = scrollBody.getBoundingClientRect();
+        const qrRect = qrLive.getBoundingClientRect();
+        const dockRect = dock.getBoundingClientRect();
+        const h1Rect = h1.getBoundingClientRect();
+        const h1LineHeight = parseFloat(getComputedStyle(h1).lineHeight) || h1Rect.height;
+        const bottomClip = Math.max(0, Math.round(qrRect.bottom - sbRect.bottom));
+        const topClip = Math.max(0, Math.round(sbRect.top - qrRect.top));
+        return {
+          bottomClip,
+          topClip,
+          dockHeight: Math.round(dockRect.height),
+          h1Height: Math.round(h1Rect.height),
+          h1LineHeight: Math.round(h1LineHeight),
+          scrollOverflow: scrollBody.scrollHeight > scrollBody.clientHeight + 8,
+        };
+      });
+
+    for (const vp of viewports) {
+      await page.setViewportSize(vp);
+      await page.evaluate(() => window.scrollTo(0, 0));
+
+      // Studio mode
+      await page.getByRole("radio", { name: "Studio", exact: true }).click();
+      await page.waitForTimeout(100);
+      const studioMetrics = await measureClip();
+      expect(studioMetrics, `Studio at ${vp.width}x${vp.height}`).not.toBeNull();
+      expect(studioMetrics!.topClip, `Studio topClip at ${vp.width}x${vp.height}`).toBe(0);
+      expect(studioMetrics!.bottomClip, `Studio bottomClip at ${vp.width}x${vp.height}`).toBe(0);
+
+      // Print Pro mode
+      await page.getByRole("radio", { name: "Print Pro", exact: true }).click();
+      await page.waitForTimeout(100);
+      const proMetrics = await measureClip();
+      expect(proMetrics, `Print Pro at ${vp.width}x${vp.height}`).not.toBeNull();
+      expect(proMetrics!.topClip, `Print Pro topClip at ${vp.width}x${vp.height}`).toBe(0);
+      expect(proMetrics!.bottomClip, `Print Pro bottomClip at ${vp.width}x${vp.height}`).toBe(0);
+      expect(proMetrics!.dockHeight, `Print Pro dockHeight at ${vp.width}x${vp.height}`).toBeLessThan(155);
+      // Hero headline stays on a single line at >= 1280px even with Single/Batch toggle
+      expect(
+        proMetrics!.h1Height,
+        `Hero h1 single-line at ${vp.width}x${vp.height}`,
+      ).toBeLessThanOrEqual(Math.round(proMetrics!.h1LineHeight * 1.45));
+    }
+
+    // Overflow scroll cue: visible when overflowing, hidden when scrolled to bottom
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.evaluate(() => window.scrollTo(0, 0));
+    const scrollCue = page.getByTestId("preview-scroll-cue");
+    await expect(scrollCue).toBeVisible();
+    await page.getByTestId("preview-scroll-body").evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+    });
+    await expect(scrollCue).toBeHidden();
+    await page.getByTestId("preview-scroll-body").evaluate((el) => {
+      el.scrollTop = 0;
+    });
+
+    // Print Vector popover: open, verify 5 presets + custom mm + bleed checkbox, update summary, Escape restores focus
+    const settingsTrigger = page.getByTestId("print-vector-settings-trigger");
+    await expect(settingsTrigger).toHaveText(/50mm · bleed/);
+    await settingsTrigger.click();
+    for (const preset of ["25mm", "35mm", "50mm", "75mm", "100mm"]) {
+      await expect(page.getByRole("button", { name: preset, exact: true })).toBeVisible();
+    }
+    await expect(page.getByLabel("Custom print width in millimeters")).toBeVisible();
+    await page.getByRole("button", { name: "75mm", exact: true }).click();
+    await expect(settingsTrigger).toHaveText(/75mm · bleed/);
+    await page.getByRole("checkbox", { name: /Crop marks \+ 3mm bleed/i }).uncheck();
+    await expect(settingsTrigger).toHaveText(/^75mm$/);
+    await page.keyboard.press("Escape");
+    await expect(settingsTrigger).toBeFocused();
+
+    // Calm status transitions: typing shows CHECKING SCAN... without flashing CHECK THE NOTES BELOW
+    const linkInput = page.getByPlaceholder("your-site.com");
+    await linkInput.fill("https://example.com/calm-status-check");
+    const previewHeader = page.locator("#preview > div").nth(1);
+    await expect(previewHeader).toContainText(/checking scan\.\.\./i);
+    await expect(previewHeader).not.toContainText(/check the notes below/i);
+    await expect(previewHeader).toContainText(/ready to scan/i, { timeout: 15_000 });
+
+    // Clearing the URL switches to FIX ERRORS TO EXPORT with solid bg-danger dot and danger stripe
+    await linkInput.fill("");
+    await expect(previewHeader).toContainText(/fix errors to export/i);
+    const statusDot = page.getByTestId("preview-status-dot");
+    await expect(statusDot).toHaveClass(/bg-danger/);
+    await expect(statusDot).not.toHaveClass(/pulse-dot/);
+    const stripeBg = await page.locator("#preview > div").first().evaluate((el) => (el as HTMLElement).style.background);
+    expect(stripeBg).toBe("var(--t-danger)");
+
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
 });

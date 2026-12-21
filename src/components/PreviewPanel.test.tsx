@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PreviewPanel } from "./PreviewPanel";
 import { DEFAULT_STYLE } from "../lib/style";
+import { SUBSTRATES } from "../lib/useScanVerification";
 import { createMatrix } from "../lib/qr";
 import { ToastProvider } from "./ui";
 
@@ -312,7 +313,8 @@ describe("PreviewPanel component", () => {
     expect(screen.getByText(/48% of weakest correction block/i)).toBeInTheDocument();
   });
 
-  it("evaluates transparent background contrast against active substrate and shows Save PDF in Print Pro mode", () => {
+  it("evaluates transparent background contrast against active substrate and shows Save PDF and Print Vector settings in Print Pro mode", async () => {
+    const user = userEvent.setup();
     render(
       <ToastProvider>
         <PreviewPanel
@@ -330,6 +332,11 @@ describe("PreviewPanel component", () => {
     );
     expect(screen.getByText(/Transparent export/i)).toBeInTheDocument();
     expect(screen.getByText(/Save PDF/i)).toBeInTheDocument();
+    const settingsTrigger = screen.getByTestId("print-vector-settings-trigger");
+    expect(settingsTrigger).toHaveTextContent("50mm · bleed");
+    expect(settingsTrigger).toHaveAttribute("aria-expanded", "false");
+    await user.click(settingsTrigger);
+    expect(settingsTrigger).toHaveAttribute("aria-expanded", "true");
     expect(screen.getByText(/Crop marks/i)).toBeInTheDocument();
   });
 
@@ -425,6 +432,7 @@ describe("PreviewPanel component", () => {
       </ToastProvider>,
     );
 
+    fireEvent.click(screen.getByTestId("print-vector-settings-trigger"));
     const mmInput = screen.getByLabelText("Custom print width in millimeters") as HTMLInputElement;
     fireEvent.change(mmInput, { target: { value: "45" } });
     expect(currentStyle.pdfWidthMm).toBe(45);
@@ -532,6 +540,7 @@ describe("PreviewPanel component", () => {
         </ToastProvider>,
       );
 
+    fireEvent.click(screen.getByTestId("print-vector-settings-trigger"));
     const mmInput = screen.getByLabelText("Custom print width in millimeters") as HTMLInputElement;
 
     // Lower bound on blur
@@ -564,5 +573,180 @@ describe("PreviewPanel component", () => {
     fireEvent.keyDown(mmInput, { key: "Enter" });
     expect(currentStyle.pdfWidthMm).toBe(300);
     expect(mmInput.value).toBe("300");
+  });
+
+  it("opens Print Vector popover with all 5 mm presets, updates trigger summary immediately, and restores focus on Escape", async () => {
+    const user = userEvent.setup();
+    let currentStyle = { ...DEFAULT_STYLE, pdfWidthMm: 50, pdfCropMarks: true };
+    const setStyle = vi.fn((fn: (s: typeof DEFAULT_STYLE) => typeof DEFAULT_STYLE) => {
+      currentStyle = fn(currentStyle);
+    });
+
+    const { rerender } = render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={currentStyle}
+          setStyle={setStyle}
+          filenameBase="hangtag"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+          proMode
+        />
+      </ToastProvider>,
+    );
+
+    const syncRender = () =>
+      rerender(
+        <ToastProvider>
+          <PreviewPanel
+            payload="https://stitchcode.run"
+            matrix={matrix}
+            style={currentStyle}
+            setStyle={setStyle}
+            filenameBase="hangtag"
+            logoGrid={null}
+            logoN={0}
+            onAutoFix={onAutoFix}
+            proMode
+          />
+        </ToastProvider>,
+      );
+
+    const trigger = screen.getByTestId("print-vector-settings-trigger");
+    expect(trigger).toHaveTextContent("50mm · bleed");
+    await user.click(trigger);
+
+    for (const preset of ["25mm", "35mm", "50mm", "75mm", "100mm"]) {
+      expect(screen.getByRole("button", { name: preset })).toBeInTheDocument();
+    }
+
+    await user.click(screen.getByRole("button", { name: "75mm" }));
+    syncRender();
+    expect(trigger).toHaveTextContent("75mm · bleed");
+
+    await user.click(screen.getByRole("checkbox", { name: /Crop marks \+ 3mm bleed/i }));
+    syncRender();
+    expect(trigger).toHaveTextContent("75mm");
+    expect(trigger).not.toHaveTextContent("bleed");
+
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
+    expect(trigger).toHaveFocus();
+  });
+
+  it("synchronizes header badge, dot, and stripe across testing, verified, warn, and error states", () => {
+    const baseVerification = {
+      substrate: SUBSTRATES[0],
+      checks: [{ label: "Blank border", detail: "ok", pass: true }],
+      passed: 1,
+      totalChecks: 2,
+      totalPassed: 1,
+      subContrast: 17,
+    };
+
+    const { rerender } = render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          verification={{ ...baseVerification, decode: { status: "testing" }, verified: false }}
+        />
+      </ToastProvider>,
+    );
+
+    const dot = screen.getByTestId("preview-status-dot");
+    expect(screen.getByText("checking scan...")).toBeInTheDocument();
+    expect(screen.queryByText("check the notes below")).not.toBeInTheDocument();
+    expect(dot).toHaveClass("bg-ink-muted", "pulse-dot");
+
+    // Transitions to verified
+    rerender(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          verification={{ ...baseVerification, totalPassed: 2, decode: { status: "pass", ms: 12 }, verified: true }}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByText("✓ ready to scan")).toBeInTheDocument();
+    expect(dot).toHaveClass("bg-ok", "pulse-dot");
+
+    // Re-entering testing preserves ok stripe without flashing warn
+    rerender(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run/2"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          verification={{ ...baseVerification, decode: { status: "testing" }, verified: false }}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByText("checking scan...")).toBeInTheDocument();
+    const stripeEl = document.getElementById("preview")?.firstElementChild as HTMLElement;
+    expect(stripeEl.style.background).toBe("var(--t-ok)");
+
+    // Blocking validation error switches to solid bg-danger dot and danger stripe
+    rerender(
+      <ToastProvider>
+        <PreviewPanel
+          payload=""
+          matrix={null}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          validationErrors={["Enter a link to encode"]}
+          verification={{ ...baseVerification, checks: [], passed: 0, totalChecks: 0, totalPassed: 0, decode: null, verified: false }}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByText("fix errors to export")).toBeInTheDocument();
+    expect(dot).toHaveClass("bg-danger");
+    expect(dot).not.toHaveClass("pulse-dot");
+    expect(stripeEl.style.background).toBe("var(--t-danger)");
+  });
+
+  it("shows bottom scroll cue when preview-scroll-body overflows and hides it at the bottom", () => {
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+        />
+      </ToastProvider>,
+    );
+
+    const scrollBody = screen.getByTestId("preview-scroll-body");
+    Object.defineProperty(scrollBody, "scrollHeight", { configurable: true, value: 600 });
+    Object.defineProperty(scrollBody, "clientHeight", { configurable: true, value: 300 });
+    Object.defineProperty(scrollBody, "scrollTop", { configurable: true, writable: true, value: 0 });
+
+    fireEvent.scroll(scrollBody);
+    expect(screen.getByTestId("preview-scroll-cue")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Scroll to specs and checks" })).toBeInTheDocument();
+
+    scrollBody.scrollTop = 300;
+    fireEvent.scroll(scrollBody);
+    expect(screen.queryByTestId("preview-scroll-cue")).not.toBeInTheDocument();
   });
 });

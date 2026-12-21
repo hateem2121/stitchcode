@@ -448,9 +448,9 @@ describe("App component & progressive disclosure", () => {
     expect(bar).toBeInTheDocument();
     expect(bar.querySelector("svg")).not.toBeNull();
 
-    // Immediately on mount while debounced decode runs, shows warning "checking..."
+    // Immediately on mount while debounced decode runs, shows neutral "checking..."
     expect(status).toHaveTextContent(/checking\.\.\./i);
-    expect(status).toHaveClass("text-warn");
+    expect(status).toHaveClass("text-ink-muted");
 
     // Once decode passes and all scan checks pass, transitions to green "ready to scan"
     await waitFor(
