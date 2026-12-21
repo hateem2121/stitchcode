@@ -3,6 +3,7 @@ import { openVault, vaultGet, vaultSet, __resetVaultForTests } from "./crypto";
 import { DEFAULT_FORMS } from "./payloads";
 import { DEFAULT_STYLE } from "./style";
 import {
+  HISTORY_LABEL_MAX_LENGTH,
   HISTORY_VAULT_KEY,
   HISTORY_MAX,
   PINNED_MAX,
@@ -153,6 +154,88 @@ describe("history persistence v2 (logo deduplication)", () => {
     expect(unpackHistory({ v: 99, items: [] })).toEqual([]);
   });
 
+  it("skips invalid records in both legacy arrays and v2 envelopes", () => {
+    const valid = makeItem("valid-1", null, 1);
+    const invalidRecords: unknown[] = [
+      null,
+      undefined,
+      "not-an-object",
+      { id: "missing-fields" },
+      { ...valid, id: 123 },
+      { ...valid, ts: "1700000000000" },
+      { ...valid, style: null },
+      { ...valid, forms: null },
+    ];
+
+    const fromLegacy = unpackHistory([...invalidRecords, valid]);
+    expect(fromLegacy).toEqual([valid]);
+
+    const fromV2 = unpackHistory({
+      v: 2,
+      logos: {},
+      items: [
+        ...invalidRecords,
+        { ...valid, style: { ...valid.style, logoRef: null } },
+      ],
+    });
+    expect(fromV2).toEqual([valid]);
+    expect("logoRef" in fromV2[0].style).toBe(false);
+  });
+
+  it("trims and normalizes optional label and pinned metadata across legacy and v2 formats", () => {
+    const overlong = `  ${"X".repeat(HISTORY_LABEL_MAX_LENGTH + 15)}  `;
+    const expectedTruncated = "X".repeat(HISTORY_LABEL_MAX_LENGTH);
+    const base = makeItem("meta-1", null, 1);
+
+    const rawItems = [
+      { ...base, id: "trimmed", label: "  Event Badge  ", pinned: true },
+      { ...base, id: "overlong", label: overlong, pinned: false },
+      { ...base, id: "blank-and-bad-pin", label: "   ", pinned: "yes" },
+      { ...base, id: "non-string-label", label: 42 },
+    ];
+
+    const checkNormalized = (items: HistoryItem[]) => {
+      expect(items.map((x) => x.id)).toEqual([
+        "trimmed",
+        "overlong",
+        "blank-and-bad-pin",
+        "non-string-label",
+      ]);
+      expect(items[0].label).toBe("Event Badge");
+      expect(items[0].pinned).toBe(true);
+      expect(items[1].label).toBe(expectedTruncated);
+      expect("pinned" in items[1]).toBe(false);
+      expect("label" in items[2]).toBe(false);
+      expect("pinned" in items[2]).toBe(false);
+      expect("label" in items[3]).toBe(false);
+    };
+
+    checkNormalized(unpackHistory(rawItems));
+    checkNormalized(unpackHistory({ v: 2, logos: {}, items: rawItems }));
+  });
+
+  it("falls back to inline style.logo in v2 envelopes when logoRef is not a string", () => {
+    const inlineLogo = "data:image/png;base64,INLINELOGO==";
+    const base = makeItem("inline-v2", inlineLogo, 1);
+    const unpacked = unpackHistory({
+      v: 2,
+      logos: {},
+      items: [
+        { ...base, id: "null-ref", style: { ...base.style, logoRef: null, logo: inlineLogo } },
+        { ...base, id: "omitted-ref", style: { ...base.style, logo: inlineLogo } },
+        { ...base, id: "missing-string-ref", style: { ...base.style, logoRef: "missing", logo: inlineLogo } },
+      ],
+    });
+
+    expect(unpacked).toHaveLength(3);
+    expect(unpacked[0].style.logo).toBe(inlineLogo);
+    expect("logoRef" in unpacked[0].style).toBe(false);
+    expect(unpacked[1].style.logo).toBe(inlineLogo);
+    expect("logoRef" in unpacked[1].style).toBe(false);
+    expect(unpacked[2].style.logo).toBeNull();
+    expect("logoRef" in unpacked[2].style).toBe(false);
+  });
+
   it("persists custom label and pinned metadata alongside SHA-256 deduplicated logos", async () => {
     const sharedLogo = "data:image/png;base64," + "Z".repeat(1024);
     const items: HistoryItem[] = [
@@ -229,6 +312,22 @@ describe("history labeling, pinning, and eviction protection", () => {
     const unpinned = togglePinHistory(history, "item-0");
     expect(unpinned.pinned).toBe(false);
     expect(unpinned.items.filter((x) => x.pinned)).toHaveLength(PINNED_MAX - 1);
+  });
+
+  it("sorts pinned before unpinned newest-first without mutating the input array", () => {
+    const input: HistoryItem[] = [
+      makeItem("u-old", null, 1),
+      { ...makeItem("p-old", null, 2), pinned: true },
+      makeItem("u-new", null, 4),
+      { ...makeItem("p-new", null, 3), pinned: true },
+    ];
+    const originalOrder = input.map((item) => item.id);
+
+    const sorted = sortHistory(input);
+
+    expect(sorted).not.toBe(input);
+    expect(sorted.map((item) => item.id)).toEqual(["p-new", "p-old", "u-new", "u-old"]);
+    expect(input.map((item) => item.id)).toEqual(originalOrder);
   });
 
   it("reverts to summarize() default when custom label is cleared", () => {

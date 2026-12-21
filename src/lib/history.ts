@@ -48,10 +48,27 @@ export function formatHistoryType(type: QRType): string {
   return type === "wifi" ? "WI-FI" : type.toUpperCase();
 }
 
+function partitionByPinned(items: HistoryItem[]): {
+  pinned: HistoryItem[];
+  unpinned: HistoryItem[];
+} {
+  const pinned: HistoryItem[] = [];
+  const unpinned: HistoryItem[] = [];
+  for (const item of items) {
+    if (item.pinned) {
+      pinned.push(item);
+    } else {
+      unpinned.push(item);
+    }
+  }
+  return { pinned, unpinned };
+}
+
 /** Sort pinned builds ahead of unpinned builds, newest-first within each group. */
 export function sortHistory(items: HistoryItem[]): HistoryItem[] {
-  const pinned = items.filter((item) => item.pinned).sort((a, b) => b.ts - a.ts);
-  const unpinned = items.filter((item) => !item.pinned).sort((a, b) => b.ts - a.ts);
+  const { pinned, unpinned } = partitionByPinned(items);
+  pinned.sort((a, b) => b.ts - a.ts);
+  unpinned.sort((a, b) => b.ts - a.ts);
   return [...pinned, ...unpinned];
 }
 
@@ -65,8 +82,7 @@ export function upsertAutosaveHistory(
   nextItem: HistoryItem,
 ): HistoryItem[] {
   const sig = historySignature(nextItem);
-  const pinned = history.filter((item) => item.pinned);
-  const unpinned = history.filter((item) => !item.pinned);
+  const { pinned, unpinned } = partitionByPinned(history);
 
   // If the exact build is already pinned, avoid spawning a duplicate draft card
   if (pinned.some((item) => historySignature(item) === sig)) {
@@ -154,18 +170,17 @@ export function clearUnpinnedHistory(history: HistoryItem[]): {
   removedCount: number;
   keptCount: number;
 } {
-  const pinned = history.filter((item) => item.pinned);
+  const { pinned, unpinned } = partitionByPinned(history);
   return {
     items: pinned,
-    removedCount: history.length - pinned.length,
+    removedCount: unpinned.length,
     keptCount: pinned.length,
   };
 }
 
 /** Trim unpinned builds first during IndexedDB quota rescue, protecting pinned builds. */
 export function trimHistoryForQuota(history: HistoryItem[]): HistoryItem[] {
-  const pinned = history.filter((item) => item.pinned);
-  const unpinned = history.filter((item) => !item.pinned);
+  const { pinned, unpinned } = partitionByPinned(history);
 
   if (unpinned.length > 1) {
     return [...pinned, ...unpinned.slice(0, Math.floor(unpinned.length / 2))];
@@ -259,23 +274,50 @@ export async function packHistory(items: HistoryItem[]): Promise<HistoryEnvelope
   return { v: 2, logos, items: storedItems };
 }
 
+function hydrateStoredItems(
+  rawItems: unknown[],
+  logos?: Record<string, unknown>,
+): HistoryItem[] {
+  const out: HistoryItem[] = [];
+  for (const rawItem of rawItems) {
+    if (!isValidStoredItem(rawItem)) continue;
+    const { label: _l, pinned: _p, ...base } = rawItem;
+    void [_l, _p];
+    const metadata = normalizeOptionalMetadata(rawItem);
+
+    if (logos) {
+      const { logoRef, logo, ...restStyle } = rawItem.style;
+      let rehydratedLogo: string | null = null;
+      if (typeof logoRef === "string") {
+        const found = Object.prototype.hasOwnProperty.call(logos, logoRef)
+          ? logos[logoRef]
+          : undefined;
+        rehydratedLogo = typeof found === "string" ? found : null;
+      } else if (typeof logo === "string") {
+        rehydratedLogo = logo;
+      }
+      out.push({
+        ...base,
+        ...metadata,
+        style: { ...restStyle, logo: rehydratedLogo } as StyleState,
+      });
+    } else {
+      out.push({
+        ...(base as HistoryItem),
+        ...metadata,
+      });
+    }
+  }
+  return out;
+}
+
 /**
  * Unpack either a v2 deduplicated history envelope or a legacy `HistoryItem[]`
  * array into in-memory `HistoryItem[]` records.
  */
 export function unpackHistory(stored: unknown): HistoryItem[] {
   if (Array.isArray(stored)) {
-    const out: HistoryItem[] = [];
-    for (const rawItem of stored) {
-      if (!isValidStoredItem(rawItem)) continue;
-      const { label: _l, pinned: _p, ...base } = rawItem;
-      void [_l, _p];
-      out.push({
-        ...(base as HistoryItem),
-        ...normalizeOptionalMetadata(rawItem),
-      });
-    }
-    return out;
+    return hydrateStoredItems(stored);
   }
 
   if (
@@ -287,29 +329,7 @@ export function unpackHistory(stored: unknown): HistoryItem[] {
     const rawLogos = (stored as { logos?: unknown }).logos;
     const logos: Record<string, unknown> =
       rawLogos && typeof rawLogos === "object" ? (rawLogos as Record<string, unknown>) : {};
-    const out: HistoryItem[] = [];
-
-    for (const rawItem of (stored as { items: unknown[] }).items) {
-      if (!isValidStoredItem(rawItem)) continue;
-      const { logoRef, logo, ...restStyle } = rawItem.style;
-      let rehydratedLogo: string | null = null;
-      if (typeof logoRef === "string") {
-        const found = Object.prototype.hasOwnProperty.call(logos, logoRef)
-          ? logos[logoRef]
-          : undefined;
-        rehydratedLogo = typeof found === "string" ? found : null;
-      } else if (typeof logo === "string") {
-        rehydratedLogo = logo;
-      }
-      const { label: _l, pinned: _p, ...base } = rawItem;
-      void [_l, _p];
-      out.push({
-        ...base,
-        ...normalizeOptionalMetadata(rawItem),
-        style: { ...restStyle, logo: rehydratedLogo } as StyleState,
-      });
-    }
-    return out;
+    return hydrateStoredItems((stored as { items: unknown[] }).items, logos);
   }
 
   return [];
