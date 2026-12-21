@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   FileSpreadsheet,
   Upload,
@@ -12,6 +12,7 @@ import {
 import {
   BATCH_MAX_ROWS,
   generateBatchZip,
+  isSameBatchPreview,
   parseBatchTable,
   resolveBatchSampleRow,
   type BatchFormat,
@@ -54,6 +55,7 @@ export function BatchPanel({
   const exportFormatId = useId();
   const fileRef = useRef<HTMLInputElement>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const lastEmittedPreviewRef = useRef<BatchPreviewSnapshot | null>(null);
 
   const [rawText, setRawText] = useState("");
   const [hasHeader, setHasHeader] = useState(true);
@@ -74,7 +76,8 @@ export function BatchPanel({
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [results, setResults] = useState<BatchRowResult[] | null>(null);
 
-  const parsed = useMemo(() => parseBatchTable(rawText, hasHeader), [rawText, hasHeader]);
+  const deferredRawText = useDeferredValue(rawText);
+  const parsed = useMemo(() => parseBatchTable(deferredRawText, hasHeader), [deferredRawText, hasHeader]);
   const colOptions = useMemo(
     () => parsed.headers.map((h, i) => ({ value: String(i), label: `${i + 1} · ${h}` })),
     [parsed.headers],
@@ -129,8 +132,16 @@ export function BatchPanel({
   );
 
   useEffect(() => {
-    onPreviewChange?.(samplePreview);
-  }, [onPreviewChange, samplePreview]);
+    if (!onPreviewChange || deferredRawText !== rawText) return;
+    if (
+      lastEmittedPreviewRef.current &&
+      isSameBatchPreview(lastEmittedPreviewRef.current, samplePreview)
+    ) {
+      return;
+    }
+    lastEmittedPreviewRef.current = samplePreview;
+    onPreviewChange(samplePreview);
+  }, [onPreviewChange, samplePreview, deferredRawText, rawText]);
 
   const loadDemo = (kind: "raw" | "gs1") => {
     setHasHeader(true);
@@ -182,17 +193,43 @@ export function BatchPanel({
   };
 
   const runBatch = async () => {
-    if (parsed.rows.length === 0 || gs1DomainError) return;
+    const currentParsed =
+      deferredRawText === rawText ? parsed : parseBatchTable(rawText, hasHeader);
+    const currentRows = currentParsed.rows;
+    if (currentRows.length === 0 || gs1DomainError) return;
+    const currentColCount = currentParsed.headers.length;
+    const clampToCurrent = (idx: number) =>
+      Math.min(Math.max(0, idx), Math.max(0, currentColCount - 1));
+    const parseOptToCurrent = (v: string): number | null => {
+      if (v === "none") return null;
+      const n = Number(v);
+      return Number.isInteger(n) && n >= 0 && n < currentColCount ? n : null;
+    };
+    const currentMapping: BatchMapping =
+      deferredRawText === rawText
+        ? mapping
+        : {
+            mode,
+            payloadCol: clampToCurrent(payloadCol),
+            filenameCol: parseOptToCurrent(filenameCol),
+            captionCol: parseOptToCurrent(captionCol),
+            gs1Domain,
+            gs1GtinCol: clampToCurrent(gs1GtinCol),
+            gs1CpvCol: parseOptToCurrent(gs1CpvCol),
+            gs1LotCol: parseOptToCurrent(gs1LotCol),
+            gs1SerialCol: parseOptToCurrent(gs1SerialCol),
+            gs1ExpiryCol: parseOptToCurrent(gs1ExpiryCol),
+          };
     const ac = new AbortController();
     abortRef.current = ac;
     setRunning(true);
     setResults(null);
-    setProgress({ done: 0, total: parsed.rows.length });
+    setProgress({ done: 0, total: currentRows.length });
 
     try {
-      const { zip, results: rowResults } = await generateBatchZip(parsed.rows, mapping, style, {
+      const { zip, results: rowResults } = await generateBatchZip(currentRows, currentMapping, style, {
         format,
-        verifyDecode: verifyDecode && parsed.rows.length <= 50,
+        verifyDecode: verifyDecode && currentRows.length <= 50,
         signal: ac.signal,
         onProgress: (done, total) => setProgress({ done, total }),
       });

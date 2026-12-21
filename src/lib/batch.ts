@@ -45,8 +45,42 @@ interface ParsedTable {
   truncated: boolean;
 }
 
+const CHAR_QUOTE = 34; // '"'
+const CHAR_CR = 13; // '\r'
+const CHAR_LF = 10; // '\n'
+
+function isWhitespaceCode(code: number): boolean {
+  if (code < 128) {
+    return code === 0x20 || (code >= 0x09 && code <= 0x0d);
+  }
+  return (
+    code === 0xa0 ||
+    code === 0xfeff ||
+    code === 0x1680 ||
+    (code >= 0x2000 && code <= 0x200a) ||
+    code === 0x2028 ||
+    code === 0x2029 ||
+    code === 0x202f ||
+    code === 0x205f ||
+    code === 0x3000
+  );
+}
+
+function finalizeField(
+  source: string,
+  prefix: string,
+  segmentStart: number,
+  end: number,
+): string {
+  if (segmentStart === -1) return prefix;
+  const tail = source.slice(segmentStart, end);
+  return prefix.length === 0 ? tail : prefix + tail;
+}
+
 /** RFC 4180 CSV/TSV parser with automatic delimiter detection, quoted commas,
- *  escaped double quotes, and CRLF/LF handling. */
+ *  escaped double quotes, and CRLF/LF handling. Materializes at most
+ *  BATCH_MAX_ROWS (+ optional header) rows and counts overflow rows with zero
+ *  per-cell allocations. */
 export function parseBatchTable(input: string, hasHeader = true): ParsedTable {
   const cleaned = input.replace(/^\uFEFF/, "").trim();
   if (!cleaned) return { headers: [], rows: [], delimiter: ",", totalRowCount: 0, truncated: false };
@@ -56,72 +90,161 @@ export function parseBatchTable(input: string, hasHeader = true): ParsedTable {
   const tabs = (firstLine.match(/\t/g) ?? []).length;
   const commas = (firstLine.match(/,/g) ?? []).length;
   const delimiter: "," | "\t" = tabs > commas ? "\t" : ",";
+  const delimCode = delimiter.charCodeAt(0);
 
-  const allRows: string[][] = [];
+  const len = cleaned.length;
+  const maxKeptRows = hasHeader ? BATCH_MAX_ROWS + 1 : BATCH_MAX_ROWS;
+  const keptRows: string[][] = [];
+  let totalNonEmptyRows = 0;
+  let colCount = 0;
+
   let row: string[] = [];
-  let field = "";
+  let fieldPrefix = "";
+  let segmentStart = -1;
   let inQuotes = false;
+  let i = 0;
 
-  for (let i = 0; i < cleaned.length; i++) {
-    const ch = cleaned[i];
+  // Pass 1: slice-based parsing for kept rows up to maxKeptRows
+  for (; i < len; i++) {
+    const code = cleaned.charCodeAt(i);
     if (inQuotes) {
-      if (ch === '"') {
-        if (cleaned[i + 1] === '"') {
-          field += '"';
+      if (code === CHAR_QUOTE) {
+        if (cleaned.charCodeAt(i + 1) === CHAR_QUOTE) {
+          const slice = cleaned.slice(segmentStart, i + 1);
+          fieldPrefix = fieldPrefix.length === 0 ? slice : fieldPrefix + slice;
           i++;
+          segmentStart = i + 1;
         } else {
+          const slice = cleaned.slice(segmentStart, i);
+          fieldPrefix = fieldPrefix.length === 0 ? slice : fieldPrefix + slice;
+          segmentStart = -1;
           inQuotes = false;
         }
-      } else {
-        field += ch;
       }
-    } else if (ch === '"' && field.length === 0) {
+    } else if (code === CHAR_QUOTE && fieldPrefix.length === 0 && segmentStart === -1) {
       inQuotes = true;
-    } else if (ch === delimiter) {
-      row.push(field.trim());
-      field = "";
-    } else if (ch === "\r" || ch === "\n") {
-      if (ch === "\r" && cleaned[i + 1] === "\n") i++;
-      row.push(field.trim());
-      if (row.some((c) => c.length > 0)) allRows.push(row);
+      segmentStart = i + 1;
+    } else if (code === delimCode) {
+      row.push(finalizeField(cleaned, fieldPrefix, segmentStart, i).trim());
+      fieldPrefix = "";
+      segmentStart = -1;
+    } else if (code === CHAR_CR || code === CHAR_LF) {
+      const fieldEnd = i;
+      if (code === CHAR_CR && cleaned.charCodeAt(i + 1) === CHAR_LF) i++;
+      row.push(finalizeField(cleaned, fieldPrefix, segmentStart, fieldEnd).trim());
+      if (row.some((c) => c.length > 0)) {
+        keptRows.push(row);
+        totalNonEmptyRows++;
+        if (row.length > colCount) colCount = row.length;
+        if (keptRows.length === maxKeptRows) {
+          i++;
+          row = [];
+          fieldPrefix = "";
+          segmentStart = -1;
+          break;
+        }
+      }
       row = [];
-      field = "";
-    } else {
-      field += ch;
+      fieldPrefix = "";
+      segmentStart = -1;
+    } else if (segmentStart === -1) {
+      segmentStart = i;
     }
   }
-  row.push(field.trim());
-  if (row.some((c) => c.length > 0)) allRows.push(row);
 
-  if (allRows.length === 0) {
+  if (keptRows.length < maxKeptRows) {
+    // Reached end of input during Pass 1; flush final row
+    row.push(finalizeField(cleaned, fieldPrefix, segmentStart, len).trim());
+    if (row.some((c) => c.length > 0)) {
+      keptRows.push(row);
+      totalNonEmptyRows++;
+      if (row.length > colCount) colCount = row.length;
+    }
+  } else if (i < len) {
+    // Pass 2: zero-allocation counting pass for rows past maxKeptRows
+    let rowCols = 0;
+    let rowHasNonEmpty = false;
+    let fieldHasChar = false;
+    inQuotes = false;
+
+    for (; i < len; i++) {
+      const code = cleaned.charCodeAt(i);
+      if (inQuotes) {
+        if (code === CHAR_QUOTE) {
+          if (cleaned.charCodeAt(i + 1) === CHAR_QUOTE) {
+            fieldHasChar = true;
+            rowHasNonEmpty = true;
+            i++;
+          } else {
+            inQuotes = false;
+          }
+        } else {
+          fieldHasChar = true;
+          if (!rowHasNonEmpty && !isWhitespaceCode(code)) {
+            rowHasNonEmpty = true;
+          }
+        }
+      } else if (code === CHAR_QUOTE && !fieldHasChar) {
+        inQuotes = true;
+      } else if (code === delimCode) {
+        rowCols++;
+        fieldHasChar = false;
+      } else if (code === CHAR_CR || code === CHAR_LF) {
+        if (code === CHAR_CR && cleaned.charCodeAt(i + 1) === CHAR_LF) i++;
+        rowCols++;
+        if (rowHasNonEmpty) {
+          totalNonEmptyRows++;
+          if (rowCols > colCount) colCount = rowCols;
+        }
+        rowCols = 0;
+        rowHasNonEmpty = false;
+        fieldHasChar = false;
+      } else {
+        fieldHasChar = true;
+        if (!rowHasNonEmpty && !isWhitespaceCode(code)) {
+          rowHasNonEmpty = true;
+        }
+      }
+    }
+
+    rowCols++;
+    if (rowHasNonEmpty) {
+      totalNonEmptyRows++;
+      if (rowCols > colCount) colCount = rowCols;
+    }
+  }
+
+  if (keptRows.length === 0) {
     return { headers: [], rows: [], delimiter, totalRowCount: 0, truncated: false };
   }
 
-  const colCount = allRows.reduce((m, r) => Math.max(m, r.length), 0);
-  const normalizeRow = (r: string[]) =>
-    Array.from({ length: colCount }, (_, i) => r[i] ?? "");
+  const normalizeRow = (r: string[]) => {
+    if (r.length === colCount) return r;
+    while (r.length < colCount) r.push("");
+    return r;
+  };
 
   if (hasHeader) {
-    const headers = normalizeRow(allRows[0]).map((h, i) => h || `Column ${i + 1}`);
-    const dataRows = allRows.slice(1);
-    const rows = dataRows.slice(0, BATCH_MAX_ROWS).map(normalizeRow);
+    const headers = normalizeRow(keptRows[0]).map((h, idx) => h || `Column ${idx + 1}`);
+    const rows = keptRows.slice(1).map(normalizeRow);
+    const totalRowCount = totalNonEmptyRows - 1;
     return {
       headers,
       rows,
       delimiter,
-      totalRowCount: dataRows.length,
-      truncated: dataRows.length > BATCH_MAX_ROWS,
+      totalRowCount,
+      truncated: totalRowCount > BATCH_MAX_ROWS,
     };
   }
 
-  const headers = Array.from({ length: colCount }, (_, i) => `Column ${i + 1}`);
-  const rows = allRows.slice(0, BATCH_MAX_ROWS).map(normalizeRow);
+  const headers = Array.from({ length: colCount }, (_, idx) => `Column ${idx + 1}`);
+  const rows = keptRows.map(normalizeRow);
   return {
     headers,
     rows,
     delimiter,
-    totalRowCount: allRows.length,
-    truncated: allRows.length > BATCH_MAX_ROWS,
+    totalRowCount: totalNonEmptyRows,
+    truncated: totalNonEmptyRows > BATCH_MAX_ROWS,
   };
 }
 
@@ -182,6 +305,22 @@ export interface BatchPreviewSnapshot {
   payload: string;
   captionOverride: string;
   error: string | null;
+}
+
+export function isSameBatchPreview(
+  a: BatchPreviewSnapshot,
+  b: BatchPreviewSnapshot,
+): boolean {
+  return (
+    a === b ||
+    (a.hasRows === b.hasRows &&
+      a.rowIndex === b.rowIndex &&
+      a.totalRows === b.totalRows &&
+      a.filename === b.filename &&
+      a.payload === b.payload &&
+      a.captionOverride === b.captionOverride &&
+      a.error === b.error)
+  );
 }
 
 export function resolveBatchSampleRow(
