@@ -13,7 +13,7 @@
  * electron-builder's `electronFuses` config in package.json.
  */
 const { app, BrowserWindow, Menu, net, protocol, session, shell } = require('electron');
-const path = require('path');
+const path = require('node:path');
 const { createAppProtocolHandler } = require('./appProtocol.cjs');
 const { createIsAppUrl, parseDevUrl } = require('./appUrl.cjs');
 
