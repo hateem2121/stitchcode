@@ -283,8 +283,8 @@ export function Anatomy() {
         {/* the specimen */}
         <Reveal>
           <div className="relative rounded-[16px] border-[1.5px] border-ink bg-surface p-6 shadow-brutal">
-            <div className="relative">
-              <div className="qr-live overflow-hidden rounded-[8px] border border-line-soft" dangerouslySetInnerHTML={{ __html: svg }} />
+            <div className="qr-live relative">
+              <div className="overflow-hidden rounded-[8px] border border-line-soft" dangerouslySetInnerHTML={{ __html: svg }} />
 
               {/* highlight region for the active part */}
               <AnimatePresence mode="wait">

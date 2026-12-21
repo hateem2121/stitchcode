@@ -359,4 +359,87 @@ test.describe("StitchCode Studio E2E", () => {
     expect(guards.consoleErrors).toEqual([]);
     expect(guards.pageErrors).toEqual([]);
   });
+
+  test("aligns Anatomy overlay wrapper and all 7 hotspots with the QR code across responsive viewports", async ({
+    page,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+    const viewports = [
+      { width: 390, height: 844 },
+      { width: 768, height: 1024 },
+      { width: 1023, height: 768 },
+    ];
+
+    await page.goto("/");
+    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+    const anatomySection = page.locator("#anatomy");
+    const overlayWrapper = anatomySection.locator(".qr-live.relative");
+    const hotspots = overlayWrapper.locator("button[aria-label]");
+
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      await anatomySection.scrollIntoViewIfNeeded();
+      await expect(overlayWrapper).toBeVisible();
+      await expect(hotspots).toHaveCount(7);
+
+      const metrics = await overlayWrapper.evaluate((wrapper) => {
+        const frame = wrapper.firstElementChild as HTMLElement | null;
+        const svg = wrapper.querySelector("svg");
+        const buttons = Array.from(wrapper.querySelectorAll<HTMLButtonElement>("button[aria-label]"));
+        if (!frame || !svg) return null;
+
+        const wRect = wrapper.getBoundingClientRect();
+        const fRect = frame.getBoundingClientRect();
+        const sRect = svg.getBoundingClientRect();
+
+        return {
+          wrapper: { x: wRect.x, y: wRect.y, width: wRect.width, height: wRect.height },
+          frame: { x: fRect.x, y: fRect.y, width: fRect.width, height: fRect.height },
+          svg: { x: sRect.x, y: sRect.y, width: sRect.width, height: sRect.height },
+          hotspots: buttons.map((btn) => {
+            const r = btn.getBoundingClientRect();
+            return {
+              label: btn.getAttribute("aria-label") ?? "",
+              centerX: r.x + r.width / 2,
+              centerY: r.y + r.height / 2,
+            };
+          }),
+        };
+      });
+
+      expect(metrics, `metrics at ${viewport.width}x${viewport.height}`).not.toBeNull();
+      expect(metrics!.hotspots).toHaveLength(7);
+
+      // Overlay wrapper and QR frame share the exact width and horizontal position
+      expect(Math.abs(metrics!.wrapper.width - metrics!.frame.width)).toBeLessThanOrEqual(0.5);
+      expect(Math.abs(metrics!.wrapper.x - metrics!.frame.x)).toBeLessThanOrEqual(0.5);
+
+      // SVG fills the frame (1px border per side) and shares the horizontal center
+      expect(Math.abs(metrics!.wrapper.width - metrics!.svg.width)).toBeLessThanOrEqual(2.5);
+      const wrapperCenterX = metrics!.wrapper.x + metrics!.wrapper.width / 2;
+      const svgCenterX = metrics!.svg.x + metrics!.svg.width / 2;
+      expect(Math.abs(wrapperCenterX - svgCenterX)).toBeLessThanOrEqual(1);
+
+      // Every hotspot dot center lies inside the rendered QR SVG bounds
+      for (const dot of metrics!.hotspots) {
+        expect(dot.centerX, `${dot.label} X at ${viewport.width}x${viewport.height}`).toBeGreaterThanOrEqual(
+          metrics!.svg.x,
+        );
+        expect(dot.centerX, `${dot.label} X at ${viewport.width}x${viewport.height}`).toBeLessThanOrEqual(
+          metrics!.svg.x + metrics!.svg.width,
+        );
+        expect(dot.centerY, `${dot.label} Y at ${viewport.width}x${viewport.height}`).toBeGreaterThanOrEqual(
+          metrics!.svg.y,
+        );
+        expect(dot.centerY, `${dot.label} Y at ${viewport.width}x${viewport.height}`).toBeLessThanOrEqual(
+          metrics!.svg.y + metrics!.svg.height,
+        );
+      }
+    }
+
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
 });
