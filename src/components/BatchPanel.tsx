@@ -38,6 +38,10 @@ const DEMO_GS1_CSV = [
   "9506000134352,AW26,LOT42,SN0003,2028-06-30,SCAN HANGTAG",
 ].join("\n");
 
+function clampColumnIndex(idx: number, columnCount: number): number {
+  return Math.min(Math.max(0, idx), Math.max(0, columnCount - 1));
+}
+
 export function BatchPanel({
   style,
   sampleRowIndex = 0,
@@ -84,7 +88,6 @@ export function BatchPanel({
     [colOptions],
   );
 
-  const clampedCol = (idx: number) => Math.min(Math.max(0, idx), Math.max(0, parsed.headers.length - 1));
   const parseOptCol = (v: string): number | null => {
     if (v === "none") return null;
     const n = Number(v);
@@ -97,11 +100,11 @@ export function BatchPanel({
   const mapping: BatchMapping = useMemo(
     () => ({
       mode,
-      payloadCol: Math.min(Math.max(0, payloadCol), Math.max(0, parsed.headers.length - 1)),
+      payloadCol: clampColumnIndex(payloadCol, parsed.headers.length),
       filenameCol: parseOptCol(filenameCol),
       captionCol: parseOptCol(captionCol),
       gs1Domain,
-      gs1GtinCol: Math.min(Math.max(0, gs1GtinCol), Math.max(0, parsed.headers.length - 1)),
+      gs1GtinCol: clampColumnIndex(gs1GtinCol, parsed.headers.length),
       gs1CpvCol: parseOptCol(gs1CpvCol),
       gs1LotCol: parseOptCol(gs1LotCol),
       gs1SerialCol: parseOptCol(gs1SerialCol),
@@ -346,7 +349,7 @@ export function BatchPanel({
               <div className="grid gap-3 sm:grid-cols-3">
                 <SelectField
                   label="Payload column"
-                  value={String(clampedCol(payloadCol))}
+                  value={String(clampColumnIndex(payloadCol, parsed.headers.length))}
                   onChange={(v) => setPayloadCol(Number(v))}
                   options={colOptions}
                 />
@@ -384,7 +387,7 @@ export function BatchPanel({
                 <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                   <SelectField
                     label="Product barcode (GTIN)"
-                    value={String(clampedCol(gs1GtinCol))}
+                    value={String(clampColumnIndex(gs1GtinCol, parsed.headers.length))}
                     onChange={(v) => setGs1GtinCol(Number(v))}
                     options={colOptions}
                   />

@@ -10,6 +10,7 @@ import type { BatchZipWorkerRequest, BatchZipWorkerResponse } from "./batchZip.w
 import {
   BATCH_MAX_ROWS,
   parseBatchTable,
+  resolveBatchSampleRow,
   resolveRowPayload,
   sanitizeFilename,
   generateBatchZip,
@@ -47,6 +48,133 @@ describe("batch.ts", () => {
     const parsedTsv = parseBatchTable(tsv, true);
     expect(parsedTsv.delimiter).toBe("\t");
     expect(parsedTsv.rows).toHaveLength(2);
+  });
+
+  it("parses headerless tables with generated column names, row normalization, and truncation", () => {
+    const csv = "SKU-01,https://example.com/1,CARE\nSKU-02,https://example.com/2";
+    const parsed = parseBatchTable(csv, false);
+    expect(parsed.delimiter).toBe(",");
+    expect(parsed.headers).toEqual(["Column 1", "Column 2", "Column 3"]);
+    expect(parsed.rows).toEqual([
+      ["SKU-01", "https://example.com/1", "CARE"],
+      ["SKU-02", "https://example.com/2", ""],
+    ]);
+    expect(parsed.totalRowCount).toBe(2);
+    expect(parsed.truncated).toBe(false);
+
+    const manyNoHeader = Array.from(
+      { length: BATCH_MAX_ROWS + 3 },
+      (_, i) => `S${i},https://example.com/${i}`,
+    ).join("\n");
+    const parsedMany = parseBatchTable(manyNoHeader, false);
+    expect(parsedMany.headers).toEqual(["Column 1", "Column 2"]);
+    expect(parsedMany.rows).toHaveLength(BATCH_MAX_ROWS);
+    expect(parsedMany.rows[0]).toEqual(["S0", "https://example.com/0"]);
+    expect(parsedMany.totalRowCount).toBe(BATCH_MAX_ROWS + 3);
+    expect(parsedMany.truncated).toBe(true);
+  });
+
+  it("resolves batch sample rows with index clamping, caption trimming, error reporting, and ZIP parity", async () => {
+    const rawMapping: BatchMapping = {
+      mode: "raw",
+      payloadCol: 1,
+      filenameCol: 0,
+      captionCol: 2,
+    };
+
+    // Empty rows
+    expect(resolveBatchSampleRow([], rawMapping, 0)).toEqual({
+      hasRows: false,
+      rowIndex: 0,
+      totalRows: 0,
+      filename: "",
+      payload: "",
+      captionOverride: "",
+      error: null,
+    });
+
+    const rows = [
+      ["  tag/01  ", "https://example.com/1", "  SCAN FOR CARE  "],
+      ["   ", "", "  EMPTY PAYLOAD CAPTION  "],
+      ["tag-03", "https://example.com/3", ""],
+    ];
+
+    // Negative index clamps to 0 and trims caption + sanitizes filename
+    expect(resolveBatchSampleRow(rows, rawMapping, -5)).toEqual({
+      hasRows: true,
+      rowIndex: 0,
+      totalRows: 3,
+      filename: "tag-01",
+      payload: "https://example.com/1",
+      captionOverride: "SCAN FOR CARE",
+      error: null,
+    });
+
+    // Error row preserves fallback filename (1-based index 2 -> qr-002) and trimmed caption
+    expect(resolveBatchSampleRow(rows, rawMapping, 1)).toEqual({
+      hasRows: true,
+      rowIndex: 1,
+      totalRows: 3,
+      filename: "qr-002",
+      payload: "",
+      captionOverride: "EMPTY PAYLOAD CAPTION",
+      error: "Empty payload cell",
+    });
+
+    // Out-of-bounds index clamps to last row
+    expect(resolveBatchSampleRow(rows, rawMapping, 99)).toEqual({
+      hasRows: true,
+      rowIndex: 2,
+      totalRows: 3,
+      filename: "tag-03",
+      payload: "https://example.com/3",
+      captionOverride: "",
+      error: null,
+    });
+
+    // Null filenameCol and captionCol fall back cleanly
+    expect(
+      resolveBatchSampleRow(
+        rows,
+        { mode: "raw", payloadCol: 1, filenameCol: null, captionCol: null },
+        0,
+      ),
+    ).toEqual({
+      hasRows: true,
+      rowIndex: 0,
+      totalRows: 3,
+      filename: "qr-001",
+      payload: "https://example.com/1",
+      captionOverride: "",
+      error: null,
+    });
+
+    // Parity with generateBatchZip across valid and error rows (including caption override in SVG)
+    const framedStyle = {
+      ...DEFAULT_STYLE,
+      frameStyle: "bottom" as const,
+      frameText: "DEFAULT CAPTION",
+    };
+    const { zip, results } = await generateBatchZip(rows, rawMapping, framedStyle, {
+      format: "svg",
+      verifyDecode: false,
+    });
+    const entries = unzipSync(zip);
+
+    rows.forEach((_, idx) => {
+      const sample = resolveBatchSampleRow(rows, rawMapping, idx);
+      const exported = results[idx];
+      expect(sample.filename).toBe(exported.filename);
+      if (exported.status === "ok") {
+        expect(sample.error).toBeNull();
+        expect(sample.payload).toBe(exported.payload);
+        const svg = strFromU8(entries[`${exported.filename}.svg`]);
+        expect(svg).toContain(`>${sample.captionOverride || framedStyle.frameText}</text>`);
+      } else {
+        expect(sample.payload).toBe("");
+        expect(sample.error).toBe(exported.error);
+      }
+    });
   });
 
   it("sanitizes path-traversal, Windows reserved names, and deduplicates case-insensitive + pre-suffixed collisions without overwriting", async () => {

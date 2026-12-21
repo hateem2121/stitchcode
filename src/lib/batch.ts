@@ -101,27 +101,17 @@ export function parseBatchTable(input: string, hasHeader = true): ParsedTable {
   const normalizeRow = (r: string[]) =>
     Array.from({ length: colCount }, (_, i) => r[i] ?? "");
 
-  if (hasHeader) {
-    const headers = normalizeRow(allRows[0]).map((h, i) => h || `Column ${i + 1}`);
-    const dataRows = allRows.slice(1);
-    const rows = dataRows.slice(0, BATCH_MAX_ROWS).map(normalizeRow);
-    return {
-      headers,
-      rows,
-      delimiter,
-      totalRowCount: dataRows.length,
-      truncated: dataRows.length > BATCH_MAX_ROWS,
-    };
-  }
-
-  const headers = Array.from({ length: colCount }, (_, i) => `Column ${i + 1}`);
-  const rows = allRows.slice(0, BATCH_MAX_ROWS).map(normalizeRow);
+  const headers = hasHeader
+    ? normalizeRow(allRows[0]).map((h, i) => h || `Column ${i + 1}`)
+    : Array.from({ length: colCount }, (_, i) => `Column ${i + 1}`);
+  const dataRows = hasHeader ? allRows.slice(1) : allRows;
+  const rows = dataRows.slice(0, BATCH_MAX_ROWS).map(normalizeRow);
   return {
     headers,
     rows,
     delimiter,
-    totalRowCount: allRows.length,
-    truncated: allRows.length > BATCH_MAX_ROWS,
+    totalRowCount: dataRows.length,
+    truncated: dataRows.length > BATCH_MAX_ROWS,
   };
 }
 
@@ -184,6 +174,30 @@ export interface BatchPreviewSnapshot {
   error: string | null;
 }
 
+interface ResolvedBatchRowEntry {
+  baseFilename: string;
+  captionOverride: string;
+  resolved: ReturnType<typeof resolveRowPayload>;
+}
+
+function resolveBatchRowEntry(
+  row: string[],
+  mapping: BatchMapping,
+  fallbackIndex: number,
+): ResolvedBatchRowEntry {
+  const rawName =
+    mapping.filenameCol !== null && mapping.filenameCol !== undefined
+      ? (row[mapping.filenameCol] ?? "")
+      : "";
+  const baseFilename = sanitizeFilename(rawName, fallbackIndex);
+  const captionOverride =
+    mapping.captionCol !== null && mapping.captionCol !== undefined
+      ? (row[mapping.captionCol] ?? "").trim()
+      : "";
+  const resolved = resolveRowPayload(row, mapping);
+  return { baseFilename, captionOverride, resolved };
+}
+
 export function resolveBatchSampleRow(
   rows: string[][],
   mapping: BatchMapping,
@@ -203,24 +217,18 @@ export function resolveBatchSampleRow(
   }
 
   const rowIndex = Math.min(Math.max(0, requestedIndex), totalRows - 1);
-  const row = rows[rowIndex];
-  const rawName =
-    mapping.filenameCol !== null && mapping.filenameCol !== undefined
-      ? (row[mapping.filenameCol] ?? "")
-      : "";
-  const filename = sanitizeFilename(rawName, rowIndex + 1);
-  const captionOverride =
-    mapping.captionCol !== null && mapping.captionCol !== undefined
-      ? (row[mapping.captionCol] ?? "").trim()
-      : "";
-  const resolved = resolveRowPayload(row, mapping);
+  const { baseFilename, captionOverride, resolved } = resolveBatchRowEntry(
+    rows[rowIndex],
+    mapping,
+    rowIndex + 1,
+  );
 
   if (!resolved.ok) {
     return {
       hasRows: true,
       rowIndex,
       totalRows,
-      filename,
+      filename: baseFilename,
       payload: "",
       captionOverride,
       error: resolved.error,
@@ -231,7 +239,7 @@ export function resolveBatchSampleRow(
     hasRows: true,
     rowIndex,
     totalRows,
-    filename,
+    filename: baseFilename,
     payload: resolved.payload,
     captionOverride,
     error: null,
@@ -562,20 +570,19 @@ export async function generateBatchZip(
       const row = capped[i];
       const rowIndex = i + 1;
 
-      const rawName =
-        mapping.filenameCol !== null && mapping.filenameCol !== undefined
-          ? (row[mapping.filenameCol] ?? "")
-          : "";
-      const baseName = sanitizeFilename(rawName, rowIndex);
-      let filename = baseName;
+      const { baseFilename, captionOverride, resolved } = resolveBatchRowEntry(
+        row,
+        mapping,
+        rowIndex,
+      );
+      let filename = baseFilename;
       let suffix = 2;
       while (usedLower.has(filename.toLowerCase())) {
-        filename = `${baseName}-${suffix}`;
+        filename = `${baseFilename}-${suffix}`;
         suffix++;
       }
       usedLower.add(filename.toLowerCase());
 
-      const resolved = resolveRowPayload(row, mapping);
       if (!resolved.ok) {
         const errorCol =
           mapping.mode === "gs1" ? (mapping.gs1GtinCol ?? mapping.payloadCol) : mapping.payloadCol;
@@ -610,10 +617,6 @@ export async function generateBatchZip(
         continue;
       }
 
-      const captionOverride =
-        mapping.captionCol !== null && mapping.captionCol !== undefined
-          ? (row[mapping.captionCol] ?? "").trim()
-          : "";
       const rowStyle: StyleState = captionOverride
         ? { ...style, frameText: captionOverride }
         : style;
