@@ -5,8 +5,6 @@ import { pathToFileURL } from "node:url";
 import { describe, expect, it, vi } from "vitest";
 
 interface AppProtocolModule {
-  APP_HOST: string;
-  isAppUrl: (url: string, devUrl?: string) => boolean;
   resolveAppProtocolPath: (
     requestUrl: string,
     distRoot: string,
@@ -21,33 +19,9 @@ interface AppProtocolModule {
 
 const require = createRequire(import.meta.url);
 const appProtocol = require("../../electron/appProtocol.cjs") as AppProtocolModule;
-const { isAppUrl, resolveAppProtocolPath, createAppProtocolHandler } = appProtocol;
+const { resolveAppProtocolPath, createAppProtocolHandler } = appProtocol;
 
 const DIST_ROOT = path.resolve(process.cwd(), "dist");
-
-describe("isAppUrl", () => {
-  it("allows valid app://local URLs", () => {
-    expect(isAppUrl("app://local/")).toBe(true);
-    expect(isAppUrl("app://local/index.html")).toBe(true);
-    expect(isAppUrl("app://local/assets/app.js")).toBe(true);
-    expect(isAppUrl("app://local")).toBe(true);
-  });
-
-  it("rejects non-local hosts, other schemes, and malformed URLs", () => {
-    expect(isAppUrl("app://evil/index.html")).toBe(false);
-    expect(isAppUrl("app://local.evil.com/index.html")).toBe(false);
-    expect(isAppUrl("app://local:8080/index.html")).toBe(false);
-    expect(isAppUrl("https://local/index.html")).toBe(false);
-    expect(isAppUrl("file:///etc/passwd")).toBe(false);
-    expect(isAppUrl("not a url")).toBe(false);
-    expect(isAppUrl("")).toBe(false);
-  });
-
-  it("honors DEV_URL when provided", () => {
-    expect(isAppUrl("http://localhost:3000/studio", "http://localhost:3000")).toBe(true);
-    expect(isAppUrl("app://local/index.html", "http://localhost:3000")).toBe(false);
-  });
-});
 
 describe("resolveAppProtocolPath & createAppProtocolHandler", () => {
   it("serves index.html for app://local/ and app://local", async () => {

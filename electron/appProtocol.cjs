@@ -1,6 +1,5 @@
 const path = require('path');
 const { pathToFileURL } = require('node:url');
-const { isAppUrl } = require('./appUrl.cjs');
 
 const APP_HOST = 'local';
 
@@ -90,8 +89,6 @@ function createAppProtocolHandler(distRoot, fetchFile) {
 }
 
 module.exports = {
-  APP_HOST,
-  isAppUrl,
   resolveAppProtocolPath,
   createAppProtocolHandler,
 };
