@@ -1,8 +1,8 @@
 import { useId, useRef, useState } from "react";
 import { ArrowDownUp, Check, Upload, Trash2, TriangleAlert, Palette, Sparkles } from "lucide-react";
 import type { ECLevel, DotStyle, CornerStyle, LogoEdge, FrameStyle } from "../lib/qr";
-import { contrastRatio, EC_INFO, INLAY_AREA_SAFE, INLAY_AREA_WARN, resolveFrameColors } from "../lib/qr";
-import { WORST_BLOCK_BUDGET_PCT, type InlaySafety } from "../lib/qrSafety";
+import { contrastRatio, EC_INFO, resolveFrameColors } from "../lib/qr";
+import { classifyLogoSafety, type InlaySafety } from "../lib/qrSafety";
 import { sanitizePdfText } from "../lib/pdf";
 import {
   clampExportPx,
@@ -62,6 +62,15 @@ export function StylePanel({
   const exportPxInputId = useId();
   const safeExportPx = clampExportPx(style.exportPx);
   const exportPrintCm = ((safeExportPx / 300) * 2.54).toFixed(1);
+  const logoSafety = style.logo
+    ? classifyLogoSafety({
+        logoMode: style.logoMode,
+        ec: style.ec,
+        inlaySafety,
+        inlayClamped,
+        areaPct: mergePct,
+      })
+    : null;
   const patch = (p: Partial<StyleState>) => setStyle((s) => ({ ...s, ...p }));
 
   const applyLogo = (logo: string, doneMsg: string) => {
@@ -411,63 +420,27 @@ export function StylePanel({
                     ]}
                   />
                 </div>
-                {style.logoMode === "stitch" ? (
-                  <p className="flex items-center gap-1.5 text-[11px] font-bold text-ok">
-                    ✓ Safe at any size — the whole code sits on top of your picture
-                  </p>
-                ) : inlaySafety ? (
+                {logoSafety && (
                   <p
                     className={`flex items-center gap-1.5 text-[11px] font-bold ${
-                      !inlaySafety.ok
+                      logoSafety.severity === "danger"
                         ? "text-danger"
-                        : inlaySafety.worstBlockPct >= 55
+                        : logoSafety.severity === "warn"
                           ? "text-warn"
                           : "text-ok"
                     }`}
                   >
-                    {!inlaySafety.ok ? (
-                      <>
-                        <TriangleAlert size={12} /> {inlaySafety.reason}
-                      </>
+                    {logoSafety.severity === "ok" ? (
+                      <>✓ {logoSafety.message}</>
                     ) : (
                       <>
-                        ✓ Uses {Math.round(inlaySafety.worstBlockPct)}% of weakest correction block
-                        {inlayClamped ? ` (auto-capped at safe ${WORST_BLOCK_BUDGET_PCT}% limit)` : ""}
+                        <TriangleAlert size={12} className="shrink-0" /> {logoSafety.message}
                       </>
                     )}
                   </p>
-                ) : (
-                  mergePct !== null && (
-                    <p
-                      className={`flex items-center gap-1.5 text-[11px] font-bold ${
-                        mergePct > INLAY_AREA_SAFE * 100
-                        ? "text-danger"
-                        : mergePct > INLAY_AREA_WARN * 100
-                          ? "text-warn"
-                          : "text-ok"
-                      }`}
-                    >
-                      {mergePct > INLAY_AREA_SAFE * 100 ? (
-                        <>
-                          <TriangleAlert size={12} /> Too busy to scan — make your picture smaller
-                        </>
-                      ) : mergePct > INLAY_AREA_WARN * 100 ? (
-                        <>
-                          <TriangleAlert size={12} /> Getting busy — try more Fade or a smaller picture
-                        </>
-                      ) : (
-                        <>✓ Still easy to scan</>
-                      )}
-                    </p>
-                  )
                 )}
               </div>
             </div>
-          )}
-          {style.logo && style.logoMode === "inlay" && style.ec !== "H" && (
-            <p className="mt-2 flex items-center gap-1.5 text-[11px] font-bold text-danger">
-              <TriangleAlert size={12} /> "Into the code" needs the Safety level set to H — or use "Behind the code".
-            </p>
           )}
           {style.logo && logoWarning && (
             <p className="mt-2 flex items-start gap-1.5 text-[11px] font-bold leading-snug text-warn">
