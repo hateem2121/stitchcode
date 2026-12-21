@@ -19,6 +19,8 @@ import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { BatchPanel } from "./components/BatchPanel";
+import type { BatchPreviewSnapshot } from "./lib/batch";
+import { SITE_URL } from "./lib/site";
 import { RecentBuilds } from "./components/RecentBuilds";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
@@ -363,6 +365,8 @@ function MobilePreviewBar({
   logoN,
   hasValidationErrors,
   verification,
+  title = "Live QR preview",
+  actionLabel = "Export",
 }: {
   matrix: QRMatrix | null;
   style: StyleState;
@@ -370,6 +374,8 @@ function MobilePreviewBar({
   logoN: number;
   hasValidationErrors: boolean;
   verification: ScanVerification;
+  title?: string;
+  actionLabel?: string;
 }) {
   const reduced = usePrefersReducedMotion();
   const effectiveMatrix = hasValidationErrors ? null : matrix;
@@ -461,7 +467,7 @@ function MobilePreviewBar({
         </div>
         <div className="min-w-0">
           <span className="block truncate font-display text-[12px] font-black leading-tight text-ink">
-            Live QR preview
+            {title}
           </span>
           <span
             data-testid="mobile-preview-status"
@@ -479,10 +485,10 @@ function MobilePreviewBar({
       <button
         type="button"
         onClick={jumpToPreview}
-        aria-label="Jump to QR preview and export"
+        aria-label={actionLabel === "Export" ? "Jump to QR preview and export" : "Jump to live QR proof"}
         className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-ink px-3 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-bg shadow-brutal-accent transition-transform active:scale-95"
       >
-        Export <ArrowDown size={12} aria-hidden="true" />
+        {actionLabel} <ArrowDown size={12} aria-hidden="true" />
       </button>
     </div>
   );
@@ -512,8 +518,19 @@ function Workbench() {
   const [forms, setForms] = useState<FormState>(DEFAULT_FORMS);
   const [style, setStyle] = useState<StyleState>(DEFAULT_STYLE);
   const [substrate, setSubstrate] = useState<SubstrateId>("white");
+  const [batchSampleIndex, setBatchSampleIndex] = useState(0);
+  const [batchPreview, setBatchPreview] = useState<BatchPreviewSnapshot>({
+    hasRows: false,
+    rowIndex: 0,
+    totalRows: 0,
+    filename: "",
+    payload: "",
+    captionOverride: "",
+    error: null,
+  });
 
   const proMode = studioMode === "pro";
+  const isBatchMode = proMode && workspace === "batch";
 
   const switchStudioMode = (next: StudioMode) => {
     setStudioMode(next);
@@ -610,7 +627,7 @@ function Workbench() {
   );
   const validationErrors = validation.errors;
 
-  const matrix: QRMatrix | null = useMemo(() => {
+  const singleMatrix: QRMatrix | null = useMemo(() => {
     if (!payload || validationErrors.length > 0) return null;
     try {
       return createMatrix(payload, style.ec);
@@ -618,6 +635,46 @@ function Workbench() {
       return null; // payload over capacity for this EC level
     }
   }, [payload, style.ec, validationErrors.length]);
+
+  /* active preview inputs: in Batch CSV mode, drive PreviewPanel & MobilePreviewBar
+     from the selected CSV row (or a clean sample placeholder when empty) */
+  const activeStyle: StyleState = useMemo(() => {
+    if (isBatchMode && batchPreview.hasRows && batchPreview.captionOverride) {
+      return { ...style, frameText: batchPreview.captionOverride };
+    }
+    return style;
+  }, [isBatchMode, batchPreview.hasRows, batchPreview.captionOverride, style]);
+
+  const activePayload = isBatchMode
+    ? batchPreview.hasRows
+      ? batchPreview.error
+        ? ""
+        : batchPreview.payload
+      : SITE_URL
+    : payload;
+
+  const { activeMatrix, activeValidationErrors } = useMemo(() => {
+    if (!isBatchMode) {
+      return { activeMatrix: singleMatrix, activeValidationErrors: validationErrors };
+    }
+    if (batchPreview.hasRows && batchPreview.error) {
+      return { activeMatrix: null, activeValidationErrors: [batchPreview.error] };
+    }
+    if (!activePayload) {
+      return { activeMatrix: null, activeValidationErrors: [] as string[] };
+    }
+    try {
+      return {
+        activeMatrix: createMatrix(activePayload, activeStyle.ec),
+        activeValidationErrors: [] as string[],
+      };
+    } catch {
+      return {
+        activeMatrix: null,
+        activeValidationErrors: [`Payload exceeds level ${activeStyle.ec} QR capacity`],
+      };
+    }
+  }, [isBatchMode, singleMatrix, validationErrors, batchPreview.hasRows, batchPreview.error, activePayload, activeStyle.ec]);
 
   /* rasterise the uploaded mark into a module grid for the merge */
   const {
@@ -627,44 +684,44 @@ function Workbench() {
     inlaySafety,
     clamped: inlayClamped,
   } = useLogoGrid(
-    style.logo,
-    matrix,
+    activeStyle.logo,
+    activeMatrix,
     {
-      scale: style.logoScale,
-      threshold: style.logoThreshold,
-      edge: style.logoEdge,
-      bg: style.transparentBg ? "transparent" : style.bg,
-      mode: style.logoMode,
-      ec: style.ec,
-      brightness: style.logoBrightness,
-      contrast: style.logoContrast,
-      fade: style.logoFade,
+      scale: activeStyle.logoScale,
+      threshold: activeStyle.logoThreshold,
+      edge: activeStyle.logoEdge,
+      bg: activeStyle.transparentBg ? "transparent" : activeStyle.bg,
+      mode: activeStyle.logoMode,
+      ec: activeStyle.ec,
+      brightness: activeStyle.logoBrightness,
+      contrast: activeStyle.logoContrast,
+      fade: activeStyle.logoFade,
     },
   );
 
   /* how much of the code the merged mark currently replaces */
   const mergePct =
-    matrix && logoN > 0
-      ? Math.round(((logoN * logoN) / (matrix.size * matrix.size)) * 100)
+    activeMatrix && logoN > 0
+      ? Math.round(((logoN * logoN) / (activeMatrix.size * activeMatrix.size)) * 100)
       : null;
 
   /* shared live scan verification state read by both PreviewPanel and MobilePreviewBar */
   const verification = useScanVerification({
-    payload,
-    matrix: validationErrors.length > 0 ? null : matrix,
-    style,
+    payload: activePayload,
+    matrix: activeValidationErrors.length > 0 ? null : activeMatrix,
+    style: activeStyle,
     logoGrid,
     logoN,
     substrate,
     inlaySafety,
     inlayClamped,
-    enabled: !(proMode && workspace === "batch"),
+    enabled: true,
   });
 
   /* autosave history (debounced). The updater is PURE — ids and timestamps
      are created outside it, and persistence happens in the effect below. */
   useEffect(() => {
-    if (!payload || !matrix || validationErrors.length > 0 || !historyLoaded) return;
+    if (isBatchMode || !payload || !singleMatrix || validationErrors.length > 0 || !historyLoaded) return;
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
       const item: HistoryItem = {
@@ -680,7 +737,7 @@ function Workbench() {
     return () => {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
     };
-  }, [payload, matrix, validationErrors.length, type, forms, style, historyLoaded]);
+  }, [isBatchMode, payload, singleMatrix, validationErrors.length, type, forms, style, historyLoaded]);
 
   /* single persistence point: every history change (autosave, pin, rename,
      remove, clear) flows through here — debounced, with pinned-safe quota rescue */
@@ -832,12 +889,43 @@ function Workbench() {
       />
       <section id="studio" className="mx-auto max-w-6xl scroll-mt-24 px-5 pt-2 pb-12 sm:px-8">
         <div className="space-y-6">
-          {proMode && workspace === "batch" ? (
-            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_380px]">
-              <div className="min-w-0">
-                <BatchPanel style={style} />
-              </div>
-              <div className="min-w-0">
+          <div>
+            <MobilePreviewBar
+              matrix={activeMatrix}
+              style={activeStyle}
+              logoGrid={logoGrid}
+              logoN={logoN}
+              hasValidationErrors={activeValidationErrors.length > 0}
+              verification={verification}
+              title={
+                isBatchMode
+                  ? batchPreview.hasRows
+                    ? `Row ${batchPreview.rowIndex + 1} of ${batchPreview.totalRows} · ${batchPreview.filename}`
+                    : "Sample row preview"
+                  : "Live QR preview"
+              }
+              actionLabel={isBatchMode ? "Proof" : "Export"}
+            />
+            {/* on desktop the live proof sits side-by-side with content/batch & style controls */}
+            <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+              <div className="min-w-0 space-y-6">
+                {isBatchMode ? (
+                  <BatchPanel
+                    style={style}
+                    sampleRowIndex={batchSampleIndex}
+                    onSampleRowIndexChange={setBatchSampleIndex}
+                    onPreviewChange={setBatchPreview}
+                  />
+                ) : (
+                  <ContentForms
+                    type={type}
+                    setType={setType}
+                    forms={forms}
+                    patch={setForms}
+                    validation={validation}
+                    proMode={proMode}
+                  />
+                )}
                 <StylePanel
                   style={style}
                   setStyle={setStyle}
@@ -848,60 +936,45 @@ function Workbench() {
                   proMode={proMode}
                 />
               </div>
-            </div>
-          ) : (
-            <div>
-              <MobilePreviewBar
-                matrix={matrix}
-                style={style}
-                logoGrid={logoGrid}
-                logoN={logoN}
-                hasValidationErrors={validationErrors.length > 0}
-                verification={verification}
-              />
-              {/* on desktop the live proof sits side-by-side with content & style controls */}
-              <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
-                <div className="min-w-0 space-y-6">
-                  <ContentForms
-                    type={type}
-                    setType={setType}
-                    forms={forms}
-                    patch={setForms}
-                    validation={validation}
-                    proMode={proMode}
-                  />
-                  <StylePanel
-                    style={style}
-                    setStyle={setStyle}
-                    mergePct={mergePct}
-                    logoWarning={logoWarning}
-                    inlaySafety={inlaySafety}
-                    inlayClamped={inlayClamped}
-                    proMode={proMode}
-                  />
-                </div>
-                <div className="min-w-0">
-                  <PreviewPanel
-                    payload={payload}
-                    matrix={matrix}
-                    style={style}
-                    setStyle={setStyle}
-                    filenameBase={filenameBase}
-                    logoGrid={logoGrid}
-                    logoN={logoN}
-                    inlaySafety={inlaySafety}
-                    inlayClamped={inlayClamped}
-                    validationErrors={validationErrors}
-                    onAutoFix={autoFix}
-                    proMode={proMode}
-                    substrate={substrate}
-                    onSubstrateChange={setSubstrate}
-                    verification={verification}
-                  />
-                </div>
+              <div className="min-w-0">
+                <PreviewPanel
+                  payload={activePayload}
+                  matrix={activeMatrix}
+                  style={activeStyle}
+                  setStyle={setStyle}
+                  filenameBase={
+                    isBatchMode
+                      ? batchPreview.hasRows
+                        ? batchPreview.filename
+                        : "stitchcode-batch-sample"
+                      : filenameBase
+                  }
+                  logoGrid={logoGrid}
+                  logoN={logoN}
+                  inlaySafety={inlaySafety}
+                  inlayClamped={inlayClamped}
+                  validationErrors={activeValidationErrors}
+                  onAutoFix={autoFix}
+                  proMode={proMode}
+                  substrate={substrate}
+                  onSubstrateChange={setSubstrate}
+                  verification={verification}
+                  batchContext={
+                    isBatchMode
+                      ? {
+                          hasRows: batchPreview.hasRows,
+                          rowIndex: batchPreview.rowIndex,
+                          totalRows: batchPreview.totalRows,
+                          filename: batchPreview.filename,
+                          captionOverride: batchPreview.captionOverride,
+                          onSelectRow: setBatchSampleIndex,
+                        }
+                      : undefined
+                  }
+                />
               </div>
             </div>
-          )}
+          </div>
         </div>
 
       {/* Concise crawlable Print Pro summary in default Studio view */}

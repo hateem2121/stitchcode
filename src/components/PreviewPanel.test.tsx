@@ -46,6 +46,45 @@ describe("PreviewPanel component", () => {
     expect(scanChecksHeading.closest("[aria-live='polite']")).not.toBeNull();
   });
 
+  it("renders batch sample-row switcher and adapted footer when batchContext is provided", async () => {
+    const user = userEvent.setup();
+    const onSelectRow = vi.fn();
+
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://example.com/tag/TEE-BLK-S"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="TEE-BLK-S"
+          logoGrid={null}
+          logoN={0}
+          proMode
+          batchContext={{
+            hasRows: true,
+            rowIndex: 0,
+            totalRows: 3,
+            filename: "TEE-BLK-S",
+            captionOverride: "SCAN FOR CARE",
+            onSelectRow,
+          }}
+        />
+      </ToastProvider>,
+    );
+
+    expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent("Row 1 of 3 · TEE-BLK-S");
+    expect(screen.getByTestId("batch-row-caption")).toHaveTextContent("SCAN FOR CARE");
+    expect(screen.getByTestId("preview-batch-footer")).toBeInTheDocument();
+    expect(screen.queryByTestId("preview-export-dock")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /save image/i })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Next sample row" }));
+    expect(onSelectRow).toHaveBeenLastCalledWith(1);
+
+    await user.click(screen.getByRole("button", { name: "Previous sample row" }));
+    expect(onSelectRow).toHaveBeenLastCalledWith(2);
+  });
+
   it("toggles the touch-friendly Magnify loupe and repositions lens on pointer interaction", async () => {
     const user = userEvent.setup();
     render(

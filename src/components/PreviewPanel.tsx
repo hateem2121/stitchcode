@@ -1,7 +1,23 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Dialog as RadixDialog } from "radix-ui";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
-import { Download, Image as ImageIcon, Copy, ScanLine, Layers, Gauge, Printer, Sparkles, Share2, Search, FileText } from "lucide-react";
+import {
+  Download,
+  Image as ImageIcon,
+  Copy,
+  ScanLine,
+  Layers,
+  Gauge,
+  Printer,
+  Sparkles,
+  Share2,
+  Search,
+  FileText,
+  ChevronLeft,
+  ChevronRight,
+  CircleCheck,
+  TriangleAlert,
+} from "lucide-react";
 import type { QRMatrix } from "../lib/qr";
 import {
   canvasToBlob,
@@ -32,6 +48,15 @@ import { ClampedNumberInput, IndustrialCard, PassFail, Pill, SpecCell, Tele, use
 
 const LOUPE_ZOOM = 3.2;
 
+export interface BatchPreviewContext {
+  hasRows: boolean;
+  rowIndex: number;
+  totalRows: number;
+  filename: string;
+  captionOverride: string;
+  onSelectRow: (index: number) => void;
+}
+
 export function PreviewPanel({
   payload,
   matrix,
@@ -48,6 +73,7 @@ export function PreviewPanel({
   substrate: externalSubstrate,
   onSubstrateChange,
   verification: externalVerification,
+  batchContext,
 }: {
   payload: string;
   matrix: QRMatrix | null;
@@ -71,6 +97,8 @@ export function PreviewPanel({
   onSubstrateChange?: (next: SubstrateId) => void;
   /** shared live scan verification state lifted into Workbench */
   verification?: ScanVerification;
+  /** when set, adapts PreviewPanel for Print Pro Batch CSV live sample proofing */
+  batchContext?: BatchPreviewContext;
 }) {
   const toast = useToast();
   const hasValidationErrors = Boolean(validationErrors && validationErrors.length > 0);
@@ -337,6 +365,68 @@ export function PreviewPanel({
           ) : null}
         </div>
 
+        {/* batch sample-row switcher strip */}
+        {batchContext && (
+          <div
+            data-testid="batch-row-switcher"
+            className="flex shrink-0 items-center justify-between gap-2 border-b border-line bg-surface2/40 px-5 py-2"
+          >
+            {batchContext.hasRows ? (
+              <>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="Previous sample row"
+                    disabled={batchContext.totalRows <= 1}
+                    onClick={() =>
+                      batchContext.onSelectRow(
+                        (batchContext.rowIndex - 1 + batchContext.totalRows) % batchContext.totalRows,
+                      )
+                    }
+                    className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink/40 bg-surface text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronLeft size={13} aria-hidden="true" />
+                  </button>
+                  <span
+                    data-testid="batch-row-indicator"
+                    className="min-w-0 truncate font-mono text-[11px] font-bold text-ink"
+                    title={`Row ${batchContext.rowIndex + 1} of ${batchContext.totalRows} · ${batchContext.filename}`}
+                  >
+                    Row {batchContext.rowIndex + 1} of {batchContext.totalRows} · {batchContext.filename}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Next sample row"
+                    disabled={batchContext.totalRows <= 1}
+                    onClick={() =>
+                      batchContext.onSelectRow((batchContext.rowIndex + 1) % batchContext.totalRows)
+                    }
+                    className="flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink/40 bg-surface text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronRight size={13} aria-hidden="true" />
+                  </button>
+                </div>
+                {batchContext.captionOverride && (
+                  <span
+                    data-testid="batch-row-caption"
+                    className="max-w-[120px] shrink-0 truncate font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink-muted"
+                    title={batchContext.captionOverride}
+                  >
+                    {batchContext.captionOverride}
+                  </span>
+                )}
+              </>
+            ) : (
+              <span
+                data-testid="batch-row-indicator"
+                className="truncate font-mono text-[10.5px] font-bold text-ink-muted"
+              >
+                Sample preview · Load or paste a CSV to preview rows
+              </span>
+            )}
+          </div>
+        )}
+
         {/* internally scrollable middle body */}
         <div
           data-testid="preview-scroll-body"
@@ -456,7 +546,9 @@ export function PreviewPanel({
               {hasValidationErrors ? (
                 <div className="flex flex-col items-center gap-1.5" role="alert">
                   <p className="text-[13px] font-extrabold leading-snug text-ink">
-                    Fix the highlighted fields above to generate your code.
+                    {batchContext?.hasRows
+                      ? `Fix row ${batchContext.rowIndex + 1} (${batchContext.filename}) to generate this code.`
+                      : "Fix the highlighted fields above to generate your code."}
                   </p>
                   {validationErrors!.slice(0, 2).map((e) => (
                     <p key={e} className="text-[11.5px] font-bold text-danger">
@@ -608,10 +700,39 @@ export function PreviewPanel({
         </div>
 
         {/* pinned export footer dock */}
-        <div
-          data-testid="preview-export-dock"
-          className="shrink-0 border-t-[1.5px] border-ink bg-surface px-4 py-2.5 sm:px-5 sm:py-3"
-        >
+        {batchContext ? (
+          <div
+            data-testid="preview-batch-footer"
+            className="shrink-0 border-t-[1.5px] border-ink bg-surface px-4 py-2.5 sm:px-5 sm:py-3"
+          >
+            <div
+              className={`flex items-center gap-2 rounded-[10px] border px-3 py-2 font-mono text-[11px] font-bold ${
+                hasValidationErrors
+                  ? "border-danger/40 bg-danger/10 text-danger"
+                  : effectiveMatrix && verified
+                    ? "border-ok/35 bg-ok/10 text-ok"
+                    : "border-warn/40 bg-warn/10 text-warn"
+              }`}
+            >
+              {effectiveMatrix && verified && !hasValidationErrors ? (
+                <CircleCheck size={14} className="shrink-0" aria-hidden="true" />
+              ) : (
+                <TriangleAlert size={14} className="shrink-0" aria-hidden="true" />
+              )}
+              <span className="leading-snug">
+                {hasValidationErrors
+                  ? `Row ${batchContext.rowIndex + 1} has an error · Fix CSV or column mapping before building ZIP`
+                  : effectiveMatrix && verified
+                    ? `All ${totalChecks} scan checks passed · Previewing live batch style`
+                    : `${totalPassed}/${totalChecks} scan checks passed · Review notes before building ZIP`}
+              </span>
+            </div>
+          </div>
+        ) : (
+          <div
+            data-testid="preview-export-dock"
+            className="shrink-0 border-t-[1.5px] border-ink bg-surface px-4 py-2.5 sm:px-5 sm:py-3"
+          >
           <div className="space-y-2">
             {/* Row 1: Primary downloads */}
             <div className="grid grid-cols-2 gap-2">
@@ -765,7 +886,8 @@ export function PreviewPanel({
               </span>
             </p>
           )}
-        </div>
+          </div>
+        )}
       </IndustrialCard>
     </div>
   );

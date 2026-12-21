@@ -193,4 +193,67 @@ describe("BatchPanel component", () => {
     expect(screen.queryByRole("button", { name: /^Use /i })).not.toBeInTheDocument();
     expect(buildBtn).toBeDisabled();
   });
+
+  it("stacks Payload mode and Export format into full-width rows and emits active sample row snapshots", () => {
+    const onPreviewChange = vi.fn();
+    const onSampleRowIndexChange = vi.fn();
+    const { rerender } = render(
+      <ToastProvider>
+        <BatchPanel
+          style={DEFAULT_STYLE}
+          sampleRowIndex={0}
+          onSampleRowIndexChange={onSampleRowIndexChange}
+          onPreviewChange={onPreviewChange}
+        />
+      </ToastProvider>,
+    );
+
+    expect(onPreviewChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({ hasRows: false, totalRows: 0, payload: "" }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Load 3-row demo/i }));
+    expect(onSampleRowIndexChange).toHaveBeenCalledWith(0);
+    expect(onPreviewChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        hasRows: true,
+        rowIndex: 0,
+        totalRows: 3,
+        filename: "TEE-BLK-S",
+        payload: "https://example.com/tag/TEE-BLK-S",
+        captionOverride: "SCAN FOR CARE",
+        error: null,
+      }),
+    );
+
+    // Payload mode and Export format should be stacked rather than paired in sm:grid-cols-2
+    const payloadGroup = screen.getByRole("radiogroup", { name: /Payload mode/i });
+    const exportGroup = screen.getByRole("radiogroup", { name: /Export format/i });
+    const sharedWrapper = payloadGroup.parentElement?.parentElement;
+    expect(sharedWrapper).toBe(exportGroup.parentElement?.parentElement);
+    expect(sharedWrapper?.className).not.toContain("sm:grid-cols-2");
+
+    // Advancing sampleRowIndex resolves row 3 with its caption override
+    rerender(
+      <ToastProvider>
+        <BatchPanel
+          style={DEFAULT_STYLE}
+          sampleRowIndex={2}
+          onSampleRowIndexChange={onSampleRowIndexChange}
+          onPreviewChange={onPreviewChange}
+        />
+      </ToastProvider>,
+    );
+    expect(onPreviewChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        hasRows: true,
+        rowIndex: 2,
+        totalRows: 3,
+        filename: "HOODIE-OLV-L",
+        payload: "https://example.com/tag/HOODIE-OLV-L",
+        captionOverride: "AUTHENTICITY",
+        error: null,
+      }),
+    );
+  });
 });

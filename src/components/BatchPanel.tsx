@@ -1,4 +1,4 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   FileSpreadsheet,
   Upload,
@@ -13,8 +13,10 @@ import {
   BATCH_MAX_ROWS,
   generateBatchZip,
   parseBatchTable,
+  resolveBatchSampleRow,
   type BatchFormat,
   type BatchMapping,
+  type BatchPreviewSnapshot,
   type BatchRowResult,
 } from "../lib/batch";
 import { suggestCleanGs1Domain, validateGs1Domain } from "../lib/payloads";
@@ -36,7 +38,17 @@ const DEMO_GS1_CSV = [
   "9506000134352,AW26,LOT42,SN0003,2028-06-30,SCAN HANGTAG",
 ].join("\n");
 
-export function BatchPanel({ style }: { style: StyleState }) {
+export function BatchPanel({
+  style,
+  sampleRowIndex = 0,
+  onSampleRowIndexChange,
+  onPreviewChange,
+}: {
+  style: StyleState;
+  sampleRowIndex?: number;
+  onSampleRowIndexChange?: (index: number) => void;
+  onPreviewChange?: (preview: BatchPreviewSnapshot) => void;
+}) {
   const toast = useToast();
   const payloadModeId = useId();
   const exportFormatId = useId();
@@ -84,9 +96,48 @@ export function BatchPanel({ style }: { style: StyleState }) {
   const gs1DomainError = mode === "gs1" ? validateGs1Domain(gs1Domain) : null;
   const gs1DomainSuggestion = mode === "gs1" && gs1DomainError ? suggestCleanGs1Domain(gs1Domain) : null;
 
+  const mapping: BatchMapping = useMemo(
+    () => ({
+      mode,
+      payloadCol: Math.min(Math.max(0, payloadCol), Math.max(0, parsed.headers.length - 1)),
+      filenameCol: parseOptCol(filenameCol),
+      captionCol: parseOptCol(captionCol),
+      gs1Domain,
+      gs1GtinCol: Math.min(Math.max(0, gs1GtinCol), Math.max(0, parsed.headers.length - 1)),
+      gs1CpvCol: parseOptCol(gs1CpvCol),
+      gs1LotCol: parseOptCol(gs1LotCol),
+      gs1SerialCol: parseOptCol(gs1SerialCol),
+      gs1ExpiryCol: parseOptCol(gs1ExpiryCol),
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      mode,
+      payloadCol,
+      filenameCol,
+      captionCol,
+      gs1Domain,
+      gs1GtinCol,
+      gs1CpvCol,
+      gs1LotCol,
+      gs1SerialCol,
+      gs1ExpiryCol,
+      parsed.headers.length,
+    ],
+  );
+
+  const samplePreview = useMemo(
+    () => resolveBatchSampleRow(parsed.rows, mapping, sampleRowIndex),
+    [parsed.rows, mapping, sampleRowIndex],
+  );
+
+  useEffect(() => {
+    onPreviewChange?.(samplePreview);
+  }, [onPreviewChange, samplePreview]);
+
   const loadDemo = (kind: "raw" | "gs1") => {
     setHasHeader(true);
     setResults(null);
+    onSampleRowIndexChange?.(0);
     if (kind === "gs1") {
       setMode("gs1");
       setRawText(DEMO_GS1_CSV);
@@ -125,6 +176,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
     reader.onload = () => {
       setRawText(String(reader.result ?? ""));
       setResults(null);
+      onSampleRowIndexChange?.(0);
       toast("success", `Loaded ${file.name}`);
     };
     reader.onerror = () => toast("error", "Couldn't read that CSV file");
@@ -138,19 +190,6 @@ export function BatchPanel({ style }: { style: StyleState }) {
     setRunning(true);
     setResults(null);
     setProgress({ done: 0, total: parsed.rows.length });
-
-    const mapping: BatchMapping = {
-      mode,
-      payloadCol: clampedCol(payloadCol),
-      filenameCol: parseOptCol(filenameCol),
-      captionCol: parseOptCol(captionCol),
-      gs1Domain,
-      gs1GtinCol: clampedCol(gs1GtinCol),
-      gs1CpvCol: parseOptCol(gs1CpvCol),
-      gs1LotCol: parseOptCol(gs1LotCol),
-      gs1SerialCol: parseOptCol(gs1SerialCol),
-      gs1ExpiryCol: parseOptCol(gs1ExpiryCol),
-    };
 
     try {
       const { zip, results: rowResults } = await generateBatchZip(parsed.rows, mapping, style, {
@@ -271,7 +310,7 @@ export function BatchPanel({ style }: { style: StyleState }) {
 
         {parsed.headers.length > 0 && (
           <div className="mt-5 space-y-4 rounded-[12px] border-[1.5px] border-line bg-surface2/50 p-4">
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-3">
               <div>
                 <span id={payloadModeId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
                   Payload mode

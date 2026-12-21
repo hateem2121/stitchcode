@@ -173,6 +173,70 @@ interface BatchRunOptions {
   onProgress?: (done: number, total: number) => void;
 }
 
+export interface BatchPreviewSnapshot {
+  hasRows: boolean;
+  rowIndex: number;
+  totalRows: number;
+  filename: string;
+  payload: string;
+  captionOverride: string;
+  error: string | null;
+}
+
+export function resolveBatchSampleRow(
+  rows: string[][],
+  mapping: BatchMapping,
+  requestedIndex: number,
+): BatchPreviewSnapshot {
+  const totalRows = rows.length;
+  if (totalRows === 0) {
+    return {
+      hasRows: false,
+      rowIndex: 0,
+      totalRows: 0,
+      filename: "",
+      payload: "",
+      captionOverride: "",
+      error: null,
+    };
+  }
+
+  const rowIndex = Math.min(Math.max(0, requestedIndex), totalRows - 1);
+  const row = rows[rowIndex];
+  const rawName =
+    mapping.filenameCol !== null && mapping.filenameCol !== undefined
+      ? (row[mapping.filenameCol] ?? "")
+      : "";
+  const filename = sanitizeFilename(rawName, rowIndex + 1);
+  const captionOverride =
+    mapping.captionCol !== null && mapping.captionCol !== undefined
+      ? (row[mapping.captionCol] ?? "").trim()
+      : "";
+  const resolved = resolveRowPayload(row, mapping);
+
+  if (!resolved.ok) {
+    return {
+      hasRows: true,
+      rowIndex,
+      totalRows,
+      filename,
+      payload: "",
+      captionOverride,
+      error: resolved.error,
+    };
+  }
+
+  return {
+    hasRows: true,
+    rowIndex,
+    totalRows,
+    filename,
+    payload: resolved.payload,
+    captionOverride,
+    error: null,
+  };
+}
+
 export function resolveRowPayload(row: string[], mapping: BatchMapping): { ok: true; payload: string } | { ok: false; error: string } {
   if (mapping.mode === "gs1") {
     const gs1 = {
