@@ -526,8 +526,6 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
       matches: query.includes("prefers-reduced-motion"),
       media: query,
       onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
       dispatchEvent: () => true,

@@ -231,8 +231,6 @@ describe("App component & progressive disclosure", () => {
       },
       media: query,
       onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
       addEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
         if (typeof cb === "function") listeners.add(cb as (e: MediaQueryListEvent) => void);
       },
@@ -356,8 +354,6 @@ describe("App component & progressive disclosure", () => {
       },
       media: query,
       onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
       addEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
         if (typeof cb === "function") listeners.add(cb as (e: MediaQueryListEvent) => void);
       },
@@ -407,8 +403,6 @@ describe("App component & progressive disclosure", () => {
       matches: query.includes("prefers-reduced-motion"),
       media: query,
       onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
       dispatchEvent: () => true,
