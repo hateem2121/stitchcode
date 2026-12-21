@@ -442,4 +442,125 @@ test.describe("StitchCode Studio E2E", () => {
     expect(guards.consoleErrors).toEqual([]);
     expect(guards.pageErrors).toEqual([]);
   });
+
+  test("keeps vCard rows, card header, Export format, and GS1 mapping grids clean at 320x568 and 1024x768", async ({
+    page,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.goto("/");
+    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+    // Switch to vCard and load sample contact values
+    await page.getByRole("tab", { name: /Card/i }).click();
+    await page.getByRole("button", { name: /My card/i }).click();
+
+    const headingBox = await page.getByRole("heading", { name: /01 · What it says/i }).boundingBox();
+    const surpriseBox = await page.getByRole("button", { name: /Surprise me!/i }).boundingBox();
+    expect(headingBox).not.toBeNull();
+    expect(surpriseBox).not.toBeNull();
+    // Both header title and Surprise me! button stay single-line (no 45-51px wrapped heights)
+    expect(headingBox!.height).toBeLessThanOrEqual(32);
+    expect(surpriseBox!.height).toBeLessThanOrEqual(34);
+
+    // vCard First name / Last name and Phone / Email stack into full-width single column
+    const firstNameBox = await page.getByLabel("First name").boundingBox();
+    const lastNameBox = await page.getByLabel("Last name").boundingBox();
+    const phoneBox = await page.getByLabel("Phone").boundingBox();
+    const emailBox = await page.getByLabel("Email").boundingBox();
+    expect(firstNameBox).not.toBeNull();
+    expect(lastNameBox).not.toBeNull();
+    expect(phoneBox).not.toBeNull();
+    expect(emailBox).not.toBeNull();
+
+    expect(lastNameBox!.y).toBeGreaterThanOrEqual(firstNameBox!.y + firstNameBox!.height);
+    expect(emailBox!.y).toBeGreaterThanOrEqual(phoneBox!.y + phoneBox!.height);
+    expect(Math.abs(firstNameBox!.width - lastNameBox!.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs(phoneBox!.width - emailBox!.width)).toBeLessThanOrEqual(1);
+    expect(phoneBox!.width).toBeGreaterThanOrEqual(200);
+    expect(emailBox!.width).toBeGreaterThanOrEqual(200);
+
+    // Unlock Print Pro -> Batch CSV -> load demo and verify balanced 3+2 Export format wrap at 320px
+    await page.getByRole("radio", { name: "Print Pro", exact: true }).click();
+    await page.getByRole("radio", { name: "Batch CSV", exact: true }).click();
+    await page.getByRole("button", { name: /Load 3-row demo/i }).click();
+    await expect(page.getByText(/3 rows ready/i)).toBeVisible();
+
+    const exportGroup = page.getByRole("radiogroup", { name: "Export format" });
+    const mobileExportRows = await exportGroup.evaluate((group) => {
+      const buttons = Array.from(group.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+      const rows = new Map<number, string[]>();
+      for (const btn of buttons) {
+        const yBucket = Math.round(btn.getBoundingClientRect().top / 6);
+        const list = rows.get(yBucket) ?? [];
+        list.push(btn.textContent?.trim() ?? "");
+        rows.set(yBucket, list);
+      }
+      return Array.from(rows.entries())
+        .sort((a, b) => a[0] - b[0])
+        .map(([, labels]) => labels);
+    });
+    expect(mobileExportRows).toEqual([
+      ["SVG", "PNG", "PDF"],
+      ["EPS", "SVG+PNG"],
+    ]);
+
+    // Resize to 1024x768: Export format returns to a single row, GS1 selects stay 2 columns & bottom-aligned
+    await page.setViewportSize({ width: 1024, height: 768 });
+
+    const desktopExportRows = await exportGroup.evaluate((group) => {
+      const buttons = Array.from(group.querySelectorAll<HTMLButtonElement>('[role="radio"]'));
+      const tops = new Set(buttons.map((b) => Math.round(b.getBoundingClientRect().top / 6)));
+      return tops.size;
+    });
+    expect(desktopExportRows).toBe(1);
+
+    await page.getByRole("radio", { name: "GS1 Digital Link", exact: true }).click();
+    const gs1Labels = [
+      "Product barcode (GTIN)",
+      "Product variant",
+      "Batch or lot",
+      "Serial number",
+      "Expiry date",
+      "Filename",
+      "Caption override",
+    ];
+    const gs1Boxes = await Promise.all(
+      gs1Labels.map(async (label) => ({
+        label,
+        box: await page.getByRole("combobox", { name: label }).boundingBox(),
+      })),
+    );
+    for (const { label, box } of gs1Boxes) {
+      expect(box, `${label} bounding box`).not.toBeNull();
+      expect(box!.height, `${label} stays single-line`).toBeLessThanOrEqual(42);
+      expect(box!.width, `${label} width at 1024px`).toBeGreaterThanOrEqual(180);
+    }
+
+    const uniqueCols = new Set(gs1Boxes.map(({ box }) => Math.round(box!.x / 10)));
+    expect(uniqueCols.size).toBe(2);
+
+    // First row triggers are bottom-aligned even if "Product barcode (GTIN)" wraps
+    expect(
+      Math.abs(
+        gs1Boxes[0].box!.y +
+          gs1Boxes[0].box!.height -
+          (gs1Boxes[1].box!.y + gs1Boxes[1].box!.height),
+      ),
+    ).toBeLessThanOrEqual(1.5);
+
+    // Long CSV column headers truncate cleanly without distorting select pill height
+    const csvTextarea = page.locator("#batch textarea");
+    await csvTextarea.fill(
+      "very_long_gs1_product_barcode_gtin_column_header_for_truncation_check,variant_col\n9506000134352,AW26",
+    );
+    const longGtinBox = await page.getByRole("combobox", { name: "Product barcode (GTIN)" }).boundingBox();
+    expect(longGtinBox).not.toBeNull();
+    expect(longGtinBox!.height).toBeLessThanOrEqual(42);
+
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
 });

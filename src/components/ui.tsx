@@ -376,6 +376,7 @@ export function Seg<T extends string>({
   };
 
   const compactWrap = options.length > 3;
+  const balancedFive = options.length === 5;
 
   return (
     <div
@@ -402,9 +403,11 @@ export function Seg<T extends string>({
             title={o.title}
             onClick={() => onChange(o.value)}
             className={`relative min-w-0 rounded-full py-1.5 font-extrabold uppercase leading-tight tracking-[0.04em] transition-colors sm:flex-1 sm:px-2 sm:text-[11.5px] sm:tracking-[0.05em] ${
-              compactWrap
-                ? "flex-auto px-2 text-[10.5px]"
-                : "flex-1 px-2 text-[11px]"
+              balancedFive
+                ? "flex-[1_0_30%] px-2 text-[10.5px]"
+                : compactWrap
+                  ? "flex-auto px-2 text-[10.5px]"
+                  : "flex-1 px-2 text-[11px]"
             } ${
               active ? "text-bg" : "text-ink-dim hover:text-ink"
             }`}
@@ -974,15 +977,17 @@ export function SelectField<T extends string>({
   tip?: string;
 }) {
   return (
-    <div>
+    <div className="min-w-0">
       <span className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
         {label}
         {tip && <Tip text={tip} label={label} />}
       </span>
       <RadixSelect.Root value={value} onValueChange={(v) => onChange(v as T)}>
-        <RadixSelect.Trigger aria-label={label} className="flex w-full items-center justify-between gap-2 rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-2 text-[12.5px] font-bold text-ink shadow-brutal-sm transition-shadow hover:shadow-brutal data-[state=open]:shadow-brutal">
-          <RadixSelect.Value />
-          <RadixSelect.Icon>
+        <RadixSelect.Trigger aria-label={label} className="flex w-full min-w-0 items-center justify-between gap-2 rounded-full border-[1.5px] border-ink bg-surface px-3.5 py-2 text-left text-[12.5px] font-bold text-ink shadow-brutal-sm transition-shadow hover:shadow-brutal data-[state=open]:shadow-brutal">
+          <span className="min-w-0 truncate">
+            <RadixSelect.Value />
+          </span>
+          <RadixSelect.Icon className="shrink-0">
             <ChevronDown size={14} className="text-ink-dim" />
           </RadixSelect.Icon>
         </RadixSelect.Trigger>

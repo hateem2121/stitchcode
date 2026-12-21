@@ -519,4 +519,34 @@ describe("ContentForms component", () => {
     const textarea = screen.getByPlaceholderText("Type anything you want people to read when they scan…");
     expect(textarea.className).not.toContain("outline-none");
   });
+
+  it("uses responsive single-column-first vCard grids and a wrapping card header with single-line Surprise me!", () => {
+    render(
+      <ToastProvider>
+        <ContentForms type="vcard" setType={setType} forms={forms} patch={patch} proMode />
+      </ToastProvider>,
+    );
+
+    const heading = screen.getByRole("heading", { name: /01 · What it says/i });
+    expect(heading.parentElement?.className).toContain("flex-wrap");
+
+    const surpriseBtn = screen.getByRole("button", { name: /Surprise me!/i });
+    expect(surpriseBtn.className).toContain("shrink-0");
+    expect(surpriseBtn.className).toContain("whitespace-nowrap");
+
+    const statusBadge = screen.getByText(/checked as you type/i);
+    expect(statusBadge.className).toContain("max-sm:hidden");
+
+    const firstNameGrid = screen.getByLabelText("First name").closest("div.grid");
+    const lastNameGrid = screen.getByLabelText("Last name").closest("div.grid");
+    expect(firstNameGrid).toBe(lastNameGrid);
+    expect(firstNameGrid?.className).toContain("grid-cols-1");
+    expect(firstNameGrid?.className).toContain("sm:grid-cols-2");
+
+    const phoneGrid = screen.getByLabelText("Phone").closest("div.grid");
+    const emailGrid = screen.getByLabelText("Email").closest("div.grid");
+    expect(phoneGrid).toBe(emailGrid);
+    expect(phoneGrid?.className).toContain("grid-cols-1");
+    expect(phoneGrid?.className).toContain("sm:grid-cols-2");
+  });
 });

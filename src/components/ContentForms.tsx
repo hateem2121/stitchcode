@@ -224,7 +224,7 @@ export function ContentForms({
   return (
     <IndustrialCard id="content" stripe="var(--t-accent2)">
       <div className="p-5">
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <h2 className="font-display text-[17px] font-black tracking-tight text-ink">
             01 · What it says
           </h2>
@@ -232,7 +232,7 @@ export function ContentForms({
             <button
               type="button"
               onClick={surprise}
-              className="inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-accent px-3 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.05] hover:rotate-[-2deg] active:scale-95"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border-[1.5px] border-ink bg-accent px-3 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.05] hover:rotate-[-2deg] active:scale-95"
             >
               <Dice5 size={13} /> Surprise me!
             </button>
@@ -393,7 +393,7 @@ export function ContentForms({
 
             {type === "vcard" && (
               <>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <TextInput
                     label="First name"
                     value={forms.vcard.firstName}
@@ -428,7 +428,7 @@ export function ContentForms({
                   onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, title: v } }))}
                   placeholder="Chief Algorithm Officer"
                 />
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <TextInput
                     label="Phone"
                     type="tel"

@@ -381,7 +381,7 @@ export function BatchPanel({
                   }
                   placeholder="id.example.com"
                 />
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
                   <SelectField
                     label="Product barcode (GTIN)"
                     value={String(clampedCol(gs1GtinCol))}

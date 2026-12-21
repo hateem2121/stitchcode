@@ -165,6 +165,52 @@ describe("Seg component", () => {
     fireEvent.keyDown(group, { key: "Home" });
     expect(onChange).toHaveBeenLastCalledWith("square");
   });
+
+  it("uses balanced 3+2 wrap sizing for five-option Seg controls without changing four-option Seg controls", () => {
+    const onChange = vi.fn();
+    const { rerender } = render(
+      <Seg
+        aria-label="Export format"
+        value="svg"
+        onChange={onChange}
+        options={[
+          { value: "svg", label: "SVG" },
+          { value: "png", label: "PNG" },
+          { value: "pdf", label: "PDF" },
+          { value: "eps", label: "EPS" },
+          { value: "svg+png", label: "SVG+PNG" },
+        ]}
+      />,
+    );
+
+    const group = screen.getByRole("radiogroup", { name: "Export format" });
+    expect(group.className).toContain("flex-wrap");
+    expect(group.className).toContain("sm:flex-nowrap");
+
+    for (const radio of screen.getAllByRole("radio")) {
+      expect(radio.className).toContain("flex-[1_0_30%]");
+      expect(radio.className).toContain("sm:flex-1");
+    }
+
+    rerender(
+      <Seg
+        aria-label="Frame style"
+        value="none"
+        onChange={onChange}
+        options={[
+          { value: "none", label: "None" },
+          { value: "bottom", label: "Bottom" },
+          { value: "top", label: "Top" },
+          { value: "box", label: "Box" },
+        ]}
+      />,
+    );
+
+    for (const radio of screen.getAllByRole("radio")) {
+      expect(radio.className).toContain("flex-auto");
+      expect(radio.className).not.toContain("flex-[1_0_30%]");
+    }
+  });
 });
 
 describe("Accessible UI primitives", () => {
