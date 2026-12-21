@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PreviewPanel } from "./PreviewPanel";
 import { DEFAULT_STYLE } from "../lib/style";
@@ -564,5 +564,292 @@ describe("PreviewPanel component", () => {
     fireEvent.keyDown(mmInput, { key: "Enter" });
     expect(currentStyle.pdfWidthMm).toBe(300);
     expect(mmInput.value).toBe("300");
+  });
+
+  it("portals the loupe lens to document.body with fixed viewport clamping while keeping .scan-sweep overflow-hidden", async () => {
+    const user = userEvent.setup();
+    const origW = window.innerWidth;
+    const origH = window.innerHeight;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 320 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 568 });
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+
+    try {
+      const { container } = render(
+        <ToastProvider>
+          <PreviewPanel
+            payload="https://stitchcode.run"
+            matrix={matrix}
+            style={DEFAULT_STYLE}
+            filenameBase="stitchcode-test"
+            logoGrid={null}
+            logoN={0}
+            onAutoFix={onAutoFix}
+          />
+        </ToastProvider>,
+      );
+
+      const stage = container.querySelector(".scan-sweep") as HTMLElement;
+      expect(stage).toHaveClass("overflow-hidden");
+
+      const qrImg = screen.getByRole("img", { name: /Live QR code preview/i });
+      vi.spyOn(qrImg, "getBoundingClientRect").mockReturnValue({
+        left: 110,
+        top: 380,
+        right: 306,
+        bottom: 576,
+        width: 196,
+        height: 196,
+        x: 110,
+        y: 380,
+        toJSON: () => ({}),
+      });
+
+      await user.click(screen.getByRole("button", { name: /Magnify QR code/i }));
+      const lens = screen.getByTestId("qr-loupe-lens");
+
+      // Portaled directly to document.body, outside .scan-sweep
+      expect(lens.parentElement).toBe(document.body);
+      expect(stage.contains(lens)).toBe(false);
+      expect(lens).toHaveClass("fixed", "left-0", "top-0");
+
+      // Initial toggle centers on QR (anchor = 208, 478 -> top-left = 142, 412)
+      expect(lens.style.transform).toBe("translate3d(142px, 412px, 0px)");
+      expect(lens.style.background).not.toBe("");
+
+      // Pointer near bottom-right corner clamps to [8, 320 - 132 - 8 = 180] and [8, 568 - 132 - 8 = 428]
+      fireEvent.pointerDown(qrImg, { clientX: 300, clientY: 560, pointerType: "mouse" });
+      expect(lens.style.transform).toBe("translate3d(180px, 428px, 0px)");
+
+      // Pointer near top-left clamps to 8px margin when scope is near (0, 0)
+      vi.spyOn(qrImg, "getBoundingClientRect").mockReturnValue({
+        left: 10,
+        top: 10,
+        right: 206,
+        bottom: 206,
+        width: 196,
+        height: 196,
+        x: 10,
+        y: 10,
+        toJSON: () => ({}),
+      });
+      fireEvent.pointerMove(qrImg, { clientX: 20, clientY: 20, pointerType: "pen" });
+      expect(lens.style.transform).toBe("translate3d(8px, 8px, 0px)");
+    } finally {
+      rafSpy.mockRestore();
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: origW });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: origH });
+    }
+  });
+
+  it("lifts touch loupe by 76px above fingertip, flips below near top viewport margin, and keeps zero offset for mouse/pen", async () => {
+    const user = userEvent.setup();
+    const origW = window.innerWidth;
+    const origH = window.innerHeight;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 844 });
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+
+    try {
+      render(
+        <ToastProvider>
+          <PreviewPanel
+            payload="https://stitchcode.run"
+            matrix={matrix}
+            style={DEFAULT_STYLE}
+            filenameBase="stitchcode-test"
+            logoGrid={null}
+            logoN={0}
+            onAutoFix={onAutoFix}
+          />
+        </ToastProvider>,
+      );
+
+      const qrImg = screen.getByRole("img", { name: /Live QR code preview/i });
+      vi.spyOn(qrImg, "getBoundingClientRect").mockReturnValue({
+        left: 97,
+        top: 60,
+        right: 293,
+        bottom: 256,
+        width: 196,
+        height: 196,
+        x: 97,
+        y: 60,
+        toJSON: () => ({}),
+      });
+
+      await user.click(screen.getByRole("button", { name: /Magnify QR code/i }));
+      const lens = screen.getByTestId("qr-loupe-lens");
+
+      // Touch in lower part of QR (clientY=220): liftedTop = 220 - 76 - 66 = 78 (>= 8)
+      fireEvent.pointerDown(qrImg, { clientX: 195, clientY: 220, pointerType: "touch" });
+      expect(lens.style.transform).toBe("translate3d(129px, 78px, 0px)");
+
+      // Touch near top of viewport (clientY=100): liftedTop = 100 - 76 - 66 = -42 (< 8) -> flips below: 100 + 76 - 66 = 110
+      fireEvent.pointerMove(qrImg, { clientX: 195, clientY: 100, pointerType: "touch" });
+      expect(lens.style.transform).toBe("translate3d(129px, 110px, 0px)");
+
+      // Mouse at same point has zero vertical offset: 100 - 66 = 34
+      fireEvent.pointerMove(qrImg, { clientX: 195, clientY: 100, pointerType: "mouse" });
+      expect(lens.style.transform).toBe("translate3d(129px, 34px, 0px)");
+
+      // Pen at same point has zero vertical offset: 100 - 66 = 34
+      fireEvent.pointerMove(qrImg, { clientX: 195, clientY: 100, pointerType: "pen" });
+      expect(lens.style.transform).toBe("translate3d(129px, 34px, 0px)");
+    } finally {
+      rafSpy.mockRestore();
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: origW });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: origH });
+    }
+  });
+
+  it("recalculates fixed loupe position on scroll/resize and hides when QR scope scrolls out of viewport", async () => {
+    const user = userEvent.setup();
+    const origW = window.innerWidth;
+    const origH = window.innerHeight;
+    Object.defineProperty(window, "innerWidth", { configurable: true, value: 1280 });
+    Object.defineProperty(window, "innerHeight", { configurable: true, value: 800 });
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+
+    try {
+      render(
+        <ToastProvider>
+          <PreviewPanel
+            payload="https://stitchcode.run"
+            matrix={matrix}
+            style={DEFAULT_STYLE}
+            filenameBase="stitchcode-test"
+            logoGrid={null}
+            logoN={0}
+            onAutoFix={onAutoFix}
+          />
+        </ToastProvider>,
+      );
+
+      const qrImg = screen.getByRole("img", { name: /Live QR code preview/i });
+      let currentRect = {
+        left: 800,
+        top: 200,
+        right: 996,
+        bottom: 396,
+        width: 196,
+        height: 196,
+        x: 800,
+        y: 200,
+        toJSON: () => ({}),
+      };
+      vi.spyOn(qrImg, "getBoundingClientRect").mockImplementation(() => currentRect);
+
+      await user.click(screen.getByRole("button", { name: /Magnify QR code/i }));
+      const lens = screen.getByTestId("qr-loupe-lens");
+      // Center of QR: (898, 298) -> top-left: (832, 232)
+      expect(lens.style.transform).toBe("translate3d(832px, 232px, 0px)");
+
+      // Scroll shifts scope upward by 100px
+      currentRect = { ...currentRect, top: 100, bottom: 296, y: 100 };
+      fireEvent.scroll(window);
+      expect(screen.getByTestId("qr-loupe-lens").style.transform).toBe("translate3d(832px, 132px, 0px)");
+
+      // Scroll pushes scope completely above viewport -> portal hides
+      currentRect = { ...currentRect, top: -250, bottom: -54, y: -250 };
+      fireEvent.scroll(window);
+      expect(screen.queryByTestId("qr-loupe-lens")).not.toBeInTheDocument();
+
+      // Scroll brings scope back into viewport -> portal reappears
+      currentRect = { ...currentRect, top: 150, bottom: 346, y: 150 };
+      fireEvent.scroll(window);
+      expect(screen.getByTestId("qr-loupe-lens").style.transform).toBe("translate3d(832px, 182px, 0px)");
+    } finally {
+      rafSpy.mockRestore();
+      Object.defineProperty(window, "innerWidth", { configurable: true, value: origW });
+      Object.defineProperty(window, "innerHeight", { configurable: true, value: origH });
+    }
+  });
+
+  it("subscribes to (pointer: fine) media query changes and updates hover hint and mouse hover magnification live", () => {
+    const origMatchMedia = window.matchMedia;
+    let matches = false;
+    const listeners = new Set<(e: MediaQueryListEvent) => void>();
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(pointer: fine)" ? matches : false,
+      media: query,
+      onchange: null,
+      addEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) => {
+        if (query === "(pointer: fine)") listeners.add(cb);
+      },
+      removeEventListener: (_type: string, cb: (e: MediaQueryListEvent) => void) => {
+        if (query === "(pointer: fine)") listeners.delete(cb);
+      },
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      render(
+        <ToastProvider>
+          <PreviewPanel
+            payload="https://stitchcode.run"
+            matrix={matrix}
+            style={DEFAULT_STYLE}
+            filenameBase="stitchcode-test"
+            logoGrid={null}
+            logoN={0}
+            onAutoFix={onAutoFix}
+          />
+        </ToastProvider>,
+      );
+
+      const qrImg = screen.getByRole("img", { name: /Live QR code preview/i });
+      vi.spyOn(qrImg, "getBoundingClientRect").mockReturnValue({
+        left: 100,
+        top: 100,
+        right: 296,
+        bottom: 296,
+        width: 196,
+        height: 196,
+        x: 100,
+        y: 100,
+        toJSON: () => ({}),
+      });
+
+      // Initially coarse pointer: no hover hint and mouse hover does not open loupe
+      expect(screen.queryByText("hover to magnify")).not.toBeInTheDocument();
+      fireEvent.pointerMove(qrImg, { clientX: 150, clientY: 150, pointerType: "mouse" });
+      expect(screen.queryByTestId("qr-loupe-lens")).not.toBeInTheDocument();
+
+      // Hybrid device connects a fine pointer (mouse/trackpad)
+      matches = true;
+      act(() => {
+        for (const cb of listeners) {
+          cb({ matches: true, media: "(pointer: fine)" } as MediaQueryListEvent);
+        }
+      });
+
+      expect(screen.getByText("hover to magnify")).toBeInTheDocument();
+      fireEvent.pointerMove(qrImg, { clientX: 150, clientY: 150, pointerType: "mouse" });
+      expect(screen.getByTestId("qr-loupe-lens")).toBeInTheDocument();
+
+      // Leaving hides hover loupe
+      fireEvent.pointerLeave(qrImg);
+      expect(screen.queryByTestId("qr-loupe-lens")).not.toBeInTheDocument();
+    } finally {
+      rafSpy.mockRestore();
+      window.matchMedia = origMatchMedia;
+    }
   });
 });

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { Dialog as RadixDialog } from "radix-ui";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
 import {
@@ -47,6 +48,46 @@ import {
 import { ClampedNumberInput, IndustrialCard, PassFail, Pill, SpecCell, Tele, useToast } from "./ui";
 
 const LOUPE_ZOOM = 3.2;
+const LOUPE_SIZE = 132;
+const LOUPE_RADIUS = LOUPE_SIZE / 2;
+const LOUPE_VIEWPORT_MARGIN = 8;
+const LOUPE_TOUCH_OFFSET_Y = 76;
+
+type LensState = {
+  x: number;
+  y: number;
+  w: number;
+  fixedX: number;
+  fixedY: number;
+  isTouch: boolean;
+  outOfView: boolean;
+};
+
+function computeFixedLensPosition(
+  anchorX: number,
+  anchorY: number,
+  isTouch: boolean,
+  viewportWidth: number,
+  viewportHeight: number,
+): { fixedX: number; fixedY: number } {
+  const maxLeft = Math.max(LOUPE_VIEWPORT_MARGIN, viewportWidth - LOUPE_SIZE - LOUPE_VIEWPORT_MARGIN);
+  const maxTop = Math.max(LOUPE_VIEWPORT_MARGIN, viewportHeight - LOUPE_SIZE - LOUPE_VIEWPORT_MARGIN);
+
+  const rawLeft = anchorX - LOUPE_RADIUS;
+  let rawTop = anchorY - LOUPE_RADIUS;
+  if (isTouch) {
+    const liftedTop = anchorY - LOUPE_TOUCH_OFFSET_Y - LOUPE_RADIUS;
+    rawTop =
+      liftedTop < LOUPE_VIEWPORT_MARGIN
+        ? anchorY + LOUPE_TOUCH_OFFSET_Y - LOUPE_RADIUS
+        : liftedTop;
+  }
+
+  return {
+    fixedX: Math.max(LOUPE_VIEWPORT_MARGIN, Math.min(maxLeft, rawLeft)),
+    fixedY: Math.max(LOUPE_VIEWPORT_MARGIN, Math.min(maxTop, rawTop)),
+  };
+}
 
 export interface BatchPreviewContext {
   hasRows: boolean;
@@ -152,28 +193,110 @@ export function PreviewPanel({
 
   /* print-shop loupe: magnify the squares under the cursor or via tap-to-zoom toggle */
   const [loupeOn, setLoupeOn] = useState(false);
-  const [lens, setLens] = useState<{ x: number; y: number; w: number } | null>(null);
+  const [lens, setLens] = useState<LensState | null>(null);
   const scopeRef = useRef<HTMLDivElement>(null);
+  const scrollBodyRef = useRef<HTMLDivElement>(null);
   const lensRaf = useRef(0);
-  const finePointer = useMemo(
-    () => typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches,
-    [],
+  const [finePointer, setFinePointer] = useState(
+    () =>
+      typeof window !== "undefined" &&
+      typeof window.matchMedia === "function" &&
+      window.matchMedia("(pointer: fine)").matches,
   );
-  const positionLens = (el: HTMLDivElement, clientX: number, clientY: number) => {
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mql = window.matchMedia("(pointer: fine)");
+    const onChange = (e: MediaQueryListEvent) => setFinePointer(e.matches);
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", onChange);
+      return () => mql.removeEventListener("change", onChange);
+    }
+    if (typeof mql.addListener === "function") {
+      mql.addListener(onChange);
+      return () => mql.removeListener(onChange);
+    }
+  }, []);
+  useEffect(() => () => cancelAnimationFrame(lensRaf.current), []);
+
+  const hasLens = lens !== null;
+  useEffect(() => {
+    if (!hasLens || typeof window === "undefined") return;
+    let raf = 0;
+    const syncFixedPosition = () => {
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const el = scopeRef.current;
+        if (!el) return;
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return;
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        const sbRect = scrollBodyRef.current?.getBoundingClientRect();
+        const clippedByScrollBody =
+          Boolean(sbRect && sbRect.height > 0) &&
+          (r.bottom <= sbRect!.top || r.top >= sbRect!.bottom);
+        const outOfView =
+          r.bottom <= 0 || r.top >= vh || r.right <= 0 || r.left >= vw || clippedByScrollBody;
+        setLens((prev) => {
+          if (!prev) return prev;
+          const x = Math.max(0, Math.min(r.width, prev.x));
+          const y = Math.max(0, Math.min(r.height, prev.y));
+          const { fixedX, fixedY } = computeFixedLensPosition(
+            r.left + x,
+            r.top + y,
+            prev.isTouch,
+            vw,
+            vh,
+          );
+          if (
+            prev.x === x &&
+            prev.y === y &&
+            prev.w === r.width &&
+            prev.fixedX === fixedX &&
+            prev.fixedY === fixedY &&
+            prev.outOfView === outOfView
+          ) {
+            return prev;
+          }
+          return { ...prev, x, y, w: r.width, fixedX, fixedY, outOfView };
+        });
+      });
+    };
+    window.addEventListener("scroll", syncFixedPosition, { capture: true, passive: true });
+    window.addEventListener("resize", syncFixedPosition, { passive: true });
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("scroll", syncFixedPosition, true);
+      window.removeEventListener("resize", syncFixedPosition);
+    };
+  }, [hasLens]);
+
+  const positionLens = (
+    el: HTMLDivElement,
+    clientX: number,
+    clientY: number,
+    pointerType: string,
+  ) => {
     const r = el.getBoundingClientRect();
     if (r.width <= 0 || r.height <= 0) return;
     const x = Math.max(0, Math.min(r.width, clientX - r.left));
     const y = Math.max(0, Math.min(r.height, clientY - r.top));
+    const isTouch = pointerType === "touch";
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
+    const vh = typeof window !== "undefined" ? window.innerHeight : 768;
+    const { fixedX, fixedY } = computeFixedLensPosition(r.left + x, r.top + y, isTouch, vw, vh);
     cancelAnimationFrame(lensRaf.current);
-    lensRaf.current = requestAnimationFrame(() => setLens({ x, y, w: r.width }));
+    lensRaf.current = requestAnimationFrame(() =>
+      setLens({ x, y, w: r.width, fixedX, fixedY, isTouch, outOfView: false }),
+    );
   };
   const onScopeDown = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!loupeOn) return;
-    positionLens(e.currentTarget, e.clientX, e.clientY);
+    positionLens(e.currentTarget, e.clientX, e.clientY, e.pointerType);
   };
   const onScopeMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!loupeOn && !(finePointer && e.pointerType === "mouse")) return;
-    positionLens(e.currentTarget, e.clientX, e.clientY);
+    positionLens(e.currentTarget, e.clientX, e.clientY, e.pointerType);
   };
   const onScopeLeave = () => {
     if (loupeOn) return;
@@ -188,14 +311,27 @@ export function PreviewPanel({
       return;
     }
     setLoupeOn(true);
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
+    const vh = typeof window !== "undefined" ? window.innerHeight : 768;
     const el = scopeRef.current;
     if (el) {
       const r = el.getBoundingClientRect();
-      const w = r.width || 240;
-      const h = r.height || w;
-      setLens({ x: w / 2, y: h / 2, w });
+      const hasRect = r.width > 0 && r.height > 0;
+      const w = hasRect ? r.width : 240;
+      const h = hasRect ? r.height : w;
+      const x = w / 2;
+      const y = h / 2;
+      const { fixedX, fixedY } = computeFixedLensPosition(
+        hasRect ? r.left + x : x,
+        hasRect ? r.top + y : y,
+        false,
+        vw,
+        vh,
+      );
+      setLens({ x, y, w, fixedX, fixedY, isTouch: false, outOfView: false });
     } else {
-      setLens({ x: 120, y: 120, w: 240 });
+      const { fixedX, fixedY } = computeFixedLensPosition(120, 120, false, vw, vh);
+      setLens({ x: 120, y: 120, w: 240, fixedX, fixedY, isTouch: false, outOfView: false });
     }
   };
   const showCheckerboard = style.transparentBg && substrate === "white";
@@ -425,6 +561,7 @@ export function PreviewPanel({
 
         {/* internally scrollable middle body */}
         <div
+          ref={scrollBodyRef}
           data-testid="preview-scroll-body"
           className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3"
         >
@@ -492,35 +629,40 @@ export function PreviewPanel({
                 onPointerMove={onScopeMove}
                 onPointerLeave={onScopeLeave}
               />
-              {lens && (
-                <div
-                  data-testid="qr-loupe-lens"
-                  className={`pointer-events-none absolute left-0 top-0 z-20 h-[132px] w-[132px] overflow-hidden rounded-full border-[1.5px] border-ink shadow-brutal ${
-                    showCheckerboard ? "bg-checkerboard" : ""
-                  }`}
-                  style={
-                    showCheckerboard
-                      ? { transform: `translate3d(${lens.x - 66}px, ${lens.y - 66}px, 0)` }
-                      : {
-                          transform: `translate3d(${lens.x - 66}px, ${lens.y - 66}px, 0)`,
-                          background: sub.color,
-                        }
-                  }
-                  aria-hidden
-                >
+              {lens &&
+                !lens.outOfView &&
+                typeof document !== "undefined" &&
+                document.body &&
+                createPortal(
                   <div
-                    className="qr-live absolute left-0 top-0"
-                    style={{
-                      width: lens.w * LOUPE_ZOOM,
-                      maxWidth: "none",
-                      transform: `translate3d(${66 - lens.x * LOUPE_ZOOM}px, ${66 - lens.y * LOUPE_ZOOM}px, 0)`,
-                    }}
-                    dangerouslySetInnerHTML={{ __html: printed }}
-                  />
-                  <span className="absolute left-1/2 top-1/2 h-[15px] w-[1.5px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
-                  <span className="absolute left-1/2 top-1/2 h-[1.5px] w-[15px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
-                </div>
-              )}
+                    data-testid="qr-loupe-lens"
+                    className={`pointer-events-none fixed left-0 top-0 z-60 h-[132px] w-[132px] overflow-hidden rounded-full border-[1.5px] border-ink shadow-brutal ${
+                      showCheckerboard ? "bg-checkerboard" : ""
+                    }`}
+                    style={
+                      showCheckerboard
+                        ? { transform: `translate3d(${lens.fixedX}px, ${lens.fixedY}px, 0)` }
+                        : {
+                            transform: `translate3d(${lens.fixedX}px, ${lens.fixedY}px, 0)`,
+                            background: sub.color,
+                          }
+                    }
+                    aria-hidden
+                  >
+                    <div
+                      className="qr-live absolute left-0 top-0"
+                      style={{
+                        width: lens.w * LOUPE_ZOOM,
+                        maxWidth: "none",
+                        transform: `translate3d(${LOUPE_RADIUS - lens.x * LOUPE_ZOOM}px, ${LOUPE_RADIUS - lens.y * LOUPE_ZOOM}px, 0)`,
+                      }}
+                      dangerouslySetInnerHTML={{ __html: printed }}
+                    />
+                    <span className="absolute left-1/2 top-1/2 h-[15px] w-[1.5px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
+                    <span className="absolute left-1/2 top-1/2 h-[1.5px] w-[15px] -translate-x-1/2 -translate-y-1/2 bg-accent2" />
+                  </div>,
+                  document.body,
+                )}
               {loupeOn ? (
                 <span className="pointer-events-none absolute -bottom-1 right-0 z-2 rounded bg-surface/85 px-1.5 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim">
                   tap or drag to move
