@@ -18,6 +18,7 @@ import {
   CircleCheck,
   TriangleAlert,
 } from "lucide-react";
+import type { PreviewStatus } from "../lib/payloads";
 import type { QRMatrix } from "../lib/qr";
 import {
   canvasToBlob,
@@ -69,6 +70,8 @@ export function PreviewPanel({
   inlayClamped,
   onAutoFix,
   validationErrors,
+  previewStatus,
+  onRevealRequiredFields,
   proMode = false,
   substrate: externalSubstrate,
   onSubstrateChange,
@@ -86,8 +89,12 @@ export function PreviewPanel({
   inlaySafety?: InlaySafety | null;
   /** true when inlay scale was capped to fit the RS budget */
   inlayClamped?: boolean;
-  /** blocking problems with the current payload (already EC-aware) */
+  /** active blocking problems to display in error state */
   validationErrors?: string[];
+  /** shared tri-state preview status lifted into Workbench */
+  previewStatus?: PreviewStatus;
+  /** marks active tab fields as touched and jumps focus to the first missing field */
+  onRevealRequiredFields?: () => void;
   /** applies safer picture settings when the decode test fails */
   onAutoFix?: () => void;
   /** shows Print Pro vector PDF export controls */
@@ -102,7 +109,9 @@ export function PreviewPanel({
 }) {
   const toast = useToast();
   const hasValidationErrors = Boolean(validationErrors && validationErrors.length > 0);
-  const effectiveMatrix = hasValidationErrors ? null : matrix;
+  const resolvedStatus: PreviewStatus =
+    previewStatus ?? (hasValidationErrors ? "error" : matrix ? "ready" : "empty");
+  const effectiveMatrix = resolvedStatus === "ready" && !hasValidationErrors ? matrix : null;
   const [localSubstrate, setLocalSubstrate] = useState<SubstrateId>("white");
   const substrate = externalSubstrate ?? localSubstrate;
   const setSubstrate = onSubstrateChange ?? setLocalSubstrate;
@@ -352,8 +361,10 @@ export function PreviewPanel({
             <span className="pulse-dot h-2 w-2 rounded-full bg-ok" />
             <h2 className="font-display text-[15px] font-black tracking-tight text-ink">03 · Your QR code</h2>
           </div>
-          {hasValidationErrors ? (
+          {resolvedStatus === "error" ? (
             <Tele tone="danger">fix errors to export</Tele>
+          ) : resolvedStatus === "empty" ? (
+            <Tele tone="neutral">waiting for content</Tele>
           ) : effectiveMatrix && verified ? (
             <Tele tone="ok">✓ ready to scan</Tele>
           ) : effectiveMatrix && !verified ? (
@@ -539,24 +550,37 @@ export function PreviewPanel({
               <span className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-line bg-surface2/80 text-accent2">
                 <ScanLine size={20} />
               </span>
-              {hasValidationErrors ? (
+              {resolvedStatus === "error" ? (
                 <div className="flex flex-col items-center gap-1.5" role="alert">
                   <p className="text-[13px] font-extrabold leading-snug text-ink">
                     {batchContext?.hasRows
                       ? `Fix row ${batchContext.rowIndex + 1} (${batchContext.filename}) to generate this code.`
-                      : "Fix the highlighted fields above to generate your code."}
+                      : "Fix the highlighted fields to generate your code."}
                   </p>
-                  {validationErrors!.slice(0, 2).map((e) => (
+                  {validationErrors?.slice(0, 2).map((e) => (
                     <p key={e} className="text-[11.5px] font-bold text-danger">
                       {e}
                     </p>
                   ))}
                 </div>
+              ) : resolvedStatus === "empty" && (previewStatus === "empty" || !payload) ? (
+                <div className="flex flex-col items-center gap-2.5">
+                  <p className="px-2 text-[13px] font-bold text-ink-dim">
+                    Fill in the form and your code appears here instantly.
+                  </p>
+                  {onRevealRequiredFields && (
+                    <button
+                      type="button"
+                      onClick={onRevealRequiredFields}
+                      className="inline-flex min-h-[28px] cursor-pointer items-center rounded-full border-[1.5px] border-line bg-surface px-3 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
+                    >
+                      Show required fields
+                    </button>
+                  )}
+                </div>
               ) : (
                 <p className="px-2 text-[13px] font-bold text-ink-dim">
-                  {payload
-                    ? "That's too much to fit! Shorten what you're sharing, or turn the Safety level down a little."
-                    : "Fill in the form and your code appears here instantly."}
+                  That&apos;s too much to fit! Shorten what you&apos;re sharing, or turn the Safety level down a little.
                 </p>
               )}
             </div>

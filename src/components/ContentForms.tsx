@@ -18,7 +18,14 @@ import {
   Copy,
   Check,
 } from "lucide-react";
-import type { QRType, FormState, ValidationField, ValidationResult } from "../lib/payloads";
+import type {
+  QRType,
+  FormState,
+  PreviewStatus,
+  TouchedFields,
+  ValidationField,
+  ValidationResult,
+} from "../lib/payloads";
 import {
   QR_TYPE_META,
   buildGs1DigitalLink,
@@ -145,6 +152,11 @@ export function ContentForms({
   patch,
   proMode = false,
   validation = EMPTY_VALIDATION,
+  touched: controlledTouched,
+  onTouchField,
+  onUntouchField,
+  onResetTouched,
+  previewStatus,
 }: {
   type: QRType;
   setType: (t: QRType) => void;
@@ -152,10 +164,16 @@ export function ContentForms({
   patch: (fn: (f: FormState) => FormState) => void;
   proMode?: boolean;
   validation?: ValidationResult;
+  touched?: TouchedFields;
+  onTouchField?: (field: ValidationField) => void;
+  onUntouchField?: (field: ValidationField) => void;
+  onResetTouched?: () => void;
+  previewStatus?: PreviewStatus;
 }) {
   const toast = useToast();
   const wifiSecurityLabelId = useId();
-  const [touched, setTouched] = useState<Partial<Record<ValidationField, boolean>>>({});
+  const [localTouched, setLocalTouched] = useState<TouchedFields>({});
+  const touched = controlledTouched ?? localTouched;
   const [copiedUri, setCopiedUri] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const order = proMode ? PRO_ORDER : BASE_ORDER;
@@ -193,8 +211,42 @@ export function ContentForms({
     }
   };
 
-  const touch = (field: ValidationField) =>
-    setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+  const touch = (field: ValidationField) => {
+    if (onTouchField) {
+      onTouchField(field);
+      return;
+    }
+    setLocalTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+  };
+
+  const untouch = (field: ValidationField) => {
+    if (onUntouchField) {
+      onUntouchField(field);
+      return;
+    }
+    setLocalTouched((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const resetTouched = () => {
+    if (onResetTouched) {
+      onResetTouched();
+      return;
+    }
+    setLocalTouched({});
+  };
+
+  const syncTouchOnChange = (field: ValidationField, hasValue: boolean) => {
+    if (hasValue) {
+      touch(field);
+    } else {
+      untouch(field);
+    }
+  };
 
   const fieldError = (field: ValidationField): string | undefined =>
     touched[field] ? validation.fields[field] : undefined;
@@ -203,19 +255,21 @@ export function ContentForms({
     (field) => touched[field] && Boolean(validation.fields[field]),
   ).length;
   const hasVisibleErrors = visibleFieldErrorCount > 0 || validation.form.length > 0;
+  const effectivePreviewStatus: PreviewStatus =
+    previewStatus ?? (hasVisibleErrors ? "error" : validation.errors.length > 0 ? "empty" : "ready");
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     patch((f) => ({ ...f, [key]: value }));
 
   const surprise = () => {
     const msg = SURPRISES[Math.floor(Math.random() * SURPRISES.length)];
-    setTouched({});
+    resetTouched();
     setType("text");
     patch((f) => ({ ...f, text: msg }));
     toast("success", "Surprise loaded — check your code!");
   };
 
   const loadIdea = (idea: (typeof IDEAS)[number]) => {
-    setTouched({});
+    resetTouched();
     setType(idea.type);
     patch((f) => idea.apply(f));
     toast("success", `${idea.label} loaded into the form`);
@@ -236,11 +290,15 @@ export function ContentForms({
             >
               <Dice5 size={13} /> Surprise me!
             </button>
-            {hasVisibleErrors ? (
+            {effectivePreviewStatus === "error" ? (
               <Tele tone="danger" className="max-sm:hidden">
                 {visibleFieldErrorCount > 0
                   ? `${visibleFieldErrorCount} ${visibleFieldErrorCount === 1 ? "field needs" : "fields need"} fixing`
                   : "fix form errors"}
+              </Tele>
+            ) : effectivePreviewStatus === "empty" ? (
+              <Tele tone="neutral" className="max-sm:hidden">
+                enter details
               </Tele>
             ) : (
               <Tele tone="ok" className="max-sm:hidden">
@@ -300,7 +358,7 @@ export function ContentForms({
                   type="url"
                   value={forms.url}
                   onChange={(v) => {
-                    touch("url");
+                    syncTouchOnChange("url", v.trim().length > 0);
                     set("url", v);
                   }}
                   onBlur={() => touch("url")}
@@ -319,7 +377,7 @@ export function ContentForms({
                 label="Your message"
                 value={forms.text}
                 onChange={(v) => {
-                  touch("text");
+                  syncTouchOnChange("text", v.trim().length > 0);
                   set("text", v);
                 }}
                 onBlur={() => touch("text")}
@@ -335,7 +393,7 @@ export function ContentForms({
                   label="Network name (SSID)"
                   value={forms.wifi.ssid}
                   onChange={(v) => {
-                    touch("wifi.ssid");
+                    syncTouchOnChange("wifi.ssid", v.trim().length > 0);
                     patch((f) => ({ ...f, wifi: { ...f.wifi, ssid: v } }));
                   }}
                   onBlur={() => touch("wifi.ssid")}
@@ -368,7 +426,7 @@ export function ContentForms({
                     label="Password"
                     value={forms.wifi.password}
                     onChange={(v) => {
-                      touch("wifi.password");
+                      syncTouchOnChange("wifi.password", v.length > 0);
                       patch((f) => ({ ...f, wifi: { ...f.wifi, password: v } }));
                     }}
                     onBlur={() => touch("wifi.password")}
@@ -398,7 +456,10 @@ export function ContentForms({
                     label="First name"
                     value={forms.vcard.firstName}
                     onChange={(v) => {
-                      touch("vcard.firstName");
+                      syncTouchOnChange(
+                        "vcard.firstName",
+                        v.trim().length > 0 || forms.vcard.lastName.trim().length > 0,
+                      );
                       patch((f) => ({ ...f, vcard: { ...f.vcard, firstName: v } }));
                     }}
                     onBlur={() => touch("vcard.firstName")}
@@ -409,7 +470,10 @@ export function ContentForms({
                     label="Last name"
                     value={forms.vcard.lastName}
                     onChange={(v) => {
-                      touch("vcard.firstName");
+                      syncTouchOnChange(
+                        "vcard.firstName",
+                        v.trim().length > 0 || forms.vcard.firstName.trim().length > 0,
+                      );
                       patch((f) => ({ ...f, vcard: { ...f.vcard, lastName: v } }));
                     }}
                     onBlur={() => touch("vcard.firstName")}
@@ -441,7 +505,7 @@ export function ContentForms({
                     type="email"
                     value={forms.vcard.email}
                     onChange={(v) => {
-                      touch("vcard.email");
+                      syncTouchOnChange("vcard.email", v.trim().length > 0);
                       patch((f) => ({ ...f, vcard: { ...f.vcard, email: v } }));
                     }}
                     onBlur={() => touch("vcard.email")}
@@ -454,7 +518,7 @@ export function ContentForms({
                   type="url"
                   value={forms.vcard.website}
                   onChange={(v) => {
-                    touch("vcard.website");
+                    syncTouchOnChange("vcard.website", v.trim().length > 0);
                     patch((f) => ({ ...f, vcard: { ...f.vcard, website: v } }));
                   }}
                   onBlur={() => touch("vcard.website")}
@@ -471,7 +535,7 @@ export function ContentForms({
                   type="email"
                   value={forms.email.to}
                   onChange={(v) => {
-                    touch("email.to");
+                    syncTouchOnChange("email.to", v.trim().length > 0);
                     patch((f) => ({ ...f, email: { ...f.email, to: v } }));
                   }}
                   onBlur={() => touch("email.to")}
@@ -501,7 +565,7 @@ export function ContentForms({
                   type="tel"
                   value={forms.sms.number}
                   onChange={(v) => {
-                    touch("sms.number");
+                    syncTouchOnChange("sms.number", v.trim().length > 0);
                     patch((f) => ({ ...f, sms: { ...f.sms, number: v } }));
                   }}
                   onBlur={() => touch("sms.number")}
@@ -524,7 +588,7 @@ export function ContentForms({
                 type="tel"
                 value={forms.phone}
                 onChange={(v) => {
-                  touch("phone");
+                  syncTouchOnChange("phone", v.trim().length > 0);
                   set("phone", v);
                 }}
                 onBlur={() => touch("phone")}
@@ -545,7 +609,7 @@ export function ContentForms({
                     required
                     value={forms.gs1.domain}
                     onChange={(v) => {
-                      touch("gs1.domain");
+                      syncTouchOnChange("gs1.domain", v.trim().length > 0);
                       patch((f) => ({ ...f, gs1: { ...f.gs1, domain: v } }));
                     }}
                     onBlur={() => touch("gs1.domain")}
@@ -569,7 +633,7 @@ export function ContentForms({
                     required
                     value={forms.gs1.gtin}
                     onChange={(v) => {
-                      touch("gs1.gtin");
+                      syncTouchOnChange("gs1.gtin", v.trim().length > 0);
                       patch((f) => ({ ...f, gs1: { ...f.gs1, gtin: v } }));
                     }}
                     onBlur={() => touch("gs1.gtin")}

@@ -188,12 +188,17 @@ describe("App component & progressive disclosure", () => {
 
     await user.click(screen.getByRole("tab", { name: /wi-fi/i }));
 
-    // Exports are immediately disabled for invalid Wi-Fi state
+    // Exports are immediately disabled for incomplete Wi-Fi state, while untouched preview stays calm
     expect(screen.getByRole("button", { name: /save image/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /save svg/i })).toBeDisabled();
     expect(screen.getByTitle("Copy to clipboard")).toBeDisabled();
     expect(screen.getByTitle("Open a ready-to-print sheet")).toBeDisabled();
-    expect(screen.getByText("fix errors to export")).toBeInTheDocument();
+    expect(screen.getByText("enter details")).toBeInTheDocument();
+    expect(screen.getAllByText("waiting for content").length).toBeGreaterThanOrEqual(2);
+    expect(
+      screen.getByText("Fill in the form and your code appears here instantly."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
 
     const ssidInput = screen.getByLabelText("Network name (SSID)");
     const passInput = screen.getByLabelText("Password");
@@ -205,6 +210,82 @@ describe("App component & progressive disclosure", () => {
     expect(ssidInput).toHaveAttribute("aria-invalid", "true");
     expect(passInput).toHaveAttribute("aria-invalid", "true");
     expect(screen.getByText("2 fields need fixing")).toBeInTheDocument();
+    expect(screen.getByText("fix errors to export")).toBeInTheDocument();
+    expect(
+      screen.getByText("Fix the highlighted fields to generate your code."),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("mobile-preview-status")).toHaveTextContent(/fix errors/i);
+  }, 15_000);
+
+  it("shows calm empty state across all 7 initially empty tabs and syncs errors on interaction", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    // Enable Print Pro so GS1 tab is also available
+    await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
+
+    const emptyTabs = [/text/i, /wi-fi/i, /card/i, /email/i, /message/i, /phone/i, /gs1/i];
+    for (const tabName of emptyTabs) {
+      await user.click(screen.getByRole("tab", { name: tabName }));
+      expect(document.querySelectorAll('[aria-invalid="true"]').length).toBe(0);
+      expect(screen.queryAllByRole("alert").length).toBe(0);
+      expect(
+        screen.getByText("Fill in the form and your code appears here instantly."),
+      ).toBeInTheDocument();
+      expect(screen.getByTestId("mobile-preview-status")).toHaveTextContent(/waiting for content/i);
+      expect(screen.getByTestId("mobile-preview-status")).toHaveClass("text-ink-muted");
+      expect(screen.getByRole("button", { name: /save image/i })).toBeDisabled();
+    }
+
+    // Explicit check via "Show required fields" marks active tab fields as touched and surfaces errors
+    await user.click(screen.getByRole("tab", { name: /wi-fi/i }));
+    await user.click(screen.getByRole("button", { name: /show required fields/i }));
+    expect(screen.getByLabelText("Network name (SSID)")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Password")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("fix errors to export")).toBeInTheDocument();
+    expect(screen.getByTestId("mobile-preview-status")).toHaveTextContent(/fix errors/i);
+
+    // Quick ideas and Surprise me! clear touched state and render a valid QR code immediately
+    await user.click(screen.getByRole("button", { name: /home wi-fi/i }));
+    expect(screen.queryAllByRole("alert").length).toBe(0);
+    expect(screen.getByRole("button", { name: /save image/i })).toBeEnabled();
+
+    await user.click(screen.getByRole("button", { name: /surprise me!/i }));
+    expect(screen.queryAllByRole("alert").length).toBe(0);
+    expect(screen.getByRole("button", { name: /save image/i })).toBeEnabled();
+  }, 20_000);
+
+  it("keeps cleared Link field calm until blur and surfaces EC capacity overflow immediately", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    const urlInput = screen.getByLabelText("Your link");
+    fireEvent.change(urlInput, { target: { value: "" } });
+
+    // While active and empty, preview shows friendly empty state instead of an immediate alert
+    expect(urlInput).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("Fill in the form and your code appears here instantly."),
+    ).toBeInTheDocument();
+    expect(screen.getByTestId("mobile-preview-status")).toHaveTextContent(/waiting for content/i);
+    expect(screen.getByRole("button", { name: /save image/i })).toBeDisabled();
+
+    // Blurring marks it touched and surfaces required-field error in both panels together
+    fireEvent.blur(urlInput);
+    expect(urlInput).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("fix errors to export")).toBeInTheDocument();
+    expect(screen.getByTestId("mobile-preview-status")).toHaveTextContent(/fix errors/i);
+
+    // Exceeding EC byte capacity immediately enters error state without blur
+    await user.click(screen.getByRole("tab", { name: /text/i }));
+    const textInput = screen.getByLabelText("Your message");
+    fireEvent.change(textInput, { target: { value: "a".repeat(3000) } });
+    expect(screen.getByText("fix form errors")).toBeInTheDocument();
+    expect(screen.getByText("fix errors to export")).toBeInTheDocument();
+    expect(screen.getByTestId("mobile-preview-status")).toHaveTextContent(/fix errors/i);
   }, 15_000);
 
   it("does not show Plain HTTP warning for Cool site preset", async () => {
@@ -483,8 +564,11 @@ describe("App component & progressive disclosure", () => {
     await user.click(screen.getByRole("button", { name: /jump to qr preview and export/i }));
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
 
-    // Switching to invalid Wi-Fi updates mobile bar status to danger "fix errors"
+    // Switching to untouched Wi-Fi shows neutral "waiting for content", then "fix errors" on blur
     await user.click(screen.getByRole("tab", { name: /wi-fi/i }));
+    expect(status).toHaveTextContent(/waiting for content/i);
+    expect(status).toHaveClass("text-ink-muted");
+    fireEvent.blur(screen.getByLabelText("Network name (SSID)"));
     expect(status).toHaveTextContent(/fix errors/i);
     expect(status).toHaveClass("text-danger");
 

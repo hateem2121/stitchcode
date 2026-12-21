@@ -445,6 +445,34 @@ export interface ValidationResult {
   errors: string[];
 }
 
+export type TouchedFields = Partial<Record<ValidationField, boolean>>;
+export type PreviewStatus = "empty" | "error" | "ready";
+
+/** Returns blocking errors that should be actively surfaced to the user:
+ *  errors on touched fields plus any form-level errors (such as EC capacity limits). */
+export function getVisibleValidationErrors(
+  validation: ValidationResult,
+  touched: TouchedFields,
+): string[] {
+  const visibleFields = (Object.keys(validation.fields) as ValidationField[])
+    .filter((field) => touched[field] && Boolean(validation.fields[field]))
+    .map((field) => validation.fields[field]!);
+  return [...visibleFields, ...validation.form];
+}
+
+/** Derives the shared tri-state preview status across ContentForms, PreviewPanel,
+ *  and MobilePreviewBar so untouched empty drafts stay calm until interaction. */
+export function derivePreviewStatus(
+  validation: ValidationResult,
+  touched: TouchedFields,
+  hasMatrix: boolean,
+): PreviewStatus {
+  if (getVisibleValidationErrors(validation, touched).length > 0) {
+    return "error";
+  }
+  return hasMatrix ? "ready" : "empty";
+}
+
 function finalizeValidation(
   fields: Partial<Record<ValidationField, string>>,
   form: string[],

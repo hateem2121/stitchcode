@@ -9,8 +9,21 @@ import {
   persistTheme,
   type ThemeId,
 } from "./lib/themes";
-import type { QRType, FormState } from "./lib/payloads";
-import { DEFAULT_FORMS, buildPayload, summarize, validateFields } from "./lib/payloads";
+import type {
+  QRType,
+  FormState,
+  PreviewStatus,
+  TouchedFields,
+  ValidationField,
+} from "./lib/payloads";
+import {
+  DEFAULT_FORMS,
+  buildPayload,
+  derivePreviewStatus,
+  getVisibleValidationErrors,
+  summarize,
+  validateFields,
+} from "./lib/payloads";
 import { contrastRatio, createMatrix, type QRMatrix, luminance, renderSVG } from "./lib/qr";
 import { PRINT_PRO_CAPABILITIES } from "./data/siteMetadata";
 import { ToastProvider, Reveal, Pill, Seg, Tele, Tip, useToast } from "./components/ui";
@@ -363,7 +376,7 @@ function MobilePreviewBar({
   style,
   logoGrid,
   logoN,
-  hasValidationErrors,
+  previewStatus,
   verification,
   title = "Live QR preview",
   actionLabel = "Export",
@@ -372,13 +385,13 @@ function MobilePreviewBar({
   style: StyleState;
   logoGrid: Uint8Array | null;
   logoN: number;
-  hasValidationErrors: boolean;
+  previewStatus: PreviewStatus;
   verification: ScanVerification;
   title?: string;
   actionLabel?: string;
 }) {
   const reduced = usePrefersReducedMotion();
-  const effectiveMatrix = hasValidationErrors ? null : matrix;
+  const effectiveMatrix = previewStatus === "ready" ? matrix : null;
 
   const thumbSvg = useMemo(() => {
     if (!effectiveMatrix) return "";
@@ -392,7 +405,14 @@ function MobilePreviewBar({
   }, [effectiveMatrix, style, logoGrid, logoN]);
 
   const status = useMemo(() => {
-    if (hasValidationErrors || !effectiveMatrix) {
+    if (previewStatus === "empty") {
+      return {
+        textClass: "text-ink-muted",
+        dotClass: "bg-ink-muted/60",
+        label: "waiting for content",
+      };
+    }
+    if (previewStatus === "error" || !effectiveMatrix) {
       return {
         textClass: "text-danger",
         dotClass: "bg-danger",
@@ -426,7 +446,7 @@ function MobilePreviewBar({
       label: "check notes",
     };
   }, [
-    hasValidationErrors,
+    previewStatus,
     effectiveMatrix,
     verification.passed,
     verification.checks.length,
@@ -462,7 +482,11 @@ function MobilePreviewBar({
               dangerouslySetInnerHTML={{ __html: thumbSvg }}
             />
           ) : (
-            <ScanLine size={16} className="text-danger" aria-hidden="true" />
+            <ScanLine
+              size={16}
+              className={previewStatus === "empty" ? "text-ink-muted" : "text-danger"}
+              aria-hidden="true"
+            />
           )}
         </div>
         <div className="min-w-0">
@@ -516,6 +540,7 @@ function Workbench() {
   const [workspace, setWorkspace] = useState<WorkspaceView>("single");
   const [type, setType] = useState<QRType>("url");
   const [forms, setForms] = useState<FormState>(DEFAULT_FORMS);
+  const [touched, setTouched] = useState<TouchedFields>({});
   const [style, setStyle] = useState<StyleState>(DEFAULT_STYLE);
   const [substrate, setSubstrate] = useState<SubstrateId>("white");
   const [batchSampleIndex, setBatchSampleIndex] = useState(0);
@@ -532,6 +557,24 @@ function Workbench() {
   const proMode = studioMode === "pro";
   const isBatchMode = proMode && workspace === "batch";
 
+  const touchField = (field: ValidationField) =>
+    setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
+
+  const untouchField = (field: ValidationField) =>
+    setTouched((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+
+  const resetTouched = () => setTouched({});
+
+  const selectType = (next: QRType) => {
+    setTouched({});
+    setType(next);
+  };
+
   const switchStudioMode = (next: StudioMode) => {
     setStudioMode(next);
     try {
@@ -541,7 +584,10 @@ function Workbench() {
     }
     if (next === "studio") {
       setWorkspace("single");
-      if (type === "gs1") setType("url");
+      if (type === "gs1") {
+        setTouched({});
+        setType("url");
+      }
     }
   };
   const [history, setHistory] = useState<HistoryItem[]>([]);
@@ -636,6 +682,35 @@ function Workbench() {
     }
   }, [payload, style.ec, validationErrors.length]);
 
+  const visibleValidationErrors = useMemo(
+    () => getVisibleValidationErrors(validation, touched),
+    [validation, touched],
+  );
+  const singlePreviewStatus: PreviewStatus = useMemo(
+    () => derivePreviewStatus(validation, touched, singleMatrix !== null),
+    [validation, touched, singleMatrix],
+  );
+
+  const revealRequiredFields = () => {
+    const missingFields = Object.keys(validation.fields) as ValidationField[];
+    if (missingFields.length === 0) return;
+    setTouched((prev) => {
+      const next = { ...prev };
+      for (const field of missingFields) {
+        next[field] = true;
+      }
+      return next;
+    });
+    window.requestAnimationFrame(() => {
+      const contentEl = document.getElementById("content");
+      const firstInvalid = contentEl?.querySelector<HTMLElement>(
+        '[aria-invalid="true"], input:not([disabled]), textarea:not([disabled])',
+      );
+      firstInvalid?.focus?.();
+      firstInvalid?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "center" });
+    });
+  };
+
   /* active preview inputs: in Batch CSV mode, drive PreviewPanel & MobilePreviewBar
      from the selected CSV row (or a clean sample placeholder when empty) */
   const activeStyle: StyleState = useMemo(() => {
@@ -676,7 +751,16 @@ function Workbench() {
     }
   }, [isBatchMode, singleMatrix, validationErrors, batchPreview.hasRows, batchPreview.error, activePayload, activeStyle.ec]);
 
-  /* rasterise the uploaded mark into a module grid for the merge */
+  const activePreviewStatus: PreviewStatus = isBatchMode
+    ? activeValidationErrors.length > 0
+      ? "error"
+      : activeMatrix
+        ? "ready"
+        : "empty"
+    : singlePreviewStatus;
+  const activeVisibleValidationErrors = isBatchMode
+    ? activeValidationErrors
+    : visibleValidationErrors;
   const {
     grid: logoGrid,
     n: logoN,
@@ -787,6 +871,7 @@ function Workbench() {
       switchStudioMode("pro");
     }
     setWorkspace("single");
+    setTouched({});
     setType(item.type);
     setForms(mergedForms);
     setStyle(mergedStyle);
@@ -895,7 +980,7 @@ function Workbench() {
               style={activeStyle}
               logoGrid={logoGrid}
               logoN={logoN}
-              hasValidationErrors={activeValidationErrors.length > 0}
+              previewStatus={activePreviewStatus}
               verification={verification}
               title={
                 isBatchMode
@@ -919,10 +1004,15 @@ function Workbench() {
                 ) : (
                   <ContentForms
                     type={type}
-                    setType={setType}
+                    setType={selectType}
                     forms={forms}
                     patch={setForms}
                     validation={validation}
+                    touched={touched}
+                    onTouchField={touchField}
+                    onUntouchField={untouchField}
+                    onResetTouched={resetTouched}
+                    previewStatus={singlePreviewStatus}
                     proMode={proMode}
                   />
                 )}
@@ -953,7 +1043,13 @@ function Workbench() {
                   logoN={logoN}
                   inlaySafety={inlaySafety}
                   inlayClamped={inlayClamped}
-                  validationErrors={activeValidationErrors}
+                  validationErrors={activeVisibleValidationErrors}
+                  previewStatus={activePreviewStatus}
+                  onRevealRequiredFields={
+                    !isBatchMode && singlePreviewStatus === "empty"
+                      ? revealRequiredFields
+                      : undefined
+                  }
                   onAutoFix={autoFix}
                   proMode={proMode}
                   substrate={substrate}

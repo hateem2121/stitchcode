@@ -139,13 +139,47 @@ describe("PreviewPanel component", () => {
 
     expect(screen.getByText("fix errors to export")).toBeInTheDocument();
     expect(
-      screen.getByText("Fix the highlighted fields above to generate your code."),
+      screen.getByText("Fix the highlighted fields to generate your code."),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/\babove\b/i)).not.toBeInTheDocument();
     expect(screen.getByText("Network name (SSID) is required")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /save image/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /save svg/i })).toBeDisabled();
     expect(screen.getByTitle("Copy to clipboard")).toBeDisabled();
     expect(screen.getByTitle("Open a ready-to-print sheet")).toBeDisabled();
+  });
+
+  it("renders calm waiting state with zero role=alert when previewStatus is empty", async () => {
+    const user = userEvent.setup();
+    const onRevealRequiredFields = vi.fn();
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="WIFI:T:WPA;S:;P:;;"
+          matrix={null}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          validationErrors={[]}
+          previewStatus="empty"
+          onRevealRequiredFields={onRevealRequiredFields}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    expect(screen.getByText("waiting for content")).toBeInTheDocument();
+    expect(
+      screen.getByText("Fill in the form and your code appears here instantly."),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.queryByText("fix errors to export")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /save image/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /save svg/i })).toBeDisabled();
+
+    await user.click(screen.getByRole("button", { name: /show required fields/i }));
+    expect(onRevealRequiredFields).toHaveBeenCalledTimes(1);
   });
 
   it("displays quiet-zone export notice when margin is below 4 squares", () => {
