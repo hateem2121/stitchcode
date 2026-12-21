@@ -26,8 +26,9 @@ vi.mock("./qr", async (importOriginal) => {
       grid.fill(1, 0, Math.floor(grid.length / 2));
       return grid;
     }),
-    renderCanvas: vi.fn((m: qr.QRMatrix, o: qr.QRRenderOptions, px: number) =>
-      orig.renderCanvas(m, o, px),
+    renderCanvas: vi.fn(
+      (m: qr.QRMatrix, o: qr.QRRenderOptions, px: number, opts?: qr.RenderCanvasOptions) =>
+        orig.renderCanvas(m, o, px, opts),
     ),
     renderSVG: vi.fn((m: qr.QRMatrix, o: qr.QRRenderOptions, px?: number) =>
       orig.renderSVG(m, o, px),
@@ -337,7 +338,7 @@ describe("style.ts", () => {
       if (result.status === "pass") {
         expect(result.ms).toBeGreaterThanOrEqual(1);
       }
-      expect(qr.renderCanvas).toHaveBeenCalledWith(matrix, opts, 512);
+      expect(qr.renderCanvas).toHaveBeenCalledWith(matrix, opts, 512, { willReadFrequently: true });
     });
 
     it("composites transparent background over fallbackBg without mutating caller options", async () => {
@@ -356,6 +357,7 @@ describe("style.ts", () => {
         matrix,
         expect.objectContaining({ bg: "#bd8a52" }),
         768,
+        { willReadFrequently: true },
       );
     });
 
@@ -377,10 +379,11 @@ describe("style.ts", () => {
     it("returns error when canvas 2D context is unavailable", async () => {
       const matrix = qr.createMatrix(payload, "M");
       const opts = toExportRenderOptions(DEFAULT_STYLE, null, 0);
+      const getContext = vi.fn(() => null);
       const fakeCanvas = {
         width: 512,
         height: 512,
-        getContext: () => null,
+        getContext,
       } as unknown as HTMLCanvasElement;
       vi.mocked(qr.renderCanvas).mockResolvedValueOnce(fakeCanvas);
       const decodeSpy = vi.spyOn(decodeMod, "decodeQR");
@@ -391,6 +394,7 @@ describe("style.ts", () => {
       });
 
       expect(result).toEqual({ status: "error" });
+      expect(getContext).toHaveBeenCalledWith("2d", { willReadFrequently: true });
       expect(decodeSpy).not.toHaveBeenCalled();
     });
 
