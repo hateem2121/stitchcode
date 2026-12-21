@@ -442,4 +442,100 @@ test.describe("StitchCode Studio E2E", () => {
     expect(guards.consoleErrors).toEqual([]);
     expect(guards.pageErrors).toEqual([]);
   });
+
+  test("hides MobilePreviewBar when #preview is visible and lands #preview below header on mobile viewports in Studio and Batch CSV modes", async ({
+    page,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+    const viewports = [
+      { width: 320, height: 568 },
+      { width: 390, height: 844 },
+    ];
+
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport);
+      await page.goto("/");
+      await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+      const bar = page.getByTestId("mobile-preview-bar");
+      const preview = page.locator("#preview");
+
+      const assertBarVisible = async () => {
+        await expect(bar).not.toHaveAttribute("aria-hidden", "true");
+        await expect
+          .poll(() =>
+            bar.evaluate((el) => {
+              const cs = getComputedStyle(el);
+              return {
+                opacity: cs.opacity,
+                visibility: cs.visibility,
+                inert: (el as HTMLElement).inert,
+              };
+            }),
+          )
+          .toEqual({ opacity: "1", visibility: "visible", inert: false });
+      };
+
+      const assertBarHiddenAndPreviewAligned = async () => {
+        await expect(bar).toHaveAttribute("aria-hidden", "true");
+        await expect
+          .poll(() =>
+            bar.evaluate((el) => {
+              const cs = getComputedStyle(el);
+              return {
+                opacity: cs.opacity,
+                visibility: cs.visibility,
+                inert: (el as HTMLElement).inert,
+              };
+            }),
+          )
+          .toEqual({ opacity: "0", visibility: "hidden", inert: true });
+
+        await expect
+          .poll(async () => {
+            const metrics = await page.evaluate(() => {
+              const header = document.querySelector("header");
+              const card = document.getElementById("preview");
+              if (!header || !card) return null;
+              const hRect = header.getBoundingClientRect();
+              const pRect = card.getBoundingClientRect();
+              return { headerBottom: hRect.bottom, previewTop: pRect.top };
+            });
+            if (!metrics) return false;
+            const gap = metrics.previewTop - metrics.headerBottom;
+            return gap >= -1 && gap <= 40;
+          })
+          .toBe(true);
+      };
+
+      // Studio mode: visible at top, hides on jump to #preview, returns on scroll back
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      await assertBarVisible();
+
+      await page.getByRole("button", { name: /jump to qr preview and export/i }).click();
+      await expect(preview).toBeVisible();
+      await assertBarHiddenAndPreviewAligned();
+
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      await assertBarVisible();
+
+      // Switch to Print Pro -> Batch CSV mode and verify the same behavior
+      await page.getByRole("radio", { name: "Print Pro", exact: true }).click();
+      await page.getByRole("radio", { name: "Batch CSV", exact: true }).click();
+      await expect(page.getByRole("button", { name: /Load 3-row demo/i })).toBeVisible();
+
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      await assertBarVisible();
+
+      await page.getByRole("button", { name: /jump to live qr proof/i }).click();
+      await assertBarHiddenAndPreviewAligned();
+
+      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
+      await assertBarVisible();
+    }
+
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
 });

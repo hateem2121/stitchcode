@@ -855,4 +855,129 @@ describe("App component & progressive disclosure", () => {
     expect(screen.getByText(/valid calendar date/i)).toBeInTheDocument();
     expect(screen.getByTestId("mobile-preview-status")).toHaveTextContent(/fix errors/i);
   }, 20_000);
+
+  it("hides MobilePreviewBar when #preview intersects, blurs focused descendant, restores on leave, and gates transition on reduced motion", async () => {
+    let matches = false;
+    const listeners = new Set<(e: MediaQueryListEvent) => void>();
+    window.matchMedia = vi.fn((query: string) => ({
+      get matches() {
+        return query.includes("prefers-reduced-motion") ? matches : false;
+      },
+      media: query,
+      onchange: null,
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      addEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
+        if (typeof cb === "function") listeners.add(cb as (e: MediaQueryListEvent) => void);
+      },
+      removeEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
+        if (typeof cb === "function") listeners.delete(cb as (e: MediaQueryListEvent) => void);
+      },
+      dispatchEvent: () => true,
+    })) as unknown as typeof window.matchMedia;
+
+    const observed: Array<{
+      target: Element;
+      cb: IntersectionObserverCallback;
+      options?: IntersectionObserverInit;
+      disconnect: ReturnType<typeof vi.fn>;
+    }> = [];
+    const originalIO = window.IntersectionObserver;
+    window.IntersectionObserver = class MockIntersectionObserver {
+      private cb: IntersectionObserverCallback;
+      private options?: IntersectionObserverInit;
+      disconnect = vi.fn();
+      constructor(cb: IntersectionObserverCallback, options?: IntersectionObserverInit) {
+        this.cb = cb;
+        this.options = options;
+      }
+      observe(target: Element) {
+        observed.push({ target, cb: this.cb, options: this.options, disconnect: this.disconnect });
+      }
+      unobserve() {}
+      takeRecords() {
+        return [];
+      }
+    } as unknown as typeof IntersectionObserver;
+
+    try {
+      const { unmount } = render(<App />);
+      await act(async () => {});
+
+      const previewEl = document.getElementById("preview");
+      expect(previewEl).not.toBeNull();
+      expect(previewEl).toHaveClass("scroll-mt-[76px]", "lg:scroll-mt-24");
+
+      const previewObs = observed.find((entry) => entry.target === previewEl);
+      expect(previewObs).toBeDefined();
+      expect(previewObs?.options?.rootMargin).toBe("-61px 0px 0px 0px");
+
+      const bar = screen.getByTestId("mobile-preview-bar");
+      const jumpBtn = screen.getByRole("button", { name: /jump to qr preview and export/i });
+
+      // Initially visible and animated
+      expect(bar).toHaveClass("opacity-100", "visible", "transition-[opacity,transform,visibility]");
+      expect(bar).not.toHaveAttribute("aria-hidden", "true");
+      expect(bar).not.toHaveAttribute("inert");
+
+      // Focus button inside bar before #preview enters viewport
+      jumpBtn.focus();
+      expect(document.activeElement).toBe(jumpBtn);
+
+      act(() => {
+        previewObs!.cb(
+          [{ isIntersecting: true, target: previewEl! } as unknown as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      });
+
+      expect(bar).toHaveClass("opacity-0", "-translate-y-2", "invisible", "pointer-events-none");
+      expect(bar).toHaveAttribute("aria-hidden", "true");
+      expect(bar).toHaveAttribute("inert");
+      expect(bar.contains(document.activeElement)).toBe(false);
+
+      // Returns when user scrolls back above #preview
+      act(() => {
+        previewObs!.cb(
+          [{ isIntersecting: false, target: previewEl! } as unknown as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      });
+
+      expect(bar).toHaveClass("opacity-100", "translate-y-0", "visible");
+      expect(bar).not.toHaveClass("opacity-0");
+      expect(bar).not.toHaveClass("invisible");
+      expect(bar).not.toHaveClass("pointer-events-none");
+      expect(bar).not.toHaveAttribute("aria-hidden", "true");
+      expect(bar).not.toHaveAttribute("inert");
+
+      // Reduced motion disables transition classes
+      act(() => {
+        matches = true;
+        listeners.forEach((cb) => cb({ matches: true } as MediaQueryListEvent));
+      });
+      expect(bar).not.toHaveClass("transition-[opacity,transform,visibility]");
+
+      unmount();
+      expect(previewObs!.disconnect).toHaveBeenCalled();
+    } finally {
+      window.IntersectionObserver = originalIO;
+    }
+  }, 15_000);
+
+  it("keeps MobilePreviewBar visible when IntersectionObserver is unavailable", async () => {
+    const originalIO = window.IntersectionObserver;
+    window.IntersectionObserver = undefined as unknown as typeof IntersectionObserver;
+    try {
+      render(<App />);
+      await act(async () => {});
+
+      const bar = screen.getByTestId("mobile-preview-bar");
+      expect(bar).toHaveClass("opacity-100", "visible");
+      expect(bar).not.toHaveAttribute("aria-hidden", "true");
+      expect(bar).not.toHaveAttribute("inert");
+    } finally {
+      window.IntersectionObserver = originalIO;
+    }
+  }, 15_000);
 });

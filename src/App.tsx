@@ -378,7 +378,41 @@ function MobilePreviewBar({
   actionLabel?: string;
 }) {
   const reduced = usePrefersReducedMotion();
+  const barRef = useRef<HTMLDivElement>(null);
+  const [isPreviewVisible, setIsPreviewVisible] = useState(false);
   const effectiveMatrix = hasValidationErrors ? null : matrix;
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.IntersectionObserver === "undefined") {
+      return;
+    }
+    const target = document.getElementById("preview");
+    if (!target) return;
+
+    const observer = new window.IntersectionObserver(
+      (entries) => {
+        const latest = entries[entries.length - 1];
+        if (latest) {
+          setIsPreviewVisible(latest.isIntersecting);
+        }
+      },
+      { rootMargin: "-61px 0px 0px 0px", threshold: 0 },
+    );
+
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (
+      isPreviewVisible &&
+      barRef.current &&
+      document.activeElement instanceof HTMLElement &&
+      barRef.current.contains(document.activeElement)
+    ) {
+      document.activeElement.blur();
+    }
+  }, [isPreviewVisible]);
 
   const thumbSvg = useMemo(() => {
     if (!effectiveMatrix) return "";
@@ -442,10 +476,19 @@ function MobilePreviewBar({
 
   return (
     <div
+      ref={barRef}
       role="region"
       aria-label="Live QR preview bar"
+      aria-hidden={isPreviewVisible || undefined}
+      inert={isPreviewVisible}
       data-testid="mobile-preview-bar"
-      className="sticky top-[61px] z-30 mb-4 flex h-[56px] items-center justify-between gap-2.5 rounded-[12px] border-[1.5px] border-ink bg-surface/95 px-3 shadow-brutal-sm backdrop-blur-md lg:hidden"
+      className={`sticky top-[61px] z-30 mb-4 flex h-[56px] items-center justify-between gap-2.5 rounded-[12px] border-[1.5px] border-ink bg-surface/95 px-3 shadow-brutal-sm backdrop-blur-md lg:hidden ${
+        reduced ? "" : "transition-[opacity,transform,visibility] duration-200 ease-out"
+      } ${
+        isPreviewVisible
+          ? "pointer-events-none invisible -translate-y-2 opacity-0"
+          : "visible translate-y-0 opacity-100"
+      }`}
     >
       <div className="flex min-w-0 items-center gap-2.5">
         <div
