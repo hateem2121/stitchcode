@@ -16,7 +16,6 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 
 const FULL_SHA_RE = /^[0-9a-f]{40}$/;
 const DOCKER_DIGEST_RE = /^docker:\/\/.+@sha256:[0-9a-f]{64}$/;
@@ -272,12 +271,12 @@ export function checkActionPins(rootDir) {
 
 const isMain =
   process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+  path.resolve(process.argv[1]) === import.meta.filename;
 
 if (isMain) {
   const rootDir = process.argv[2]
     ? path.resolve(process.argv[2])
-    : path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+    : path.resolve(import.meta.dirname, "..");
 
   const { files, checked, errors } = checkActionPins(rootDir);
 

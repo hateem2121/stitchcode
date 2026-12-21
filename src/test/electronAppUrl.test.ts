@@ -1,13 +1,11 @@
 // @vitest-environment node
 import { createRequire } from "node:module";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const require = createRequire(import.meta.url);
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const appUrlModulePath = path.resolve(__dirname, "../../electron/appUrl.cjs");
-const mainModulePath = path.resolve(__dirname, "../../electron/main.cjs");
+const appUrlModulePath = path.resolve(import.meta.dirname, "../../electron/appUrl.cjs");
+const mainModulePath = path.resolve(import.meta.dirname, "../../electron/main.cjs");
 
 interface AppUrlModule {
   parseDevUrl: (devUrl: string | undefined) => string | undefined;

@@ -1,4 +1,4 @@
-const path = require('path');
+const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const APP_HOST = 'local';
