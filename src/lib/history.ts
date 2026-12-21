@@ -105,7 +105,7 @@ export function upsertAutosaveHistory(
 export function togglePinHistory(
   history: HistoryItem[],
   id: string,
-): { items: HistoryItem[]; pinned?: boolean; limitReached?: boolean } {
+): { items: HistoryItem[]; limitReached?: boolean } {
   const target = history.find((item) => item.id === id);
   if (!target) return { items: history };
 
@@ -116,7 +116,7 @@ export function togglePinHistory(
       void _omit;
       return rest;
     });
-    return { items: sortHistory(updated), pinned: false };
+    return { items: sortHistory(updated) };
   }
 
   const pinnedCount = history.reduce((count, item) => count + (item.pinned ? 1 : 0), 0);
@@ -127,7 +127,7 @@ export function togglePinHistory(
   const updated = history.map((item) =>
     item.id === id ? { ...item, pinned: true } : item,
   );
-  return { items: sortHistory(updated), pinned: true };
+  return { items: sortHistory(updated) };
 }
 
 /** Set or clear a custom label on a history entry. Empty text reverts to default summary. */

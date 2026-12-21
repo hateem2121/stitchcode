@@ -59,13 +59,10 @@ export function clampVectorPrintWidthMm(widthMm: number): number {
 }
 
 export interface VectorPrintPageGeometry {
-  widthMm: number;
   trimW: number;
   trimH: number;
   s: number;
   bleedPt: number;
-  markPadPt: number;
-  outerPad: number;
   pageW: number;
   pageH: number;
   originX: number;
@@ -93,13 +90,10 @@ export function computeVectorPrintGeometry(
   const trimTop = outerPad + trimH;
 
   return {
-    widthMm,
     trimW,
     trimH,
     s,
     bleedPt,
-    markPadPt,
-    outerPad,
     pageW,
     pageH,
     originX,

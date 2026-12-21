@@ -259,7 +259,6 @@ export function gridDarkFraction(grid: Uint8Array): number {
 export interface QRMatrix {
   version: number;
   size: number;
-  data: Uint8Array;
   get(x: number, y: number): boolean;
 }
 
@@ -301,7 +300,6 @@ export function createMatrix(text: string, ec: ECLevel): QRMatrix {
   return {
     version: qr.version,
     size,
-    data,
     get: (x, y) => data[y * size + x] === 1,
   };
 }
@@ -686,7 +684,6 @@ export type DrawCommand =
       h: number;
       rx: number;
       fill: string;
-      seam: "none";
     }
   | {
       kind: "circle";
@@ -694,7 +691,6 @@ export type DrawCommand =
       cy: number;
       r: number;
       fill: string;
-      seam: "none";
     }
   | {
       kind: "evenOddFinder";
@@ -916,7 +912,6 @@ function pushLogoCommands(
               cy: Y + 0.5,
               r: Math.max(0.18, STITCH_DOT_RADIUS - (dark ? g : 0)),
               fill,
-              seam: "none",
             });
           } else if (o.dotStyle === "rounded") {
             const w = Math.max(0.4, STITCH_ROUNDED_SIZE - (dark ? gain : 0));
@@ -929,7 +924,6 @@ function pushLogoCommands(
               h: w,
               rx: STITCH_ROUNDED_RADIUS,
               fill,
-              seam: "none",
             });
           } else if (dark) {
             target.push({
@@ -1119,7 +1113,6 @@ export function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
             cy: py + 0.5,
             r: Math.max(0.28, DATA_DOT_RADIUS - g),
             fill: o.fg,
-            seam: "none",
           });
         } else {
           const w = Math.max(0.65, DATA_ROUNDED_SIZE - gain);
@@ -1132,7 +1125,6 @@ export function buildDrawPlan(m: QRMatrix, o: QRRenderOptions): QRDrawPlan {
             h: w,
             rx: DATA_ROUNDED_RADIUS,
             fill: o.fg,
-            seam: "none",
           });
         }
         x++;
