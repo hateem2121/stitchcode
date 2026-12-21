@@ -1298,48 +1298,15 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   return promise;
 }
 
-function drawCommandCanvas(
-  ctx: CanvasRenderingContext2D,
-  cmd: DrawCommand,
-  s: number,
-  px: number,
-  outH: number,
-): void {
-  ctx.fillStyle = cmd.fill;
-  if (cmd.kind === "evenOddFinder") {
-    const g = cmd.gain / 2;
-    ctx.beginPath();
-    ctx.roundRect((cmd.x + g) * s, (cmd.y + g) * s, (7 - cmd.gain) * s, (7 - cmd.gain) * s, cmd.rOuter * s);
-    ctx.roundRect((cmd.x + 1 - g) * s, (cmd.y + 1 - g) * s, (5 + cmd.gain) * s, (5 + cmd.gain) * s, cmd.rInner * s);
-    ctx.roundRect((cmd.x + 2 + g) * s, (cmd.y + 2 + g) * s, (3 - cmd.gain) * s, (3 - cmd.gain) * s, cmd.rCore * s);
-    ctx.fill("evenodd");
-    return;
-  }
-  if (cmd.kind === "circle") {
-    ctx.beginPath();
-    ctx.arc(cmd.cx * s, cmd.cy * s, cmd.r * s, 0, Math.PI * 2);
-    ctx.fill();
-    return;
-  }
-  if (cmd.kind === "roundRect") {
-    ctx.beginPath();
-    ctx.roundRect(cmd.x * s, cmd.y * s, cmd.w * s, cmd.h * s, cmd.rx * s);
-    ctx.fill();
-    return;
-  }
-  if (cmd.seam === "background") {
-    ctx.fillRect(0, 0, px, outH);
-    return;
-  }
-  const overlap =
-    cmd.seam === "module" || cmd.seam === "halftone" ? CANVAS_SEAM_OVERLAP_PX : 0;
-  ctx.fillRect(cmd.x * s, cmd.y * s, cmd.w * s + overlap, cmd.h * s + overlap);
+export interface RenderCanvasOptions {
+  willReadFrequently?: boolean;
 }
 
 export async function renderCanvas(
   m: QRMatrix,
   o: QRRenderOptions,
   px: number,
+  opts?: RenderCanvasOptions,
 ): Promise<HTMLCanvasElement> {
   const plan = buildDrawPlan(m, o);
   const { layout } = plan;
@@ -1348,11 +1315,71 @@ export async function renderCanvas(
   const canvas = document.createElement("canvas");
   canvas.width = px;
   canvas.height = outH;
-  const ctx = canvas.getContext("2d")!;
+  const ctx = opts?.willReadFrequently
+    ? canvas.getContext("2d", { willReadFrequently: true })!
+    : canvas.getContext("2d")!;
+
+  let currentFill: string | null = null;
+  let pathOpen = false;
+
+  const flushPath = () => {
+    if (pathOpen) {
+      ctx.fill();
+      pathOpen = false;
+    }
+  };
 
   for (const cmd of plan.commands) {
-    drawCommandCanvas(ctx, cmd, s, px, outH);
+    if (currentFill !== cmd.fill) {
+      flushPath();
+      ctx.fillStyle = cmd.fill;
+      currentFill = cmd.fill;
+    }
+
+    if (cmd.kind === "circle") {
+      if (!pathOpen) {
+        ctx.beginPath();
+        pathOpen = true;
+      }
+      const cx = cmd.cx * s;
+      const cy = cmd.cy * s;
+      const r = cmd.r * s;
+      ctx.moveTo(cx + r, cy);
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      continue;
+    }
+
+    if (cmd.kind === "roundRect") {
+      if (!pathOpen) {
+        ctx.beginPath();
+        pathOpen = true;
+      }
+      ctx.roundRect(cmd.x * s, cmd.y * s, cmd.w * s, cmd.h * s, cmd.rx * s);
+      continue;
+    }
+
+    flushPath();
+
+    if (cmd.kind === "evenOddFinder") {
+      const g = cmd.gain / 2;
+      ctx.beginPath();
+      ctx.roundRect((cmd.x + g) * s, (cmd.y + g) * s, (7 - cmd.gain) * s, (7 - cmd.gain) * s, cmd.rOuter * s);
+      ctx.roundRect((cmd.x + 1 - g) * s, (cmd.y + 1 - g) * s, (5 + cmd.gain) * s, (5 + cmd.gain) * s, cmd.rInner * s);
+      ctx.roundRect((cmd.x + 2 + g) * s, (cmd.y + 2 + g) * s, (3 - cmd.gain) * s, (3 - cmd.gain) * s, cmd.rCore * s);
+      ctx.fill("evenodd");
+      continue;
+    }
+
+    if (cmd.seam === "background") {
+      ctx.fillRect(0, 0, px, outH);
+      continue;
+    }
+
+    const overlap =
+      cmd.seam === "module" || cmd.seam === "halftone" ? CANVAS_SEAM_OVERLAP_PX : 0;
+    ctx.fillRect(cmd.x * s, cmd.y * s, cmd.w * s + overlap, cmd.h * s + overlap);
   }
+  flushPath();
 
   /* Optional Print Pro CTA frame strictly outside the quiet zone */
   const frame = computeFrameLayout(o, layout);

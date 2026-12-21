@@ -253,8 +253,8 @@ export async function verifyQRCanvasDecode(
   try {
     const scanOpts =
       renderOpts.bg === "transparent" ? { ...renderOpts, bg: fallbackBg } : renderOpts;
-    const canvas = await renderCanvas(matrix, scanOpts, px);
-    const ctx = canvas.getContext("2d");
+    const canvas = await renderCanvas(matrix, scanOpts, px, { willReadFrequently: true });
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return { status: "error" };
     const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const t0 = performance.now();

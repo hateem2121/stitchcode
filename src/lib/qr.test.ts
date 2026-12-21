@@ -689,8 +689,10 @@ describe("qr.ts", () => {
     ): Promise<RecordedOp[]> => {
       const ops: RecordedOp[] = [];
       let fillStyle = "#000000";
-      let pendingArc: { cx: number; cy: number; r: number } | null = null;
-      let pendingRoundRects: Array<{ x: number; y: number; w: number; h: number; r: number }> = [];
+      type PendingSubpath =
+        | { kind: "arc"; cx: number; cy: number; r: number }
+        | { kind: "roundRect"; x: number; y: number; w: number; h: number; r: number };
+      let pendingSubpaths: PendingSubpath[] = [];
 
       const spyCtx = {
         get fillStyle() {
@@ -703,36 +705,43 @@ describe("qr.ts", () => {
           ops.push({ kind: "rect", x, y, w, h, fill: fillStyle });
         },
         beginPath() {
-          pendingArc = null;
-          pendingRoundRects = [];
+          pendingSubpaths = [];
         },
+        moveTo() {},
         arc(cx: number, cy: number, r: number) {
-          pendingArc = { cx, cy, r };
+          pendingSubpaths.push({ kind: "arc", cx, cy, r });
         },
         roundRect(x: number, y: number, w: number, h: number, r: number) {
-          pendingRoundRects.push({ x, y, w, h, r });
+          pendingSubpaths.push({ kind: "roundRect", x, y, w, h, r });
         },
         fill() {
-          if (pendingArc) {
-            ops.push({
-              kind: "circle",
-              cx: pendingArc.cx,
-              cy: pendingArc.cy,
-              r: pendingArc.r,
-              fill: fillStyle,
-            });
-          } else if (pendingRoundRects.length > 0) {
-            for (const { x, y, w, h, r } of pendingRoundRects) {
-              const rad = Math.min(r, w / 2, h / 2);
+          for (const sub of pendingSubpaths) {
+            if (sub.kind === "arc") {
+              ops.push({
+                kind: "circle",
+                cx: sub.cx,
+                cy: sub.cy,
+                r: sub.r,
+                fill: fillStyle,
+              });
+            } else {
+              const rad = Math.min(sub.r, sub.w / 2, sub.h / 2);
               if (rad === 0) {
-                ops.push({ kind: "rect", x, y, w, h, fill: fillStyle });
+                ops.push({ kind: "rect", x: sub.x, y: sub.y, w: sub.w, h: sub.h, fill: fillStyle });
               } else {
-                ops.push({ kind: "roundRect", x, y, w, h, rx: rad, fill: fillStyle });
+                ops.push({
+                  kind: "roundRect",
+                  x: sub.x,
+                  y: sub.y,
+                  w: sub.w,
+                  h: sub.h,
+                  rx: rad,
+                  fill: fillStyle,
+                });
               }
             }
           }
-          pendingArc = null;
-          pendingRoundRects = [];
+          pendingSubpaths = [];
         },
       };
 
@@ -1264,6 +1273,205 @@ describe("qr.ts", () => {
       );
       expect(lightFrame?.fill).toBe("#ffff00");
       expect(lightFrame?.ink).toBe("#1c1c1a");
+    });
+
+    it("batches consecutive same-fill circle and roundRect draws, minimizes fillStyle sets, and isolates arcs with moveTo", async () => {
+      const m = createMatrix("https://stitchcode.run/batch-canvas-test", "H");
+      const logoN = logoRegionModules(m.size, 0.5);
+      const N = logoN * 3;
+      const checker = new Uint8Array(N * N);
+      for (let j = 0; j < N; j++) {
+        for (let i = 0; i < N; i++) {
+          checker[j * N + i] = (i + j) % 2;
+        }
+      }
+
+      for (const dotStyle of ["dots", "rounded"] as const) {
+        const opts: QRRenderOptions = {
+          ...baseOpts,
+          fg: "#1c1c1a",
+          bg: "#f7f4e8",
+          dotStyle,
+          cornerStyle: "rounded",
+          logoMode: "stitch",
+          logoN,
+          logoRes: 3,
+          logoGrid: checker,
+        };
+        const plan = buildDrawPlan(m, opts);
+
+        // Count expected color transitions in plan.commands
+        let expectedFillSets = 0;
+        let prevFill: string | null = null;
+        let pathCmdCount = 0;
+        for (const cmd of plan.commands) {
+          if (cmd.fill !== prevFill) {
+            expectedFillSets++;
+            prevFill = cmd.fill;
+          }
+          if (cmd.kind === "circle" || cmd.kind === "roundRect") {
+            pathCmdCount++;
+          }
+        }
+        expect(pathCmdCount).toBeGreaterThan(100);
+
+        let fillStyleSets = 0;
+        let beginPathCalls = 0;
+        let fillCalls = 0;
+        let evenOddFillCalls = 0;
+        let arcCalls = 0;
+        let lastMoveTo: [number, number] | null = null;
+        let fillStyle = "#000000";
+
+        const spyCtx = {
+          get fillStyle() {
+            return fillStyle;
+          },
+          set fillStyle(v: string) {
+            fillStyle = v;
+            fillStyleSets++;
+          },
+          fillRect() {},
+          beginPath() {
+            beginPathCalls++;
+            lastMoveTo = null;
+          },
+          moveTo(x: number, y: number) {
+            lastMoveTo = [x, y];
+          },
+          arc(cx: number, cy: number, r: number) {
+            arcCalls++;
+            expect(lastMoveTo).not.toBeNull();
+            expect(lastMoveTo![0]).toBeCloseTo(cx + r, 6);
+            expect(lastMoveTo![1]).toBeCloseTo(cy, 6);
+            lastMoveTo = null;
+          },
+          roundRect() {},
+          fill(rule?: string) {
+            fillCalls++;
+            if (rule === "evenodd") evenOddFillCalls++;
+          },
+        };
+
+        const spy = vi
+          .spyOn(HTMLCanvasElement.prototype, "getContext")
+          .mockReturnValue(spyCtx as unknown as CanvasRenderingContext2D);
+        try {
+          await renderCanvas(m, opts, 512);
+        } finally {
+          spy.mockRestore();
+        }
+
+        expect(fillStyleSets).toBe(expectedFillSets);
+        expect(fillStyleSets).toBeLessThan(plan.commands.length / 10);
+        expect(beginPathCalls).toBe(fillCalls);
+        expect(evenOddFillCalls).toBe(3);
+        // Batched path calls should be far fewer than the number of circle/roundRect modules
+        expect(beginPathCalls).toBeLessThan(pathCmdCount / 4);
+        if (dotStyle === "dots") {
+          expect(arcCalls).toBeGreaterThan(100);
+        }
+      }
+    });
+
+    it("flushes open path batches before optional CTA frame drawing", async () => {
+      const m = createMatrix("https://stitchcode.run/frame-flush", "M");
+      const opts: QRRenderOptions = {
+        ...baseOpts,
+        fg: "#1c1c1a",
+        bg: "#ffffff",
+        dotStyle: "dots",
+        cornerStyle: "rounded",
+        frameStyle: "bottom",
+        frameText: "SCAN ME",
+        frameColor: "#1c1c1a",
+      };
+
+      const events: string[] = [];
+      let fillStyle = "#000000";
+      const spyCtx = {
+        get fillStyle() {
+          return fillStyle;
+        },
+        set fillStyle(v: string) {
+          fillStyle = v;
+        },
+        font: "",
+        textAlign: "center",
+        textBaseline: "middle",
+        fillRect() {
+          events.push("fillRect");
+        },
+        beginPath() {
+          events.push("beginPath");
+        },
+        moveTo() {},
+        arc() {
+          events.push("arc");
+        },
+        roundRect() {
+          events.push("roundRect");
+        },
+        fill(rule?: string) {
+          events.push(rule ? `fill:${rule}` : "fill");
+        },
+        fillText() {
+          events.push("fillText");
+        },
+      };
+
+      const spy = vi
+        .spyOn(HTMLCanvasElement.prototype, "getContext")
+        .mockReturnValue(spyCtx as unknown as CanvasRenderingContext2D);
+      try {
+        await renderCanvas(m, opts, 512);
+      } finally {
+        spy.mockRestore();
+      }
+
+      // Every beginPath must be matched by a fill before the next beginPath
+      let open = false;
+      for (const ev of events) {
+        if (ev === "beginPath") {
+          expect(open).toBe(false);
+          open = true;
+        } else if (ev === "fill" || ev === "fill:evenodd") {
+          expect(open).toBe(true);
+          open = false;
+        }
+      }
+      expect(open).toBe(false);
+      expect(events[events.length - 1]).toBe("fillText");
+    });
+
+    it("forwards willReadFrequently to canvas.getContext only when enabled", async () => {
+      const m = createMatrix("https://stitchcode.run/readback-hint", "M");
+      const opts: QRRenderOptions = { ...baseOpts, bg: "#ffffff" };
+      const dummyCtx = {
+        fillStyle: "#000000",
+        fillRect() {},
+        beginPath() {},
+        moveTo() {},
+        arc() {},
+        roundRect() {},
+        fill() {},
+      } as unknown as CanvasRenderingContext2D;
+
+      const spy = vi
+        .spyOn(HTMLCanvasElement.prototype, "getContext")
+        .mockReturnValue(dummyCtx);
+      try {
+        await renderCanvas(m, opts, 256);
+        expect(spy).toHaveBeenLastCalledWith("2d");
+
+        await renderCanvas(m, opts, 256, { willReadFrequently: false });
+        expect(spy).toHaveBeenLastCalledWith("2d");
+
+        await renderCanvas(m, opts, 256, { willReadFrequently: true });
+        expect(spy).toHaveBeenLastCalledWith("2d", { willReadFrequently: true });
+      } finally {
+        spy.mockRestore();
+      }
     });
   });
 });
