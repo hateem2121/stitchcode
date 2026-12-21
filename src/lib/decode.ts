@@ -9,8 +9,11 @@
  * `?url` asset import and wired through `prepareZXingModule`, so the decoder
  * NEVER fetches from jsDelivr or any external CDN.
  *
- * If the code doesn't read at normal polarity, one inverted pass is tried —
- * some exports legitimately use a light-on-dark palette.
+ * For native `BarcodeDetector` backends that may not invert automatically,
+ * one inverted pass is tried when pass 1 returns empty — some exports
+ * legitimately use a light-on-dark palette. The `barcode-detector` ponyfill
+ * (ZXing-WASM) already enables `tryInvert: true` on pass 1, so manual pixel
+ * inversion is skipped for it.
  */
 
 interface DetectedBarcode {
@@ -33,7 +36,13 @@ export class DecodeUnavailableError extends Error {
   }
 }
 
-let detectorPromise: Promise<BarcodeDetectorLike> | null = null;
+interface DetectorBackend {
+  detector: BarcodeDetectorLike;
+  /** True when the backend already retries inverted polarity internally (ZXing-WASM `tryInvert: true`). */
+  handlesInvertInternally: boolean;
+}
+
+let detectorPromise: Promise<DetectorBackend> | null = null;
 let wasmBinaryOverride: ArrayBuffer | null = null;
 
 /** Reset the cached detector instance (used by tests and configuration hooks). */
@@ -48,10 +57,15 @@ export function configureZXingBinary(binary: ArrayBuffer | null): void {
   detectorPromise = null;
 }
 
-function getDetector(): Promise<BarcodeDetectorLike> {
+function getDetector(): Promise<DetectorBackend> {
   detectorPromise ??= (async () => {
     const native = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
-    if (native) return new native({ formats: ["qr_code"] });
+    if (native) {
+      return {
+        detector: new native({ formats: ["qr_code"] }),
+        handlesInvertInternally: false,
+      };
+    }
 
     const [{ BarcodeDetector, prepareZXingModule }, { default: localWasmUrl }] = await Promise.all([
       import("barcode-detector/ponyfill"),
@@ -67,7 +81,10 @@ function getDetector(): Promise<BarcodeDetectorLike> {
           },
     });
 
-    return new BarcodeDetector({ formats: ["qr_code"] });
+    return {
+      detector: new BarcodeDetector({ formats: ["qr_code"] }),
+      handlesInvertInternally: true,
+    };
   })().catch((err) => {
     detectorPromise = null;
     throw new DecodeUnavailableError("Failed to initialize local QR decoder", { cause: err });
@@ -87,10 +104,11 @@ function invert(image: ImageData): ImageData {
 }
 
 export async function decodeQR(image: ImageData): Promise<string | null> {
-  const detector = await getDetector();
+  const { detector, handlesInvertInternally } = await getDetector();
   try {
     const found = await detector.detect(image);
     if (found.length > 0) return found[0].rawValue;
+    if (handlesInvertInternally) return null;
     const inverted = await detector.detect(invert(image));
     if (inverted.length > 0) return inverted[0].rawValue;
     return null;

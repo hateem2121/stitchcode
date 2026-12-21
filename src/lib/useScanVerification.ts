@@ -58,6 +58,15 @@ export function getSubstrate(id: SubstrateId): Substrate {
   return SUBSTRATES.find((s) => s.id === id) ?? SUBSTRATES[0];
 }
 
+/**
+ * Compute a version-adaptive live decode canvas size targeting 5 px/module,
+ * clamped to [320, 768] px so small QR codes avoid oversized main-thread
+ * rasterisation while dense codes (V32–V40) keep the 768 px ceiling.
+ */
+export function liveDecodePx(matrixSize: number, margin: number): number {
+  return Math.min(768, Math.max(320, (matrixSize + 2 * exportMargin(margin)) * 5));
+}
+
 export function useScanVerification({
   payload,
   matrix,
@@ -127,7 +136,7 @@ export function useScanVerification({
         toExportRenderOptions(style, logoGrid, logoN),
         payload,
         {
-          px: 768,
+          px: liveDecodePx(effectiveMatrix.size, style.margin),
           fallbackBg: sub.color,
         },
       );

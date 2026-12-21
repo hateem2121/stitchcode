@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import * as qr from "./qr";
 import * as decodeMod from "./decode";
 import { maxSafeInlayN } from "./qrSafety";
+import { liveDecodePx } from "./useScanVerification";
 import {
   DEFAULT_STYLE,
   exportMargin,
@@ -413,6 +414,30 @@ describe("style.ts", () => {
       expect(
         await verifyQRCanvasDecode(matrix, opts, payload, { px: 512, fallbackBg: "#ffffff" }),
       ).toEqual({ status: "error" });
+    });
+  });
+
+  describe("liveDecodePx", () => {
+    it("scales decode canvas across V1, V3, V10, V20, and V40 within the [320, 768] px range", () => {
+      // V1 (21x21) and V3 (29x29) clamp to the 320 px floor
+      expect(liveDecodePx(21, 4)).toBe(320);
+      expect(liveDecodePx(29, 4)).toBe(320);
+      // V10 (57x57): (57 + 2 * 4) * 5 = 325
+      expect(liveDecodePx(57, 4)).toBe(325);
+      // V20 (97x97): (97 + 2 * 4) * 5 = 525
+      expect(liveDecodePx(97, 4)).toBe(525);
+      // V40 (177x177): (177 + 2 * 4) * 5 = 925 -> clamped to 768
+      expect(liveDecodePx(177, 4)).toBe(768);
+    });
+
+    it("enforces the 4-module quiet-zone floor via exportMargin and scales for larger margins", () => {
+      // Margins below 4 use exportMargin(m) === 4
+      expect(liveDecodePx(57, 0)).toBe(325);
+      expect(liveDecodePx(57, 2)).toBe(325);
+      // Larger margins increase total module count: (57 + 2 * 6) * 5 = 345
+      expect(liveDecodePx(57, 6)).toBe(345);
+      // Still capped at 768 for dense codes with wide margins
+      expect(liveDecodePx(145, 8)).toBe(768);
     });
   });
 });
