@@ -862,40 +862,52 @@ export function Tip({
 }
 
 /* ------------------------------------------------------------------ */
-/* Text input                                                          */
+/* Text input & textarea                                               */
 /* ------------------------------------------------------------------ */
-export function TextInput({
-  label,
-  type = "text",
-  value,
-  onChange,
-  onBlur,
-  error,
-  errorAction,
-  placeholder,
-  tip,
-  helper,
-  required,
-  disabled,
-}: {
+interface SharedFieldProps {
   label: string;
-  type?: HTMLInputTypeAttribute;
-  value: string;
-  onChange: (v: string) => void;
-  onBlur?: () => void;
   error?: string;
   errorAction?: { label: string; onClick: () => void };
-  placeholder?: string;
   tip?: string;
   helper?: string;
   required?: boolean;
   disabled?: boolean;
+}
+
+interface FieldControlBindings {
+  id: string;
+  hasError: boolean;
+  ariaProps: {
+    "aria-required"?: true;
+    "aria-invalid"?: "true";
+    "aria-describedby"?: string;
+  };
+}
+
+function fieldControlClassName(hasError: boolean, variantClasses: string): string {
+  return `w-full border-[1.5px] bg-surface px-4 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal ${variantClasses} ${
+    hasError ? "border-danger focus:ring-2 focus:ring-danger/25" : "border-ink"
+  }`;
+}
+
+function FieldShell({
+  label,
+  error,
+  errorAction,
+  tip,
+  helper,
+  required,
+  disabled,
+  children,
+}: SharedFieldProps & {
+  children: (control: FieldControlBindings) => ReactNode;
 }) {
   const id = useId();
   const errorId = `${id}-error`;
   const helperId = `${id}-helper`;
   const hasError = Boolean(error) && !disabled;
   const describedBy = hasError ? errorId : helper ? helperId : undefined;
+
   return (
     <div className={disabled ? "opacity-45" : ""}>
       <div className="mb-1.5 flex items-center gap-1.5">
@@ -910,23 +922,15 @@ export function TextInput({
         </label>
         {tip && <Tip text={tip} label={label} />}
       </div>
-      <input
-        id={id}
-        type={type}
-        value={value}
-        disabled={disabled}
-        aria-required={required || undefined}
-        aria-invalid={hasError ? "true" : undefined}
-        aria-describedby={describedBy}
-        onChange={(e) => onChange(e.target.value)}
-        onBlur={onBlur}
-        placeholder={placeholder}
-        className={`w-full rounded-full border-[1.5px] bg-surface px-4 py-2 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal ${
-          hasError
-            ? "border-danger focus:ring-2 focus:ring-danger/25"
-            : "border-ink"
-        }`}
-      />
+      {children({
+        id,
+        hasError,
+        ariaProps: {
+          "aria-required": required || undefined,
+          "aria-invalid": hasError ? "true" : undefined,
+          "aria-describedby": describedBy,
+        },
+      })}
       {hasError ? (
         errorAction ? (
           <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2 px-1">
@@ -954,6 +958,100 @@ export function TextInput({
         )
       )}
     </div>
+  );
+}
+
+export function TextInput({
+  label,
+  type = "text",
+  value,
+  onChange,
+  onBlur,
+  error,
+  errorAction,
+  placeholder,
+  tip,
+  helper,
+  required,
+  disabled,
+}: SharedFieldProps & {
+  type?: HTMLInputTypeAttribute;
+  value: string;
+  onChange: (v: string) => void;
+  onBlur?: () => void;
+  placeholder?: string;
+}) {
+  return (
+    <FieldShell
+      label={label}
+      error={error}
+      errorAction={errorAction}
+      tip={tip}
+      helper={helper}
+      required={required}
+      disabled={disabled}
+    >
+      {({ id, hasError, ariaProps }) => (
+        <input
+          id={id}
+          type={type}
+          value={value}
+          disabled={disabled}
+          {...ariaProps}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={onBlur}
+          placeholder={placeholder}
+          className={fieldControlClassName(hasError, "rounded-full py-2")}
+        />
+      )}
+    </FieldShell>
+  );
+}
+
+export function TextArea({
+  label,
+  value,
+  onChange,
+  onBlur,
+  error,
+  errorAction,
+  placeholder,
+  tip,
+  helper,
+  required,
+  disabled,
+  rows = 4,
+}: SharedFieldProps & {
+  value: string;
+  onChange: (v: string) => void;
+  onBlur?: () => void;
+  placeholder?: string;
+  rows?: number;
+}) {
+  return (
+    <FieldShell
+      label={label}
+      error={error}
+      errorAction={errorAction}
+      tip={tip}
+      helper={helper}
+      required={required}
+      disabled={disabled}
+    >
+      {({ id, hasError, ariaProps }) => (
+        <textarea
+          id={id}
+          value={value}
+          disabled={disabled}
+          {...ariaProps}
+          onChange={(e) => onChange(e.target.value)}
+          onBlur={onBlur}
+          placeholder={placeholder}
+          rows={rows}
+          className={fieldControlClassName(hasError, "resize-none rounded-[12px] py-2.5 leading-relaxed")}
+        />
+      )}
+    </FieldShell>
   );
 }
 

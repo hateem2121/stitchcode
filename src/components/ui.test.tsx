@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ClampedNumberInput, ColorField, Pill, Seg, TextInput, Tip, ToastProvider, useToast } from "./ui";
+import { ClampedNumberInput, ColorField, Pill, Seg, TextArea, TextInput, Tip, ToastProvider, useToast } from "./ui";
 
 describe("ColorField focus-visible accessibility", () => {
   it("exposes focus-visible outlines on swatch label, pill container, and hex input", () => {
@@ -497,6 +497,114 @@ describe("TextInput component", () => {
     );
     expect(screen.getByLabelText(/Brand website domain/i)).toBeDisabled();
     expect(screen.getByLabelText(/Brand website domain/i)).not.toHaveAttribute("aria-invalid");
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("TextArea component", () => {
+  it("associates label, defaults rows to 4, supports custom rows, forwards change/blur, and preserves focus-visible outlines", () => {
+    const onChange = vi.fn();
+    const onBlur = vi.fn();
+    const { rerender } = render(
+      <TextArea
+        label="Your message"
+        required
+        value="Hello world"
+        onChange={onChange}
+        onBlur={onBlur}
+        placeholder="Type anything you want people to read…"
+        helper="Encoded directly as plain text."
+      />,
+    );
+
+    const textarea = screen.getByLabelText(/Your message/i) as HTMLTextAreaElement;
+    expect(textarea.tagName).toBe("TEXTAREA");
+    expect(textarea).toHaveAttribute("rows", "4");
+    expect(textarea).toHaveAttribute("aria-required", "true");
+    expect(textarea).not.toHaveAttribute("aria-invalid");
+    expect(textarea).toHaveAttribute("placeholder", "Type anything you want people to read…");
+    expect(textarea.value).toBe("Hello world");
+
+    const helper = screen.getByText("Encoded directly as plain text.");
+    expect(textarea).toHaveAttribute("aria-describedby", helper.id);
+
+    expect(textarea.className).toContain("resize-none");
+    expect(textarea.className).toContain("rounded-[12px]");
+    expect(textarea.className).toContain("py-2.5");
+    expect(textarea.className).toContain("leading-relaxed");
+    expect(textarea.className).toContain("focus:shadow-brutal");
+    expect(textarea.className).not.toContain("outline-none");
+
+    fireEvent.change(textarea, { target: { value: "Updated message" } });
+    expect(onChange).toHaveBeenCalledWith("Updated message");
+
+    fireEvent.blur(textarea);
+    expect(onBlur).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <TextArea
+        label="Your message"
+        value="Updated message"
+        onChange={onChange}
+        rows={6}
+      />,
+    );
+    expect(screen.getByLabelText(/Your message/i)).toHaveAttribute("rows", "6");
+  });
+
+  it("wires aria-invalid, aria-describedby, role=alert, errorAction, and suppresses errors when disabled", () => {
+    const onChange = vi.fn();
+    const onFix = vi.fn();
+    const { rerender } = render(
+      <TextArea
+        label="Your message"
+        value=""
+        onChange={onChange}
+        error="Type something to encode"
+        errorAction={{ label: "Insert sample", onClick: onFix }}
+        helper="Hidden while error is shown."
+      />,
+    );
+
+    const textarea = screen.getByLabelText(/Your message/i);
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("Type something to encode");
+    expect(textarea).toHaveAttribute("aria-invalid", "true");
+    expect(textarea).toHaveAttribute("aria-describedby", alert.id);
+    expect(textarea.className).toContain("border-danger");
+    expect(textarea.className).toContain("focus:ring-2");
+    expect(textarea.className).toContain("focus:ring-danger/25");
+    expect(screen.queryByText("Hidden while error is shown.")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Insert sample" }));
+    expect(onFix).toHaveBeenCalledTimes(1);
+
+    // Without errorAction, only the alert renders
+    rerender(
+      <TextArea
+        label="Your message"
+        value=""
+        onChange={onChange}
+        error="Type something to encode"
+      />,
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("Type something to encode");
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+
+    // When disabled, error state and role="alert" are suppressed
+    rerender(
+      <TextArea
+        label="Your message"
+        value=""
+        onChange={onChange}
+        error="Type something to encode"
+        disabled
+      />,
+    );
+    const disabledTextarea = screen.getByLabelText(/Your message/i);
+    expect(disabledTextarea).toBeDisabled();
+    expect(disabledTextarea).not.toHaveAttribute("aria-invalid");
+    expect(disabledTextarea).not.toHaveAttribute("aria-describedby");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });
