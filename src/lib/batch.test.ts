@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from "vitest";
 import { Zip, unzipSync, strFromU8, strToU8 } from "fflate";
 import { createBatchZipStream, type BatchZipStream } from "./batchZipStream";
 import { DEFAULT_STYLE } from "./style";
+import * as styleMod from "./style";
 import { validateGs1Fields } from "./payloads";
 import * as decodeMod from "./decode";
 import * as qrMod from "./qr";
@@ -605,7 +606,10 @@ describe("batch.ts", () => {
         }
 
         postMessage(message: BatchZipWorkerRequest, transfer?: Transferable[]): void {
-          if (message.type === "init" && options?.throwOnInitPost) {
+          if (
+            (message.type === "init" || message.type === "run-vector-batch") &&
+            options?.throwOnInitPost
+          ) {
             throw new Error("Failed to post init");
           }
           this.posted.push({ message, transfer });
@@ -752,6 +756,9 @@ describe("batch.ts", () => {
       const backing = new Uint8Array([0xaa, 0xbb, 0x25, 0x50, 0x44, 0x46, 0xcc, 0xdd]);
       const slice = backing.subarray(2, 6); // "%PDF"
       const pdfSpy = vi.spyOn(pdfMod, "renderPDF").mockReturnValue(slice);
+      const decodeSpy = vi
+        .spyOn(styleMod, "verifyQRCanvasDecode")
+        .mockResolvedValue({ status: "pass", ms: 1 });
       const { MockZipWorker, instances } = createMockWorkerClass();
       vi.stubGlobal("Worker", MockZipWorker);
 
@@ -760,7 +767,7 @@ describe("batch.ts", () => {
           [["slice-row", "https://example.com/slice"]],
           { mode: "raw", payloadCol: 1, filenameCol: 0, captionCol: null },
           DEFAULT_STYLE,
-          { format: "pdf", verifyDecode: false },
+          { format: "pdf", verifyDecode: true },
         );
 
         const pdfPost = instances[0].posted.find(
@@ -776,11 +783,15 @@ describe("batch.ts", () => {
         expect(strFromU8(entries["slice-row.pdf"])).toBe("%PDF");
       } finally {
         vi.unstubAllGlobals();
+        decodeSpy.mockRestore();
         pdfSpy.mockRestore();
       }
     });
 
     it("enforces bounded backpressure (at most 4 unacknowledged entries in flight)", async () => {
+      const decodeSpy = vi
+        .spyOn(styleMod, "verifyQRCanvasDecode")
+        .mockResolvedValue({ status: "pass", ms: 1 });
       const { MockZipWorker, instances } = createMockWorkerClass({ manualAck: true });
       vi.stubGlobal("Worker", MockZipWorker);
 
@@ -795,7 +806,7 @@ describe("batch.ts", () => {
       try {
         const promise = generateBatchZip(rows, mapping, DEFAULT_STYLE, {
           format: "svg",
-          verifyDecode: false,
+          verifyDecode: true,
         });
 
         // Wait until the backpressure cap (4 unacknowledged entries) is reached
@@ -829,10 +840,14 @@ describe("batch.ts", () => {
         }
       } finally {
         vi.unstubAllGlobals();
+        decodeSpy.mockRestore();
       }
     });
 
     it("posts abort and terminates worker immediately when AbortSignal fires", async () => {
+      const decodeSpy = vi
+        .spyOn(styleMod, "verifyQRCanvasDecode")
+        .mockResolvedValue({ status: "pass", ms: 1 });
       const { MockZipWorker, instances } = createMockWorkerClass({ manualAck: true });
       vi.stubGlobal("Worker", MockZipWorker);
       const ac = new AbortController();
@@ -848,7 +863,7 @@ describe("batch.ts", () => {
       try {
         const promise = generateBatchZip(rows, mapping, DEFAULT_STYLE, {
           format: "svg",
-          verifyDecode: false,
+          verifyDecode: true,
           signal: ac.signal,
         });
 
@@ -870,12 +885,16 @@ describe("batch.ts", () => {
         expect(worker.posted.some((p) => p.message.type === "end")).toBe(false);
       } finally {
         vi.unstubAllGlobals();
+        decodeSpy.mockRestore();
       }
     });
 
     it.each(["error-event", "messageerror-event", "error-message"] as const)(
       "rejects and terminates worker on %s",
       async (failMode) => {
+        const decodeSpy = vi
+          .spyOn(styleMod, "verifyQRCanvasDecode")
+          .mockResolvedValue({ status: "pass", ms: 1 });
         const { MockZipWorker, instances } = createMockWorkerClass({
           failOnAddIndex: 2,
           failMode,
@@ -894,13 +913,14 @@ describe("batch.ts", () => {
           await expect(
             generateBatchZip(rows, mapping, DEFAULT_STYLE, {
               format: "svg",
-              verifyDecode: false,
+              verifyDecode: true,
             }),
           ).rejects.toThrow(/worker|compression/i);
           expect(instances).toHaveLength(1);
           expect(instances[0].terminated).toBe(true);
         } finally {
           vi.unstubAllGlobals();
+          decodeSpy.mockRestore();
         }
       },
     );
@@ -1237,5 +1257,440 @@ describe("batch.ts", () => {
         vi.resetModules();
       }
     });
+  });
+
+  describe("Web Worker vector-batch path", () => {
+    /**
+     * Bridges `new Worker(...)` in `generateBatchZip` directly to the real
+     * `batchZip.worker.ts` message handler so parity, logo round-trips,
+     * progress throttling, abort, and error paths execute the real worker code.
+     */
+    async function createRealVectorWorkerMock(options?: {
+      failMode?: "error-event" | "messageerror-event" | "error-message";
+      deferRun?: boolean;
+    }) {
+      vi.resetModules();
+      const scope = globalThis as unknown as {
+        onmessage: ((event: MessageEvent<BatchZipWorkerRequest>) => void) | null;
+        postMessage: (message: BatchZipWorkerResponse, transfer?: Transferable[]) => void;
+      };
+      const prevOnMessage = scope.onmessage;
+      const prevPostMessage = scope.postMessage;
+
+      let activeInstance: RealBackedWorker | null = null;
+      const instances: RealBackedWorker[] = [];
+
+      scope.onmessage = null;
+      scope.postMessage = (message: BatchZipWorkerResponse, transfer?: Transferable[]) => {
+        const inst = activeInstance;
+        if (!inst || inst.terminated) return;
+        inst.responses.push({ message, transfer });
+        queueMicrotask(() => {
+          if (inst.terminated) return;
+          inst.onmessage?.({ data: message } as MessageEvent<BatchZipWorkerResponse>);
+        });
+      };
+
+      await import("./batchZip.worker");
+      const workerHandler = scope.onmessage as
+        | ((event: MessageEvent<BatchZipWorkerRequest>) => void)
+        | null;
+      if (!workerHandler) {
+        scope.onmessage = prevOnMessage;
+        scope.postMessage = prevPostMessage;
+        throw new Error("batchZip.worker did not register onmessage handler");
+      }
+
+      class RealBackedWorker {
+        onmessage: ((event: MessageEvent<BatchZipWorkerResponse>) => void) | null = null;
+        onerror: ((event: ErrorEvent) => void) | null = null;
+        onmessageerror: ((event: MessageEvent) => void) | null = null;
+        posted: Array<{ message: BatchZipWorkerRequest; transfer?: Transferable[] }> = [];
+        responses: Array<{ message: BatchZipWorkerResponse; transfer?: Transferable[] }> = [];
+        terminated = false;
+        private deferredMessages: BatchZipWorkerRequest[] = [];
+
+        constructor() {
+          // eslint-disable-next-line @typescript-eslint/no-this-alias
+          activeInstance = this;
+          instances.push(this);
+        }
+
+        flushDeferred(): void {
+          const queue = this.deferredMessages.splice(0);
+          for (const msg of queue) {
+            if (this.terminated) return;
+            workerHandler!({ data: msg } as MessageEvent<BatchZipWorkerRequest>);
+          }
+        }
+
+        postMessage(message: BatchZipWorkerRequest, transfer?: Transferable[]): void {
+          this.posted.push({ message, transfer });
+
+          if (message.type === "run-vector-batch" && options?.failMode) {
+            const mode = options.failMode;
+            queueMicrotask(() => {
+              if (this.terminated) return;
+              if (mode === "error-event") {
+                this.onerror?.({ message: "Simulated vector worker crash" } as ErrorEvent);
+              } else if (mode === "messageerror-event") {
+                this.onmessageerror?.({} as MessageEvent);
+              } else {
+                this.onmessage?.({
+                  data: { type: "error", message: "Simulated vector worker error" },
+                } as MessageEvent<BatchZipWorkerResponse>);
+              }
+            });
+            return;
+          }
+
+          if (message.type === "run-vector-batch" && options?.deferRun) {
+            this.deferredMessages.push(message);
+            return;
+          }
+
+          queueMicrotask(() => {
+            if (this.terminated) return;
+            workerHandler!({ data: message } as MessageEvent<BatchZipWorkerRequest>);
+          });
+        }
+
+        terminate(): void {
+          this.terminated = true;
+        }
+      }
+
+      return {
+        RealBackedWorker,
+        instances,
+        cleanup() {
+          scope.onmessage = prevOnMessage;
+          scope.postMessage = prevPostMessage;
+        },
+      };
+    }
+
+    it.each(["svg", "pdf", "eps"] as const)(
+      "matches synchronous fallback output byte-for-byte for %s (invalid rows, duplicate names, captions, frame colors, print options)",
+      async (format) => {
+        const rows = [
+          ["SKU-A", "https://stitchcode.run/a", "TAG A"],
+          ["sku-a", "https://stitchcode.run/b", "TAG B"],
+          ["empty-row", "   ", "IGNORED"],
+          ["CON", "https://stitchcode.run/reserved", ""],
+          ["too-long", "x".repeat(4000), ""],
+          ["=SUM(A1)", "https://stitchcode.run/formula", "SCAN"],
+        ];
+        const mapping: BatchMapping = {
+          mode: "raw",
+          payloadCol: 1,
+          filenameCol: 0,
+          captionCol: 2,
+        };
+        const style = {
+          ...DEFAULT_STYLE,
+          frameStyle: "bottom" as const,
+          frameText: "DEFAULT",
+          frameColor: "#1a2b3c",
+          frameTextColor: "#f0e1d2",
+          pdfWidthMm: 62,
+          pdfCropMarks: true,
+        };
+
+        // Baseline via synchronous fallback (Worker undefined)
+        const syncRes = await generateBatchZip(rows, mapping, style, {
+          format,
+          verifyDecode: false,
+        });
+
+        const mock = await createRealVectorWorkerMock();
+        vi.stubGlobal("Worker", mock.RealBackedWorker);
+        try {
+          const workerRes = await generateBatchZip(rows, mapping, style, {
+            format,
+            verifyDecode: false,
+          });
+
+          expect(mock.instances).toHaveLength(1);
+          const worker = mock.instances[0];
+          expect(worker.terminated).toBe(true);
+
+          // Single run-vector-batch command; zero per-row `add` transfers
+          expect(worker.posted).toHaveLength(1);
+          expect(worker.posted[0].message.type).toBe("run-vector-batch");
+          expect(worker.posted.some((p) => p.message.type === "add")).toBe(false);
+
+          // Only the final compressed ZIP ArrayBuffer is transferred back
+          const doneReply = worker.responses.find((r) => r.message.type === "vector-batch-done");
+          expect(doneReply).toBeDefined();
+          if (doneReply && doneReply.message.type === "vector-batch-done") {
+            expect(doneReply.message.buffer).toBeInstanceOf(ArrayBuffer);
+            expect(doneReply.transfer).toEqual([doneReply.message.buffer]);
+          }
+
+          expect(workerRes.results).toEqual(syncRes.results);
+          const workerEntries = unzipSync(workerRes.zip);
+          const syncEntries = unzipSync(syncRes.zip);
+          expect(Object.keys(workerEntries).sort()).toEqual(Object.keys(syncEntries).sort());
+          for (const key of Object.keys(syncEntries)) {
+            expect(Array.from(workerEntries[key])).toEqual(Array.from(syncEntries[key]));
+          }
+        } finally {
+          vi.unstubAllGlobals();
+          mock.cleanup();
+        }
+      },
+    );
+
+    it("matches synchronous fallback output in GS1 mode including validation error priority", async () => {
+      const rows = [
+        ["09506000134352", "LOT1", "SER1", "261231", "valid-gs1"],
+        ["12345", "LOT2", "SER2", "261231", "bad-gtin"],
+        ["09506000134352", "LOT3", "SER3", "999999", "bad-expiry"],
+      ];
+      const mapping: BatchMapping = {
+        mode: "gs1",
+        payloadCol: 0,
+        filenameCol: 4,
+        captionCol: null,
+        gs1Domain: "id.stitchcode.run",
+        gs1GtinCol: 0,
+        gs1LotCol: 1,
+        gs1SerialCol: 2,
+        gs1ExpiryCol: 3,
+      };
+
+      const syncRes = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+        format: "svg",
+        verifyDecode: false,
+      });
+
+      const mock = await createRealVectorWorkerMock();
+      vi.stubGlobal("Worker", mock.RealBackedWorker);
+      try {
+        const workerRes = await generateBatchZip(rows, mapping, DEFAULT_STYLE, {
+          format: "svg",
+          verifyDecode: false,
+        });
+
+        expect(workerRes.results).toEqual(syncRes.results);
+        const workerEntries = unzipSync(workerRes.zip);
+        const syncEntries = unzipSync(syncRes.zip);
+        expect(Object.keys(workerEntries).sort()).toEqual(Object.keys(syncEntries).sort());
+        for (const key of Object.keys(syncEntries)) {
+          expect(Array.from(workerEntries[key])).toEqual(Array.from(syncEntries[key]));
+        }
+      } finally {
+        vi.unstubAllGlobals();
+        mock.cleanup();
+      }
+    });
+
+    it.each(["stitch", "inlay"] as const)(
+      "caches %s logo grids per distinct matrix size in the worker and matches sync fallback bytes",
+      async (logoMode) => {
+        const rasterizeSpy = vi
+          .spyOn(styleMod, "rasterizeLogoGrid")
+          .mockImplementation(async (_logo, n, params) => {
+            const res = params.mode === "stitch" ? 3 : 1;
+            const side = n * res;
+            const grid = new Uint8Array(side * side);
+            for (let i = 0; i < grid.length; i++) {
+              grid[i] = (i + n) % 2;
+            }
+            return grid;
+          });
+
+        // First 2 rows share the same short QR version; next 2 rows force a larger QR version
+        const rows = [
+          ["short-1", "https://stitchcode.run/1"],
+          ["short-2", "https://stitchcode.run/2"],
+          ["long-1", `https://stitchcode.run/${"a".repeat(120)}`],
+          ["long-2", `https://stitchcode.run/${"b".repeat(120)}`],
+        ];
+        const mapping: BatchMapping = {
+          mode: "raw",
+          payloadCol: 1,
+          filenameCol: 0,
+          captionCol: null,
+        };
+        const style = {
+          ...DEFAULT_STYLE,
+          ec: "H" as const,
+          logo: "data:image/png;base64,AAAA",
+          logoMode,
+        };
+
+        try {
+          const syncRes = await generateBatchZip(rows, mapping, style, {
+            format: "svg",
+            verifyDecode: false,
+          });
+          expect(rasterizeSpy).toHaveBeenCalledTimes(2);
+          rasterizeSpy.mockClear();
+
+          const mock = await createRealVectorWorkerMock();
+          vi.stubGlobal("Worker", mock.RealBackedWorker);
+          try {
+            const workerRes = await generateBatchZip(rows, mapping, style, {
+              format: "svg",
+              verifyDecode: false,
+            });
+
+            // Main thread rasterizes once per distinct matrix size, not once per row
+            expect(rasterizeSpy).toHaveBeenCalledTimes(2);
+            const worker = mock.instances[0];
+            const logoRequests = worker.responses.filter((r) => r.message.type === "logo-request");
+            expect(logoRequests).toHaveLength(2);
+            const logoResponses = worker.posted.filter((p) => p.message.type === "logo-response");
+            expect(logoResponses).toHaveLength(2);
+            for (const resp of logoResponses) {
+              if (resp.message.type === "logo-response") {
+                expect(resp.transfer).toEqual([resp.message.grid]);
+              }
+            }
+
+            expect(workerRes.results).toEqual(syncRes.results);
+            const workerEntries = unzipSync(workerRes.zip);
+            const syncEntries = unzipSync(syncRes.zip);
+            expect(Object.keys(workerEntries).sort()).toEqual(Object.keys(syncEntries).sort());
+            for (const key of Object.keys(syncEntries)) {
+              expect(Array.from(workerEntries[key])).toEqual(Array.from(syncEntries[key]));
+            }
+          } finally {
+            vi.unstubAllGlobals();
+            mock.cleanup();
+          }
+        } finally {
+          rasterizeSpy.mockRestore();
+        }
+      },
+    );
+
+    it("isolates per-row errors when main-thread rasterizeLogoGrid rejects during worker run", async () => {
+      const rasterizeSpy = vi
+        .spyOn(styleMod, "rasterizeLogoGrid")
+        .mockRejectedValue(new Error("Corrupt logo data URL"));
+
+      const mock = await createRealVectorWorkerMock();
+      vi.stubGlobal("Worker", mock.RealBackedWorker);
+      try {
+        const { zip, results } = await generateBatchZip(
+          [["logo-fail", "https://stitchcode.run/fail"]],
+          { mode: "raw", payloadCol: 1, filenameCol: 0, captionCol: null },
+          { ...DEFAULT_STYLE, logo: "data:image/png;base64,BAD" },
+          { format: "svg", verifyDecode: false },
+        );
+
+        expect(results).toHaveLength(1);
+        expect(results[0]).toMatchObject({
+          index: 1,
+          filename: "logo-fail",
+          status: "error",
+          decoded: "skipped",
+          error: "Corrupt logo data URL",
+        });
+        expect(Object.keys(unzipSync(zip))).toEqual(["manifest.csv"]);
+      } finally {
+        vi.unstubAllGlobals();
+        mock.cleanup();
+        rasterizeSpy.mockRestore();
+      }
+    });
+
+    it("forwards throttled progress messages and always emits the final row count", async () => {
+      let nowMs = 1000;
+      const perfSpy = vi.spyOn(performance, "now").mockImplementation(() => {
+        nowMs += 10; // 10 ms per call -> should throttle at 55 ms intervals
+        return nowMs;
+      });
+
+      const mock = await createRealVectorWorkerMock();
+      vi.stubGlobal("Worker", mock.RealBackedWorker);
+      const progressCalls: Array<[number, number]> = [];
+      const rows = Array.from({ length: 12 }, (_, i) => [`p-${i + 1}`, `https://example.com/${i}`]);
+
+      try {
+        const { results } = await generateBatchZip(
+          rows,
+          { mode: "raw", payloadCol: 1, filenameCol: 0, captionCol: null },
+          DEFAULT_STYLE,
+          {
+            format: "svg",
+            verifyDecode: false,
+            onProgress: (done, total) => progressCalls.push([done, total]),
+          },
+        );
+
+        expect(results).toHaveLength(12);
+        expect(progressCalls.length).toBeGreaterThanOrEqual(2);
+        expect(progressCalls.length).toBeLessThan(12);
+        expect(progressCalls[0]).toEqual([1, 12]);
+        expect(progressCalls[progressCalls.length - 1]).toEqual([12, 12]);
+      } finally {
+        vi.unstubAllGlobals();
+        mock.cleanup();
+        perfSpy.mockRestore();
+      }
+    });
+
+    it("terminates worker immediately on AbortSignal and resolves with empty ZIP", async () => {
+      const mock = await createRealVectorWorkerMock({ deferRun: true });
+      vi.stubGlobal("Worker", mock.RealBackedWorker);
+      const ac = new AbortController();
+
+      try {
+        const promise = generateBatchZip(
+          [
+            ["a", "https://example.com/a"],
+            ["b", "https://example.com/b"],
+          ],
+          { mode: "raw", payloadCol: 1, filenameCol: 0, captionCol: null },
+          DEFAULT_STYLE,
+          { format: "svg", verifyDecode: false, signal: ac.signal },
+        );
+
+        expect(mock.instances).toHaveLength(1);
+        const worker = mock.instances[0];
+        expect(worker.terminated).toBe(false);
+
+        ac.abort();
+        const { zip, results } = await promise;
+
+        expect(zip.byteLength).toBe(0);
+        expect(results).toEqual([]);
+        expect(worker.terminated).toBe(true);
+        expect(worker.posted.some((p) => p.message.type === "abort")).toBe(true);
+        expect(worker.responses.some((r) => r.message.type === "vector-batch-done")).toBe(false);
+      } finally {
+        vi.unstubAllGlobals();
+        mock.cleanup();
+      }
+    });
+
+    it.each(["error-event", "messageerror-event", "error-message"] as const)(
+      "rejects and terminates worker on %s during vector-batch run",
+      async (failMode) => {
+        const mock = await createRealVectorWorkerMock({ failMode });
+        vi.stubGlobal("Worker", mock.RealBackedWorker);
+
+        try {
+          await expect(
+            generateBatchZip(
+              [["row-1", "https://example.com/1"]],
+              { mode: "raw", payloadCol: 1, filenameCol: 0, captionCol: null },
+              DEFAULT_STYLE,
+              { format: "pdf", verifyDecode: false },
+            ),
+          ).rejects.toThrow(/worker/i);
+
+          expect(mock.instances).toHaveLength(1);
+          expect(mock.instances[0].terminated).toBe(true);
+        } finally {
+          vi.unstubAllGlobals();
+          mock.cleanup();
+        }
+      },
+    );
   });
 });

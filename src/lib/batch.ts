@@ -7,6 +7,16 @@ import { strToU8 } from "fflate";
 import { createBatchZipStream } from "./batchZipStream";
 import type { BatchZipWorkerRequest, BatchZipWorkerResponse } from "./batchZip.worker";
 import {
+  buildManifestCsv,
+  isVectorBatchFormat,
+  PROGRESS_THROTTLE_MS,
+  resolveRowPayload,
+  sanitizeFilename,
+  type BatchMapping,
+  type BatchRowResult,
+  type VectorBatchFormat,
+} from "./batchShared";
+import {
   canvasToBlob,
   createMatrix,
   renderCanvas,
@@ -15,11 +25,6 @@ import {
 } from "./qr";
 import { renderPDF } from "./pdf";
 import { renderEPS } from "./eps";
-import {
-  buildGs1DigitalLink,
-  sanitizeText,
-  validateGs1Fields,
-} from "./payloads";
 import {
   clampExportPx,
   rasterizeLogoGrid,
@@ -35,7 +40,15 @@ import {
   type BatchFormat,
 } from "./capabilities";
 
-export { BATCH_MAX_ROWS, BATCH_FORMATS, type BatchFormat };
+export {
+  BATCH_MAX_ROWS,
+  BATCH_FORMATS,
+  sanitizeFilename,
+  resolveRowPayload,
+  type BatchFormat,
+  type BatchMapping,
+  type BatchRowResult,
+};
 
 interface ParsedTable {
   headers: string[];
@@ -248,48 +261,6 @@ export function parseBatchTable(input: string, hasHeader = true): ParsedTable {
   };
 }
 
-const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
-
-/** Strips path traversal, control characters, Windows reserved names, and unsafe symbols. */
-export function sanitizeFilename(raw: string, fallbackIndex: number): string {
-  const clean = sanitizeText(raw)
-    .replace(/\.{2,}/g, "")
-    .replace(/[^a-zA-Z0-9._-]+/g, "-")
-    .replace(/^[._-]+|[._-]+$/g, "")
-    .slice(0, 64);
-  if (!clean) return `qr-${String(fallbackIndex).padStart(3, "0")}`;
-  return WINDOWS_RESERVED.test(clean) ? `qr-${clean}` : clean;
-}
-
-/** Escapes a CSV cell and neutralises spreadsheet formula prefixes (`= + - @`). */
-function csvCell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
-  if (/[",\r\n']/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
-  return safe;
-}
-
-export interface BatchMapping {
-  mode: "raw" | "gs1";
-  payloadCol: number;
-  filenameCol: number | null;
-  captionCol: number | null;
-  gs1Domain?: string;
-  gs1GtinCol?: number;
-  gs1CpvCol?: number | null;
-  gs1LotCol?: number | null;
-  gs1SerialCol?: number | null;
-  gs1ExpiryCol?: number | null;
-}
-
-export interface BatchRowResult {
-  index: number;
-  filename: string;
-  payload: string;
-  status: "ok" | "error";
-  decoded?: "pass" | "fail" | "error" | "skipped";
-  error?: string;
-}
-
 interface BatchRunOptions {
   format: BatchFormat;
   verifyDecode: boolean;
@@ -377,28 +348,7 @@ export function resolveBatchSampleRow(
   };
 }
 
-export function resolveRowPayload(row: string[], mapping: BatchMapping): { ok: true; payload: string } | { ok: false; error: string } {
-  if (mapping.mode === "gs1") {
-    const gs1 = {
-      domain: (mapping.gs1Domain ?? "").trim(),
-      gtin: row[mapping.gs1GtinCol ?? mapping.payloadCol] ?? "",
-      cpv: mapping.gs1CpvCol !== null && mapping.gs1CpvCol !== undefined ? (row[mapping.gs1CpvCol] ?? "") : "",
-      lot: mapping.gs1LotCol !== null && mapping.gs1LotCol !== undefined ? (row[mapping.gs1LotCol] ?? "") : "",
-      serial: mapping.gs1SerialCol !== null && mapping.gs1SerialCol !== undefined ? (row[mapping.gs1SerialCol] ?? "") : "",
-      expiry: mapping.gs1ExpiryCol !== null && mapping.gs1ExpiryCol !== undefined ? (row[mapping.gs1ExpiryCol] ?? "") : "",
-    };
-    const firstError = Object.values(validateGs1Fields(gs1))[0];
-    if (firstError) return { ok: false, error: firstError };
-    return { ok: true, payload: buildGs1DigitalLink(gs1) };
-  }
-
-  const raw = sanitizeText(row[mapping.payloadCol] ?? "").trim();
-  if (!raw) return { ok: false, error: "Empty payload cell" };
-  return { ok: true, payload: raw };
-}
-
 const YIELD_SLICE_MS = 14;
-const PROGRESS_THROTTLE_MS = 55;
 const MAX_IN_FLIGHT_ZIP_ENTRIES = 4;
 
 class ZipWorkerError extends Error {
@@ -625,6 +575,183 @@ function createBatchZipWriter(): BatchZipWriter {
   };
 }
 
+function runVectorBatchInWorker(
+  capped: string[][],
+  mapping: BatchMapping,
+  style: StyleState,
+  format: VectorBatchFormat,
+  opts: BatchRunOptions,
+): Promise<{ zip: Uint8Array<ArrayBuffer>; results: BatchRowResult[] }> | null {
+  if (typeof Worker === "undefined") {
+    return null;
+  }
+
+  let worker: Worker;
+  try {
+    worker = new Worker(new URL("./batchZip.worker.ts", import.meta.url), { type: "module" });
+  } catch {
+    return null;
+  }
+
+  let settled = false;
+  let terminated = false;
+
+  const terminateWorker = (): void => {
+    if (terminated) return;
+    terminated = true;
+    worker.terminate();
+  };
+
+  let resolvePromise!: (value: { zip: Uint8Array<ArrayBuffer>; results: BatchRowResult[] }) => void;
+  let rejectPromise!: (err: Error) => void;
+  const promise = new Promise<{ zip: Uint8Array<ArrayBuffer>; results: BatchRowResult[] }>(
+    (resolve, reject) => {
+      resolvePromise = resolve;
+      rejectPromise = reject;
+    },
+  );
+
+  const cleanup = (): void => {
+    opts.signal?.removeEventListener("abort", handleAbort);
+    terminateWorker();
+  };
+
+  const fail = (message: string): void => {
+    if (settled) return;
+    settled = true;
+    cleanup();
+    rejectPromise(new ZipWorkerError(message));
+  };
+
+  const handleAbort = (): void => {
+    if (settled) return;
+    settled = true;
+    if (!terminated) {
+      try {
+        worker.postMessage({ type: "abort" } satisfies BatchZipWorkerRequest);
+      } catch {
+        // Worker may already be terminating or errored; proceed to terminate.
+      }
+    }
+    cleanup();
+    resolvePromise({ zip: new Uint8Array(0), results: [] });
+  };
+
+  opts.signal?.addEventListener("abort", handleAbort, { once: true });
+
+  worker.onmessage = (event: MessageEvent<BatchZipWorkerResponse>) => {
+    const msg = event.data;
+    if (!msg || settled) return;
+
+    if (msg.type === "progress") {
+      opts.onProgress?.(msg.done, msg.total);
+      return;
+    }
+
+    if (msg.type === "logo-request") {
+      if (!style.logo) {
+        try {
+          worker.postMessage({
+            type: "logo-error",
+            key: msg.key,
+            message: "No logo configured",
+          } satisfies BatchZipWorkerRequest);
+        } catch (err) {
+          fail(err instanceof Error ? err.message : "Failed to reply to logo request");
+        }
+        return;
+      }
+
+      void rasterizeLogoGrid(style.logo, msg.n, {
+        mode: style.logoMode,
+        threshold: style.logoThreshold,
+        bg: style.bg,
+        transparentBg: style.transparentBg,
+        edge: style.logoEdge,
+        brightness: style.logoBrightness,
+        contrast: style.logoContrast,
+        fade: style.logoFade,
+      }).then(
+        (grid) => {
+          if (settled || terminated) return;
+          const buffer = toTransferableBuffer(grid);
+          try {
+            worker.postMessage(
+              {
+                type: "logo-response",
+                key: msg.key,
+                grid: buffer,
+                n: msg.n,
+              } satisfies BatchZipWorkerRequest,
+              [buffer],
+            );
+          } catch (err) {
+            fail(err instanceof Error ? err.message : "Failed to post logo grid to ZIP worker");
+          }
+        },
+        (err) => {
+          if (settled || terminated) return;
+          const message = err instanceof Error ? err.message : "Failed to rasterize logo";
+          try {
+            worker.postMessage({
+              type: "logo-error",
+              key: msg.key,
+              message,
+            } satisfies BatchZipWorkerRequest);
+          } catch (postErr) {
+            fail(
+              postErr instanceof Error ? postErr.message : "Failed to post logo error to ZIP worker",
+            );
+          }
+        },
+      );
+      return;
+    }
+
+    if (msg.type === "vector-batch-done") {
+      settled = true;
+      cleanup();
+      resolvePromise({
+        zip: new Uint8Array(msg.buffer),
+        results: msg.results,
+      });
+      return;
+    }
+
+    if (msg.type === "error") {
+      fail(msg.message || "ZIP worker failed");
+    }
+  };
+
+  worker.onerror = (event: ErrorEvent) => {
+    fail(event.message || "ZIP worker error");
+  };
+
+  worker.onmessageerror = () => {
+    fail("ZIP worker message serialization error");
+  };
+
+  // Avoid structured-cloning large base64 logo data URLs into the worker;
+  // the worker only checks truthiness and requests rasterized grids on demand.
+  const workerStyle: StyleState = style.logo ? { ...style, logo: "1" } : style;
+
+  try {
+    worker.postMessage({
+      type: "run-vector-batch",
+      rows: capped,
+      mapping,
+      style: workerStyle,
+      format,
+    } satisfies BatchZipWorkerRequest);
+  } catch {
+    settled = true;
+    cleanup();
+    return null;
+  }
+
+  return promise;
+}
+
 function yieldTick(): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, 0));
 }
@@ -644,7 +771,17 @@ export async function generateBatchZip(
     return { zip: new Uint8Array(0), results };
   }
 
-  const writer = createBatchZipWriter();
+  let useStreamingWorker = true;
+  if (isVectorBatchFormat(opts.format) && !opts.verifyDecode) {
+    const workerRun = runVectorBatchInWorker(capped, mapping, style, opts.format, opts);
+    if (workerRun) {
+      return workerRun;
+    }
+    // Worker unavailable or failed to initialize — fall back directly to synchronous loop.
+    useStreamingWorker = false;
+  }
+
+  const writer = useStreamingWorker ? createBatchZipWriter() : createSyncZipWriter();
   const handleAbort = () => {
     writer.abort();
   };
@@ -834,20 +971,7 @@ export async function generateBatchZip(
       return { zip: new Uint8Array(0), results };
     }
 
-    const manifestLines = [
-      "row,filename,status,decoded,payload,error",
-      ...results.map((r) =>
-        [
-          String(r.index),
-          csvCell(r.filename),
-          r.status,
-          r.decoded ?? "skipped",
-          csvCell(r.payload),
-          csvCell(r.error ?? ""),
-        ].join(","),
-      ),
-    ];
-    await writer.addDeflated("manifest.csv", strToU8(manifestLines.join("\r\n")));
+    await writer.addDeflated("manifest.csv", strToU8(buildManifestCsv(results)));
     if (opts.signal?.aborted) {
       writer.abort();
       return { zip: new Uint8Array(0), results };
