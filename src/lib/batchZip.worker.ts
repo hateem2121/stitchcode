@@ -8,7 +8,7 @@
  *   streaming `fflate.Zip` compression inside the worker, requesting rasterized
  *   logo grids from the main thread once per distinct matrix size on demand.
  */
-import { strToU8 } from "fflate";
+import { strToU8, zlibSync } from "fflate";
 import { createBatchZipStream, type BatchZipStream } from "./batchZipStream";
 import {
   buildManifestCsv,
@@ -200,6 +200,7 @@ async function runVectorBatch(
 
       let entryName: string;
       let entryBytes: Uint8Array;
+      let storeEntry = false;
       try {
         const { grid, n } = await getCachedLogo(matrix);
         if (runId !== activeRunId) return;
@@ -214,7 +215,10 @@ async function runVectorBatch(
           entryBytes = renderPDF(matrix, exportOpts, {
             widthMm: rowStyle.pdfWidthMm,
             cropMarks: rowStyle.pdfCropMarks,
+            compressStream: zlibSync,
           });
+          // PDF content stream is already FlateDecode-compressed — pass-through avoids double DEFLATE
+          storeEntry = true;
         } else {
           entryName = `${filename}.eps`;
           entryBytes = renderEPS(matrix, exportOpts, {
@@ -237,7 +241,11 @@ async function runVectorBatch(
       }
 
       if (runId !== activeRunId) return;
-      stream.addDeflated(entryName, entryBytes);
+      if (storeEntry) {
+        stream.addStored(entryName, entryBytes);
+      } else {
+        stream.addDeflated(entryName, entryBytes);
+      }
 
       results.push({
         index: rowIndex,
