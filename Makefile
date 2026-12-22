@@ -44,5 +44,5 @@ release:
 	@echo "  https://github.com/RUN-APPAREL/stitchcode/actions"
 
 docker-run:
-	docker run -d -p 8080:80 --name stitchcode ghcr.io/run-apparel/stitchcode:$(VERSION)
+	docker run -d -p 8080:8080 --name stitchcode ghcr.io/run-apparel/stitchcode:$(VERSION)
 	@echo "✓ Studio running → http://localhost:8080"

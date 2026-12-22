@@ -72,7 +72,7 @@ A ready image is published to GitHub Packages on every release.
 
 ```bash
 # pull & run — the whole studio on port 8080
-docker run -d -p 8080:80 --name stitchcode ghcr.io/run-apparel/stitchcode
+docker run -d -p 8080:8080 --name stitchcode ghcr.io/run-apparel/stitchcode
 
 # open http://localhost:8080
 ```
