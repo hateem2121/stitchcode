@@ -139,84 +139,91 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
     };
   }, []);
   return (
-    <header className="relative sticky top-0 z-50 border-b-[1.5px] border-ink bg-bg/85 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-8">
-        <a href="#top" className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-ink text-bg shadow-brutal-accent sm:h-9 sm:w-9">
-            <QrCode size={18} />
-          </span>
-          <span className="min-w-0 leading-none">
-            <span className="block truncate font-display text-[14px] font-black tracking-tight sm:text-[16px]">
-              RUN <span className="text-accent2">STITCH</span>CODE
+    <>
+      <header className="relative sticky top-0 z-50 border-b-[1.5px] border-ink bg-bg/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-8">
+          <a href="#top" className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-ink text-bg shadow-brutal-accent sm:h-9 sm:w-9">
+              <QrCode size={18} />
             </span>
-            <span className="block truncate font-mono text-micro font-bold uppercase tracking-[0.22em] text-ink-muted sm:tracking-[0.28em]">
-              qr code studio
+            <span className="min-w-0 leading-none">
+              <span className="block truncate font-display text-[14px] font-black tracking-tight sm:text-[16px]">
+                RUN <span className="text-accent2">STITCH</span>CODE
+              </span>
+              <span className="block truncate font-mono text-micro font-bold uppercase tracking-[0.22em] text-ink-muted sm:tracking-[0.28em]">
+                qr code studio
+              </span>
             </span>
-          </span>
-        </a>
+          </a>
 
-        <nav aria-label="Primary" className="hidden shrink-0 items-center gap-1 md:flex lg:gap-1.5">
-          {PRIMARY_NAV_LINKS.map(({ label, href }) => (
-            <a
-              key={href}
-              href={href}
-              className="inline-flex min-h-[36px] items-center rounded-md px-2 py-2 text-[11.5px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:text-accent2 lg:px-3 lg:text-[12px] lg:tracking-[0.08em]"
-            >
-              {label}
-            </a>
-          ))}
-        </nav>
+          <nav aria-label="Primary" className="hidden shrink-0 items-center gap-1 md:flex lg:gap-1.5">
+            {PRIMARY_NAV_LINKS.map(({ label, href }) => (
+              <a
+                key={href}
+                href={href}
+                className="inline-flex min-h-[36px] items-center rounded-md px-2 py-2 text-[11.5px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:text-accent2 lg:px-3 lg:text-[12px] lg:tracking-[0.08em]"
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
 
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          <Tele tone="ok" className="max-lg:hidden">
-            <WifiOff size={11} /> 100% offline
-          </Tele>
-          <div className="flex items-center gap-1 rounded-full border-[1.5px] border-ink bg-surface p-0.5 shadow-brutal-sm sm:gap-1.5 sm:p-1">
-            {THEMES.map((t) => (
-              <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <Tele tone="ok" className="max-lg:hidden">
+              <WifiOff size={11} /> 100% offline
+            </Tele>
+            <div className="flex items-center gap-1 rounded-full border-[1.5px] border-ink bg-surface p-0.5 shadow-brutal-sm sm:gap-1.5 sm:p-1">
+              {THEMES.map((t) => (
+                <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
+                  <motion.button
+                    type="button"
+                    aria-label={`Switch to ${t.name} theme`}
+                    aria-pressed={theme === t.id}
+                    onClick={() => onTheme(t.id)}
+                    whileHover={reduced ? undefined : { scale: 1.12 }}
+                    whileTap={reduced ? undefined : { scale: 0.9 }}
+                    transition={{ type: "spring", stiffness: 500, damping: 24 }}
+                    className={`relative h-5 w-5 overflow-hidden rounded-full border-[1.5px] sm:h-6 sm:w-6 ${
+                      theme === t.id ? "border-ink ring-2 ring-accent ring-offset-1 ring-offset-bg" : "border-ink/40"
+                    }`}
+                    style={{
+                      background: `linear-gradient(135deg, ${t.bg} 0 50%, ${t.accent} 50% 100%)`,
+                    }}
+                  >
+                    {theme === t.id && (
+                      <span className="absolute inset-0 flex items-center justify-center">
+                        <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.ink }} />
+                      </span>
+                    )}
+                  </motion.button>
+                </Tip>
+              ))}
+              <Tip text="Surprise me with a theme">
                 <motion.button
                   type="button"
-                  aria-label={`Switch to ${t.name} theme`}
-                  aria-pressed={theme === t.id}
-                  onClick={() => onTheme(t.id)}
-                  whileHover={reduced ? undefined : { scale: 1.12 }}
-                  whileTap={reduced ? undefined : { scale: 0.9 }}
-                  transition={{ type: "spring", stiffness: 500, damping: 24 }}
-                  className={`relative h-5 w-5 overflow-hidden rounded-full border-[1.5px] sm:h-6 sm:w-6 ${
-                    theme === t.id ? "border-ink ring-2 ring-accent ring-offset-1 ring-offset-bg" : "border-ink/40"
-                  }`}
-                  style={{
-                    background: `linear-gradient(135deg, ${t.bg} 0 50%, ${t.accent} 50% 100%)`,
+                  aria-label="Random theme"
+                  onClick={() => {
+                    const others = THEMES.filter((t) => t.id !== theme);
+                    onTheme(others[Math.floor(Math.random() * others.length)].id);
                   }}
+                  whileHover={reduced ? undefined : { scale: 1.12, rotate: 12 }}
+                  whileTap={reduced ? undefined : { scale: 0.9, rotate: -12 }}
+                  transition={{ type: "spring", stiffness: 500, damping: 24 }}
+                  className="ml-0.5 flex h-5 w-5 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink sm:h-6 sm:w-6"
                 >
-                  {theme === t.id && (
-                    <span className="absolute inset-0 flex items-center justify-center">
-                      <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.ink }} />
-                    </span>
-                  )}
+                  <Shuffle size={11} aria-hidden="true" />
                 </motion.button>
               </Tip>
-            ))}
-            <Tip text="Surprise me with a theme">
-              <motion.button
-                type="button"
-                aria-label="Random theme"
-                onClick={() => {
-                  const others = THEMES.filter((t) => t.id !== theme);
-                  onTheme(others[Math.floor(Math.random() * others.length)].id);
-                }}
-                whileHover={reduced ? undefined : { scale: 1.12, rotate: 12 }}
-                whileTap={reduced ? undefined : { scale: 0.9, rotate: -12 }}
-                transition={{ type: "spring", stiffness: 500, damping: 24 }}
-                className="ml-0.5 flex h-5 w-5 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink sm:h-6 sm:w-6"
-              >
-                <Shuffle size={11} aria-hidden="true" />
-              </motion.button>
-            </Tip>
+            </div>
           </div>
         </div>
-      </div>
-      <nav aria-label="Primary mobile" className="border-t border-ink/15 md:hidden">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 bottom-[-1.5px] h-[2.5px] origin-left bg-accent2"
+          style={{ transform: `scaleX(${progress})` }}
+        />
+      </header>
+      <nav aria-label="Primary mobile" className="border-b border-ink/15 bg-bg/85 md:hidden">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-1 overflow-x-auto px-3 py-1 sm:px-8">
           {PRIMARY_NAV_LINKS.map(({ label, href }) => (
             <a
@@ -229,12 +236,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
           ))}
         </div>
       </nav>
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 bottom-[-1.5px] h-[2.5px] origin-left bg-accent2"
-        style={{ transform: `scaleX(${progress})` }}
-      />
-    </header>
+    </>
   );
 }
 
