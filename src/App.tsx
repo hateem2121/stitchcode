@@ -12,7 +12,12 @@ import {
 import type { QRType, FormState } from "./lib/payloads";
 import { DEFAULT_FORMS, buildPayload, summarize, validateFields } from "./lib/payloads";
 import { contrastRatio, createMatrix, type QRMatrix, luminance, renderSVG } from "./lib/qr";
-import { PRINT_PRO_CAPABILITIES } from "./data/siteMetadata";
+import {
+  PRIMARY_NAV_LINKS,
+  PRINT_PRO_CAPABILITIES,
+  buildFooterLinks,
+  isElectronAppProtocol,
+} from "./data/siteMetadata";
 import { ToastProvider, Reveal, Pill, Seg, Tele, Tip, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
@@ -151,12 +156,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
         </a>
 
         <nav aria-label="Primary" className="hidden shrink-0 items-center gap-1 md:flex lg:gap-1.5">
-          {[
-            ["Make a code", "#studio"],
-            ["Inside a code", "#anatomy"],
-            ["Tips", "#checklist"],
-            ["Questions", "#faq"],
-          ].map(([label, href]) => (
+          {PRIMARY_NAV_LINKS.map(({ label, href }) => (
             <a
               key={href}
               href={href}
@@ -216,6 +216,19 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
           </div>
         </div>
       </div>
+      <nav aria-label="Primary mobile" className="border-t border-ink/15 md:hidden">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-1 overflow-x-auto px-3 py-1 sm:px-8">
+          {PRIMARY_NAV_LINKS.map(({ label, href }) => (
+            <a
+              key={href}
+              href={href}
+              className="inline-flex min-h-[36px] shrink-0 items-center rounded-md px-2 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.05em] text-ink-dim transition-colors hover:text-accent2"
+            >
+              {label}
+            </a>
+          ))}
+        </div>
+      </nav>
       <div
         aria-hidden
         className="pointer-events-none absolute inset-x-0 bottom-[-1.5px] h-[2.5px] origin-left bg-accent2"
@@ -1192,6 +1205,13 @@ function Workbench() {
 const MODULE_STRIP = Array.from({ length: 120 }, (_, i) => ((i * 2654435761) % 97) < 45);
 
 function Footer() {
+  const includeAiManifests = !isElectronAppProtocol(
+    typeof window !== "undefined" ? window.location.protocol : undefined,
+  );
+  const footerLinks = buildFooterLinks(SITE_URL, { includeAiManifests });
+  const entityLinks = footerLinks.filter((link) => link.group === "entity");
+  const docLinks = footerLinks.filter((link) => link.group === "docs");
+
   return (
     <footer className="border-t-[1.5px] border-ink bg-ink text-bg">
       <div aria-hidden className="flex h-3 items-stretch gap-[3px] overflow-hidden border-b border-bg/15 px-3 py-[3px]">
@@ -1199,32 +1219,65 @@ function Footer() {
           <span key={i} className={`w-[6px] shrink-0 ${b ? "bg-bg/60" : ""}`} />
         ))}
       </div>
-      <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-5 py-10 sm:px-8 md:flex-row md:items-center">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-[8px] border-[1.5px] border-bg/40 bg-bg text-ink">
-            <QrCode size={16} />
-          </span>
-          <div>
-            <span className="block font-display text-[15px] font-black tracking-tight">
-              RUN <span className="text-info-inv">STITCH</span>CODE
+      <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
+        <div className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-[8px] border-[1.5px] border-bg/40 bg-bg text-ink">
+              <QrCode size={16} />
             </span>
-            <span className="block font-mono text-micro font-bold uppercase tracking-[0.24em] text-bg/70">
-              built local-first
+            <div>
+              <span className="block font-display text-[15px] font-black tracking-tight">
+                RUN <span className="text-info-inv">STITCH</span>CODE
+              </span>
+              <span className="block font-mono text-micro font-bold uppercase tracking-[0.24em] text-bg/70">
+                built local-first
+              </span>
+            </div>
+          </div>
+          <p className="max-w-[380px] text-[12.5px] font-semibold leading-relaxed text-bg/70">
+            Everything is generated right in your browser.
+            <span className="text-info-inv"> Nothing you create ever leaves this device.</span>
+          </p>
+          <div className="flex gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-bg/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-bg/85">
+              ✓ no trackers
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-bg/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-bg/85">
+              ✓ no cloud
             </span>
           </div>
         </div>
-        <p className="max-w-[380px] text-[12.5px] font-semibold leading-relaxed text-bg/70">
-          Everything is generated right in your browser.
-          <span className="text-info-inv"> Nothing you create ever leaves this device.</span>
-        </p>
-        <div className="flex gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-bg/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-bg/85">
-            ✓ no trackers
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-bg/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-bg/85">
-            ✓ no cloud
-          </span>
-        </div>
+        <nav
+          aria-label="Publisher and documentation"
+          className="mt-6 flex flex-col items-start justify-between gap-3 border-t border-bg/15 pt-5 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] sm:flex-row sm:items-center"
+        >
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {entityLinks.map((link) => (
+              <a
+                key={link.label}
+                href={link.href}
+                target="_blank"
+                rel={link.rel}
+                className="text-bg/80 transition-colors hover:text-info-inv"
+              >
+                {link.label}
+              </a>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {docLinks.map((link) => (
+              <a
+                key={link.label}
+                href={link.href}
+                target="_blank"
+                rel={link.rel}
+                className="text-bg/80 transition-colors hover:text-info-inv"
+              >
+                {link.label}
+              </a>
+            ))}
+          </div>
+        </nav>
       </div>
     </footer>
   );

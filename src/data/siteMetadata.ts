@@ -60,10 +60,35 @@ export interface UseCaseItem {
   readonly detail: string;
 }
 
+export interface PrimaryNavLink {
+  readonly label: string;
+  readonly href: string;
+}
+
+export interface FooterLinkItem {
+  readonly label: string;
+  readonly href: string;
+  readonly rel: string;
+  readonly group: "entity" | "docs";
+}
+
 export const DEFAULT_SITE_URL = "https://run-apparel.github.io/stitchcode/";
 
 const ORGANIZATION_PROFILE_URL = "https://github.com/RUN-APPAREL";
 const REPOSITORY_URL = `${ORGANIZATION_PROFILE_URL}/stitchcode`;
+
+export const DOC_URLS = {
+  howItWorks: `${REPOSITORY_URL}/blob/main/docs/HOW_IT_WORKS.md`,
+  scanSafety: `${REPOSITORY_URL}/blob/main/docs/SCAN_SAFETY.md`,
+  selfHosting: `${REPOSITORY_URL}/blob/main/docs/SELF_HOSTING.md`,
+} as const;
+
+export const PRIMARY_NAV_LINKS: readonly PrimaryNavLink[] = [
+  { label: "Make a code", href: "#studio" },
+  { label: "Inside a code", href: "#anatomy" },
+  { label: "Tips", href: "#checklist" },
+  { label: "Questions", href: "#faq" },
+] as const;
 
 export const ORGANIZATION = {
   name: "RUN-APPAREL",
@@ -97,6 +122,54 @@ const SITE_INFO = {
   repositoryUrl: REPOSITORY_URL,
   licenseUrl: `${REPOSITORY_URL}/blob/main/LICENSE`,
 } as const;
+
+export const FOOTER_ENTITY_LINKS: readonly FooterLinkItem[] = [
+  {
+    label: ORGANIZATION.name,
+    href: ORGANIZATION.sameAs[0],
+    rel: "me noopener noreferrer",
+    group: "entity",
+  },
+  {
+    label: "GitHub",
+    href: SITE_INFO.repositoryUrl,
+    rel: "noopener noreferrer",
+    group: "entity",
+  },
+  {
+    label: "Issues",
+    href: ORGANIZATION.contactUrl,
+    rel: "noopener noreferrer",
+    group: "entity",
+  },
+  {
+    label: "MIT License",
+    href: SITE_INFO.licenseUrl,
+    rel: "noopener noreferrer",
+    group: "entity",
+  },
+] as const;
+
+export const FOOTER_DOC_LINKS: readonly FooterLinkItem[] = [
+  {
+    label: "How It Works",
+    href: DOC_URLS.howItWorks,
+    rel: "noopener noreferrer",
+    group: "docs",
+  },
+  {
+    label: "Scan Safety",
+    href: DOC_URLS.scanSafety,
+    rel: "noopener noreferrer",
+    group: "docs",
+  },
+  {
+    label: "Self-Hosting",
+    href: DOC_URLS.selfHosting,
+    rel: "noopener noreferrer",
+    group: "docs",
+  },
+] as const;
 
 export const PAYLOAD_FORMATS: readonly PayloadFormatItem[] = [
   { id: "url", name: "Link (URL)", detail: "Web links and landing pages", tier: "studio" },
@@ -351,6 +424,45 @@ export type AiManifestLink = {
 export function resolveSiteAssetUrl(assetPath: string, rawSiteUrl?: string | null): string {
   const cleanAsset = assetPath.trim().replace(/^\/+/, "");
   return `${normalizeSiteUrl(rawSiteUrl)}${cleanAsset}`;
+}
+
+/**
+ * Returns true when running inside the packaged Electron custom `app:` scheme.
+ */
+export function isElectronAppProtocol(protocol?: string | null): boolean {
+  return typeof protocol === "string" && protocol.trim().toLowerCase() === "app:";
+}
+
+/**
+ * Builds the single-source footer links for entity/project and documentation
+ * destinations, appending web-only `llms.txt` and `llms-full.txt` links unless
+ * omitted (for example in Electron `app:` builds where those files are excluded).
+ */
+export function buildFooterLinks(
+  rawSiteUrl?: string | null,
+  options: { includeAiManifests?: boolean } = {},
+): readonly FooterLinkItem[] {
+  const includeAiManifests = options.includeAiManifests ?? true;
+  const baseLinks: FooterLinkItem[] = [...FOOTER_ENTITY_LINKS, ...FOOTER_DOC_LINKS];
+  if (!includeAiManifests) {
+    return baseLinks;
+  }
+  const siteUrl = normalizeSiteUrl(rawSiteUrl);
+  return [
+    ...baseLinks,
+    {
+      label: "llms.txt",
+      href: resolveSiteAssetUrl("llms.txt", siteUrl),
+      rel: "noopener noreferrer",
+      group: "docs",
+    },
+    {
+      label: "llms-full.txt",
+      href: resolveSiteAssetUrl("llms-full.txt", siteUrl),
+      rel: "noopener noreferrer",
+      group: "docs",
+    },
+  ];
 }
 
 /**
@@ -620,9 +732,9 @@ export function buildLlmsTxt(version: string, rawSiteUrl?: string): string {
     `- [Live Studio](${siteUrl})`,
     `- [Full Technical Specification (llms-full.txt)](${siteUrl}llms-full.txt)`,
     `- [GitHub Repository & README](${SITE_INFO.repositoryUrl})`,
-    `- [How It Works](${SITE_INFO.repositoryUrl}/blob/main/docs/HOW_IT_WORKS.md)`,
-    `- [Scan Safety Guide](${SITE_INFO.repositoryUrl}/blob/main/docs/SCAN_SAFETY.md)`,
-    `- [Self-Hosting Guide](${SITE_INFO.repositoryUrl}/blob/main/docs/SELF_HOSTING.md)`,
+    `- [How It Works](${DOC_URLS.howItWorks})`,
+    `- [Scan Safety Guide](${DOC_URLS.scanSafety})`,
+    `- [Self-Hosting Guide](${DOC_URLS.selfHosting})`,
     "",
   ].join("\n");
 }

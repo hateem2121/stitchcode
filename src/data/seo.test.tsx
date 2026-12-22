@@ -28,19 +28,26 @@ import {
   MIN_EXPORT_PX as STYLE_MIN_EXPORT_PX,
   MIN_PRINT_WIDTH_MM as STYLE_MIN_PRINT_WIDTH_MM,
 } from "../lib/style";
+import { SITE_URL } from "../lib/site";
 import {
   B2B_USE_CASES,
   DEFAULT_SITE_URL,
+  DOC_URLS,
   EXPORT_FORMATS,
   FAQS,
+  FOOTER_DOC_LINKS,
+  FOOTER_ENTITY_LINKS,
   ORGANIZATION,
   PAYLOAD_FORMATS,
+  PRIMARY_NAV_LINKS,
   PRINT_PRO_CAPABILITIES,
   buildAiManifestLinks,
+  buildFooterLinks,
   buildJsonLdGraph,
   buildLlmsFullTxt,
   buildLlmsTxt,
   buildSitemapXml,
+  isElectronAppProtocol,
   normalizeSiteUrl,
   resolveSiteAssetUrl,
   serializeJsonLd,
@@ -807,4 +814,133 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(distLlms).not.toMatch(/2048/);
     expect(distLlmsFull).not.toMatch(/2048/);
   });
+
+  it("shares single-source primary nav, docs URLs, and footer links across metadata and llms.txt", () => {
+    expect(PRIMARY_NAV_LINKS.map((link) => link.href)).toEqual([
+      "#studio",
+      "#anatomy",
+      "#checklist",
+      "#faq",
+    ]);
+
+    expect(isElectronAppProtocol("app:")).toBe(true);
+    expect(isElectronAppProtocol("APP:")).toBe(true);
+    expect(isElectronAppProtocol("https:")).toBe(false);
+    expect(isElectronAppProtocol(undefined)).toBe(false);
+
+    const webLinks = buildFooterLinks("https://example.com/custom-app");
+    expect(webLinks.map((l) => l.label)).toEqual([
+      "RUN-APPAREL",
+      "GitHub",
+      "Issues",
+      "MIT License",
+      "How It Works",
+      "Scan Safety",
+      "Self-Hosting",
+      "llms.txt",
+      "llms-full.txt",
+    ]);
+    expect(webLinks.find((l) => l.label === "RUN-APPAREL")).toEqual({
+      label: "RUN-APPAREL",
+      href: ORGANIZATION.sameAs[0],
+      rel: "me noopener noreferrer",
+      group: "entity",
+    });
+    expect(webLinks.find((l) => l.label === "llms.txt")?.href).toBe(
+      "https://example.com/custom-app/llms.txt",
+    );
+    expect(webLinks.find((l) => l.label === "llms-full.txt")?.href).toBe(
+      "https://example.com/custom-app/llms-full.txt",
+    );
+
+    const electronLinks = buildFooterLinks(DEFAULT_SITE_URL, { includeAiManifests: false });
+    expect(electronLinks).toEqual([...FOOTER_ENTITY_LINKS, ...FOOTER_DOC_LINKS]);
+    expect(electronLinks.some((l) => l.label === "llms.txt" || l.label === "llms-full.txt")).toBe(
+      false,
+    );
+
+    const llms = buildLlmsTxt(PACKAGE_JSON.version, DEFAULT_SITE_URL);
+    expect(llms).toContain(DOC_URLS.howItWorks);
+    expect(llms).toContain(DOC_URLS.scanSafety);
+    expect(llms).toContain(DOC_URLS.selfHosting);
+  });
+
+  it("renders entity, docs, and web manifest footer links plus mobile nav anchors in the DOM", async () => {
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: () => true,
+    })) as unknown as typeof window.matchMedia;
+
+    render(<App />);
+    await act(async () => {});
+
+    // Desktop and mobile primary navigation share PRIMARY_NAV_LINKS
+    const desktopNav = screen.getByRole("navigation", { name: "Primary" });
+    const mobileNav = screen.getByRole("navigation", { name: "Primary mobile" });
+    expect(mobileNav.className).toContain("md:hidden");
+    for (const { label, href } of PRIMARY_NAV_LINKS) {
+      expect(within(desktopNav).getByRole("link", { name: label })).toHaveAttribute("href", href);
+      expect(within(mobileNav).getByRole("link", { name: label })).toHaveAttribute("href", href);
+    }
+
+    // Footer renders all expected entity, repo, support, license, docs, and manifest links
+    const footerNav = screen.getByRole("navigation", { name: "Publisher and documentation" });
+    const expectedLinks = buildFooterLinks(SITE_URL, { includeAiManifests: true });
+    const renderedLinks = within(footerNav).getAllByRole("link");
+    expect(renderedLinks).toHaveLength(expectedLinks.length);
+
+    for (const expected of expectedLinks) {
+      const anchor = within(footerNav).getByRole("link", { name: expected.label });
+      expect(anchor).toHaveAttribute("href", expected.href);
+      expect(anchor).toHaveAttribute("target", "_blank");
+      expect(anchor).toHaveAttribute("rel", expected.rel);
+    }
+
+    expect(within(footerNav).getByRole("link", { name: "RUN-APPAREL" })).toHaveAttribute(
+      "rel",
+      "me noopener noreferrer",
+    );
+  }, 15_000);
+
+  it("omits llms.txt and llms-full.txt footer links when running under Electron app: protocol", async () => {
+    window.matchMedia = vi.fn((query: string) => ({
+      matches: query.includes("prefers-reduced-motion"),
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent: () => true,
+    })) as unknown as typeof window.matchMedia;
+
+    const fakeLocation = new URL("app://local/index.html");
+    vi.stubGlobal("location", fakeLocation);
+    try {
+      render(<App />);
+      await act(async () => {});
+
+      const footerNav = screen.getByRole("navigation", { name: "Publisher and documentation" });
+      const expectedLinks = buildFooterLinks(SITE_URL, { includeAiManifests: false });
+      const renderedLinks = within(footerNav).getAllByRole("link");
+      expect(renderedLinks).toHaveLength(expectedLinks.length);
+
+      expect(within(footerNav).queryByRole("link", { name: "llms.txt" })).not.toBeInTheDocument();
+      expect(
+        within(footerNav).queryByRole("link", { name: "llms-full.txt" }),
+      ).not.toBeInTheDocument();
+
+      for (const expected of expectedLinks) {
+        const anchor = within(footerNav).getByRole("link", { name: expected.label });
+        expect(anchor).toHaveAttribute("href", expected.href);
+        expect(anchor.getAttribute("href")).toMatch(/^https:\/\//);
+        expect(anchor).toHaveAttribute("target", "_blank");
+        expect(anchor).toHaveAttribute("rel", expected.rel);
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  }, 15_000);
 });
