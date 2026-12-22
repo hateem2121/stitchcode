@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { Dialog as RadixDialog } from "radix-ui";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
@@ -52,6 +52,8 @@ const LOUPE_SIZE = 132;
 const LOUPE_RADIUS = LOUPE_SIZE / 2;
 const LOUPE_VIEWPORT_MARGIN = 8;
 const LOUPE_TOUCH_OFFSET_Y = 76;
+const LOUPE_KEY_STEP = 12;
+const LOUPE_KEY_STEP_FAST = 24;
 
 type LensState = {
   x: number;
@@ -195,6 +197,9 @@ export function PreviewPanel({
   const [loupeOn, setLoupeOn] = useState(false);
   const [lens, setLens] = useState<LensState | null>(null);
   const scopeRef = useRef<HTMLDivElement>(null);
+  const magnifyBtnRef = useRef<HTMLButtonElement>(null);
+  const hoverDismissedRef = useRef(false);
+  const loupeHintId = useId();
   const scrollBodyRef = useRef<HTMLDivElement>(null);
   const lensRaf = useRef(0);
   const [finePointer, setFinePointer] = useState(
@@ -219,6 +224,26 @@ export function PreviewPanel({
   useEffect(() => () => cancelAnimationFrame(lensRaf.current), []);
 
   const hasLens = lens !== null;
+  useEffect(() => {
+    if ((!loupeOn && !hasLens) || typeof window === "undefined") return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      e.preventDefault();
+      cancelAnimationFrame(lensRaf.current);
+      setLens(null);
+      if (loupeOn) {
+        setLoupeOn(false);
+        if (document.activeElement === scopeRef.current) {
+          magnifyBtnRef.current?.focus();
+        }
+      } else {
+        hoverDismissedRef.current = true;
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [loupeOn, hasLens]);
+
   useEffect(() => {
     if (!hasLens || typeof window === "undefined") return;
     let raf = 0;
@@ -295,15 +320,67 @@ export function PreviewPanel({
     positionLens(e.currentTarget, e.clientX, e.clientY, e.pointerType);
   };
   const onScopeMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!loupeOn && !(finePointer && e.pointerType === "mouse")) return;
+    if (!loupeOn) {
+      if (hoverDismissedRef.current || !(finePointer && e.pointerType === "mouse")) return;
+    }
     positionLens(e.currentTarget, e.clientX, e.clientY, e.pointerType);
   };
   const onScopeLeave = () => {
+    hoverDismissedRef.current = false;
     if (loupeOn) return;
     cancelAnimationFrame(lensRaf.current);
     setLens(null);
   };
+  const onScopeKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!loupeOn || e.altKey || e.ctrlKey || e.metaKey) return;
+    const step = e.shiftKey ? LOUPE_KEY_STEP_FAST : LOUPE_KEY_STEP;
+    let dx = 0;
+    let dy = 0;
+    let isHome = false;
+    switch (e.key) {
+      case "ArrowUp":
+        dy = -step;
+        break;
+      case "ArrowDown":
+        dy = step;
+        break;
+      case "ArrowLeft":
+        dx = -step;
+        break;
+      case "ArrowRight":
+        dx = step;
+        break;
+      case "Home":
+        isHome = true;
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+    cancelAnimationFrame(lensRaf.current);
+    const r = e.currentTarget.getBoundingClientRect();
+    const hasRect = r.width > 0 && r.height > 0;
+    const w = hasRect ? r.width : 240;
+    const h = hasRect ? r.height : w;
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1024;
+    const vh = typeof window !== "undefined" ? window.innerHeight : 768;
+    setLens((prev) => {
+      const baseX = prev ? prev.x : w / 2;
+      const baseY = prev ? prev.y : h / 2;
+      const x = isHome ? w / 2 : Math.max(0, Math.min(w, baseX + dx));
+      const y = isHome ? h / 2 : Math.max(0, Math.min(h, baseY + dy));
+      const { fixedX, fixedY } = computeFixedLensPosition(
+        hasRect ? r.left + x : x,
+        hasRect ? r.top + y : y,
+        false,
+        vw,
+        vh,
+      );
+      return { x, y, w, fixedX, fixedY, isTouch: false, outOfView: false };
+    });
+  };
   const onToggleLoupe = () => {
+    hoverDismissedRef.current = false;
     if (loupeOn) {
       cancelAnimationFrame(lensRaf.current);
       setLoupeOn(false);
@@ -602,6 +679,7 @@ export function PreviewPanel({
             </span>
             {effectiveMatrix && (
               <button
+                ref={magnifyBtnRef}
                 type="button"
                 aria-pressed={loupeOn}
                 aria-label="Magnify QR code"
@@ -622,12 +700,18 @@ export function PreviewPanel({
               <div
                 ref={scopeRef}
                 role="img"
+                tabIndex={loupeOn ? 0 : undefined}
                 aria-label={`Live QR code preview on ${sub.label.toLowerCase()} ${sub.finish} for ${payload.length > 80 ? `${payload.slice(0, 77)}…` : payload}`}
+                aria-keyshortcuts={
+                  loupeOn ? "ArrowUp ArrowDown ArrowLeft ArrowRight Home Escape" : undefined
+                }
+                aria-describedby={loupeOn ? loupeHintId : undefined}
                 className={`qr-pop qr-live ${loupeOn ? "touch-none cursor-crosshair" : ""}`}
                 dangerouslySetInnerHTML={{ __html: printed }}
                 onPointerDown={onScopeDown}
                 onPointerMove={onScopeMove}
                 onPointerLeave={onScopeLeave}
+                onKeyDown={onScopeKeyDown}
               />
               {lens &&
                 !lens.outOfView &&
@@ -664,8 +748,11 @@ export function PreviewPanel({
                   document.body,
                 )}
               {loupeOn ? (
-                <span className="pointer-events-none absolute -bottom-1 right-0 z-2 rounded bg-surface/85 px-1.5 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim">
-                  tap or drag to move
+                <span
+                  id={loupeHintId}
+                  className="pointer-events-none absolute -bottom-1 right-0 z-2 rounded bg-surface/85 px-1.5 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.14em] text-ink-dim"
+                >
+                  arrows, tap, or drag · Esc to close
                 </span>
               ) : (
                 finePointer &&
