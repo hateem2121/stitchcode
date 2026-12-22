@@ -464,9 +464,9 @@ function MobilePreviewBar({
   ]);
 
   const jumpToPreview = () => {
-    document
-      .getElementById("preview")
-      ?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    const previewEl = document.getElementById("preview");
+    previewEl?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    previewEl?.focus?.({ preventScroll: true });
   };
 
   return (

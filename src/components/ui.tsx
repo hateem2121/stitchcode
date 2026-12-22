@@ -208,15 +208,21 @@ export function IndustrialCard({
   stripe = "var(--t-accent)",
   className = "",
   id,
+  tabIndex,
+  "aria-labelledby": ariaLabelledBy,
 }: {
   children: ReactNode;
   stripe?: string;
   className?: string;
   id?: string;
+  tabIndex?: number;
+  "aria-labelledby"?: string;
 }) {
   return (
     <section
       id={id}
+      tabIndex={tabIndex}
+      aria-labelledby={ariaLabelledBy}
       className={`relative overflow-hidden rounded-[14px] border-[1.5px] border-ink bg-surface shadow-brutal-sm ${className}`}
     >
       {/* top accent stripe with geometric cue */}
