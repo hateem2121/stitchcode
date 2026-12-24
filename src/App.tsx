@@ -12,7 +12,12 @@ import {
 import type { QRType, FormState } from "./lib/payloads";
 import { DEFAULT_FORMS, buildPayload, summarize, validateFields } from "./lib/payloads";
 import { contrastRatio, createMatrix, type QRMatrix, luminance, renderSVG } from "./lib/qr";
-import { PRINT_PRO_CAPABILITIES } from "./data/siteMetadata";
+import {
+  PRIMARY_NAV_LINKS,
+  PRINT_PRO_CAPABILITIES,
+  buildFooterLinks,
+  isElectronAppProtocol,
+} from "./data/siteMetadata";
 import { ToastProvider, Reveal, Pill, Seg, Tele, Tip, useToast } from "./components/ui";
 import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
@@ -134,94 +139,104 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
     };
   }, []);
   return (
-    <header className="relative sticky top-0 z-50 border-b-[1.5px] border-ink bg-bg/85 backdrop-blur-md">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-8">
-        <a href="#top" className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-ink text-bg shadow-brutal-accent sm:h-9 sm:w-9">
-            <QrCode size={18} />
-          </span>
-          <span className="min-w-0 leading-none">
-            <span className="block truncate font-display text-[14px] font-black tracking-tight sm:text-[16px]">
-              RUN <span className="text-accent2">STITCH</span>CODE
+    <>
+      <header className="relative sticky top-0 z-50 border-b-[1.5px] border-ink bg-bg/85 backdrop-blur-md">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-8">
+          <a href="#top" className="flex min-w-0 items-center gap-2 sm:gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-ink text-bg shadow-brutal-accent sm:h-9 sm:w-9">
+              <QrCode size={18} />
             </span>
-            <span className="block truncate font-mono text-micro font-bold uppercase tracking-[0.22em] text-ink-muted sm:tracking-[0.28em]">
-              qr code studio
+            <span className="min-w-0 leading-none">
+              <span className="block truncate font-display text-[14px] font-black tracking-tight sm:text-[16px]">
+                RUN <span className="text-accent2">STITCH</span>CODE
+              </span>
+              <span className="block truncate font-mono text-micro font-bold uppercase tracking-[0.22em] text-ink-muted sm:tracking-[0.28em]">
+                qr code studio
+              </span>
             </span>
-          </span>
-        </a>
+          </a>
 
-        <nav aria-label="Primary" className="hidden shrink-0 items-center gap-1 md:flex lg:gap-1.5">
-          {[
-            ["Make a code", "#studio"],
-            ["Inside a code", "#anatomy"],
-            ["Tips", "#checklist"],
-            ["Questions", "#faq"],
-          ].map(([label, href]) => (
+          <nav aria-label="Primary" className="hidden shrink-0 items-center gap-1 md:flex lg:gap-1.5">
+            {PRIMARY_NAV_LINKS.map(({ label, href }) => (
+              <a
+                key={href}
+                href={href}
+                className="inline-flex min-h-[36px] items-center rounded-md px-2 py-2 text-[11.5px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:text-accent2 lg:px-3 lg:text-[12px] lg:tracking-[0.08em]"
+              >
+                {label}
+              </a>
+            ))}
+          </nav>
+
+          <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <Tele tone="ok" className="max-lg:hidden">
+              <WifiOff size={11} /> 100% offline
+            </Tele>
+            <div className="flex items-center gap-1 rounded-full border-[1.5px] border-ink bg-surface p-0.5 shadow-brutal-sm sm:gap-1.5 sm:p-1">
+              {THEMES.map((t) => (
+                <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
+                  <motion.button
+                    type="button"
+                    aria-label={`Switch to ${t.name} theme`}
+                    aria-pressed={theme === t.id}
+                    onClick={() => onTheme(t.id)}
+                    whileHover={reduced ? undefined : { scale: 1.12 }}
+                    whileTap={reduced ? undefined : { scale: 0.9 }}
+                    transition={{ type: "spring", stiffness: 500, damping: 24 }}
+                    className={`relative h-5 w-5 overflow-hidden rounded-full border-[1.5px] sm:h-6 sm:w-6 ${
+                      theme === t.id ? "border-ink ring-2 ring-accent ring-offset-1 ring-offset-bg" : "border-ink/40"
+                    }`}
+                    style={{
+                      background: `linear-gradient(135deg, ${t.bg} 0 50%, ${t.accent} 50% 100%)`,
+                    }}
+                  >
+                    {theme === t.id && (
+                      <span className="absolute inset-0 flex items-center justify-center">
+                        <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.ink }} />
+                      </span>
+                    )}
+                  </motion.button>
+                </Tip>
+              ))}
+              <Tip text="Surprise me with a theme">
+                <motion.button
+                  type="button"
+                  aria-label="Random theme"
+                  onClick={() => {
+                    const others = THEMES.filter((t) => t.id !== theme);
+                    onTheme(others[Math.floor(Math.random() * others.length)].id);
+                  }}
+                  whileHover={reduced ? undefined : { scale: 1.12, rotate: 12 }}
+                  whileTap={reduced ? undefined : { scale: 0.9, rotate: -12 }}
+                  transition={{ type: "spring", stiffness: 500, damping: 24 }}
+                  className="ml-0.5 flex h-5 w-5 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink sm:h-6 sm:w-6"
+                >
+                  <Shuffle size={11} aria-hidden="true" />
+                </motion.button>
+              </Tip>
+            </div>
+          </div>
+        </div>
+        <div
+          aria-hidden
+          className="pointer-events-none absolute inset-x-0 bottom-[-1.5px] h-[2.5px] origin-left bg-accent2"
+          style={{ transform: `scaleX(${progress})` }}
+        />
+      </header>
+      <nav aria-label="Primary mobile" className="border-b border-ink/15 bg-bg/85 md:hidden">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-1 overflow-x-auto px-3 py-1 sm:px-8">
+          {PRIMARY_NAV_LINKS.map(({ label, href }) => (
             <a
               key={href}
               href={href}
-              className="inline-flex min-h-[36px] items-center rounded-md px-2 py-2 text-[11.5px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:text-accent2 lg:px-3 lg:text-[12px] lg:tracking-[0.08em]"
+              className="inline-flex min-h-[36px] shrink-0 items-center rounded-md px-2 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.05em] text-ink-dim transition-colors hover:text-accent2"
             >
               {label}
             </a>
           ))}
-        </nav>
-
-        <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-          <Tele tone="ok" className="max-lg:hidden">
-            <WifiOff size={11} /> 100% offline
-          </Tele>
-          <div className="flex items-center gap-1 rounded-full border-[1.5px] border-ink bg-surface p-0.5 shadow-brutal-sm sm:gap-1.5 sm:p-1">
-            {THEMES.map((t) => (
-              <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
-                <motion.button
-                  type="button"
-                  aria-label={`Switch to ${t.name} theme`}
-                  aria-pressed={theme === t.id}
-                  onClick={() => onTheme(t.id)}
-                  whileHover={reduced ? undefined : { scale: 1.12 }}
-                  whileTap={reduced ? undefined : { scale: 0.9 }}
-                  transition={{ type: "spring", stiffness: 500, damping: 24 }}
-                  className={`relative h-5 w-5 overflow-hidden rounded-full border-[1.5px] sm:h-6 sm:w-6 ${
-                    theme === t.id ? "border-ink ring-2 ring-accent ring-offset-1 ring-offset-bg" : "border-ink/40"
-                  }`}
-                  style={{
-                    background: `linear-gradient(135deg, ${t.bg} 0 50%, ${t.accent} 50% 100%)`,
-                  }}
-                >
-                  {theme === t.id && (
-                    <span className="absolute inset-0 flex items-center justify-center">
-                      <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.ink }} />
-                    </span>
-                  )}
-                </motion.button>
-              </Tip>
-            ))}
-            <Tip text="Surprise me with a theme">
-              <motion.button
-                type="button"
-                aria-label="Random theme"
-                onClick={() => {
-                  const others = THEMES.filter((t) => t.id !== theme);
-                  onTheme(others[Math.floor(Math.random() * others.length)].id);
-                }}
-                whileHover={reduced ? undefined : { scale: 1.12, rotate: 12 }}
-                whileTap={reduced ? undefined : { scale: 0.9, rotate: -12 }}
-                transition={{ type: "spring", stiffness: 500, damping: 24 }}
-                className="ml-0.5 flex h-5 w-5 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink sm:h-6 sm:w-6"
-              >
-                <Shuffle size={11} aria-hidden="true" />
-              </motion.button>
-            </Tip>
-          </div>
         </div>
-      </div>
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 bottom-[-1.5px] h-[2.5px] origin-left bg-accent2"
-        style={{ transform: `scaleX(${progress})` }}
-      />
-    </header>
+      </nav>
+    </>
   );
 }
 
@@ -1192,6 +1207,13 @@ function Workbench() {
 const MODULE_STRIP = Array.from({ length: 120 }, (_, i) => ((i * 2654435761) % 97) < 45);
 
 function Footer() {
+  const includeAiManifests = !isElectronAppProtocol(
+    typeof window !== "undefined" ? window.location.protocol : undefined,
+  );
+  const footerLinks = buildFooterLinks(SITE_URL, { includeAiManifests });
+  const entityLinks = footerLinks.filter((link) => link.group === "entity");
+  const docLinks = footerLinks.filter((link) => link.group === "docs");
+
   return (
     <footer className="border-t-[1.5px] border-ink bg-ink text-bg">
       <div aria-hidden className="flex h-3 items-stretch gap-[3px] overflow-hidden border-b border-bg/15 px-3 py-[3px]">
@@ -1199,32 +1221,65 @@ function Footer() {
           <span key={i} className={`w-[6px] shrink-0 ${b ? "bg-bg/60" : ""}`} />
         ))}
       </div>
-      <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 px-5 py-10 sm:px-8 md:flex-row md:items-center">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-8 w-8 items-center justify-center rounded-[8px] border-[1.5px] border-bg/40 bg-bg text-ink">
-            <QrCode size={16} />
-          </span>
-          <div>
-            <span className="block font-display text-[15px] font-black tracking-tight">
-              RUN <span className="text-info-inv">STITCH</span>CODE
+      <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
+        <div className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
+          <div className="flex items-center gap-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-[8px] border-[1.5px] border-bg/40 bg-bg text-ink">
+              <QrCode size={16} />
             </span>
-            <span className="block font-mono text-micro font-bold uppercase tracking-[0.24em] text-bg/70">
-              built local-first
+            <div>
+              <span className="block font-display text-[15px] font-black tracking-tight">
+                RUN <span className="text-info-inv">STITCH</span>CODE
+              </span>
+              <span className="block font-mono text-micro font-bold uppercase tracking-[0.24em] text-bg/70">
+                built local-first
+              </span>
+            </div>
+          </div>
+          <p className="max-w-[380px] text-[12.5px] font-semibold leading-relaxed text-bg/70">
+            Everything is generated right in your browser.
+            <span className="text-info-inv"> Nothing you create ever leaves this device.</span>
+          </p>
+          <div className="flex gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-bg/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-bg/85">
+              ✓ no trackers
+            </span>
+            <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-bg/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-bg/85">
+              ✓ no cloud
             </span>
           </div>
         </div>
-        <p className="max-w-[380px] text-[12.5px] font-semibold leading-relaxed text-bg/70">
-          Everything is generated right in your browser.
-          <span className="text-info-inv"> Nothing you create ever leaves this device.</span>
-        </p>
-        <div className="flex gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-bg/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-bg/85">
-            ✓ no trackers
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-bg/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-bg/85">
-            ✓ no cloud
-          </span>
-        </div>
+        <nav
+          aria-label="Publisher and documentation"
+          className="mt-6 flex flex-col items-start justify-between gap-3 border-t border-bg/15 pt-5 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] sm:flex-row sm:items-center"
+        >
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {entityLinks.map((link) => (
+              <a
+                key={link.label}
+                href={link.href}
+                target="_blank"
+                rel={link.rel}
+                className="text-bg/80 transition-colors hover:text-info-inv"
+              >
+                {link.label}
+              </a>
+            ))}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            {docLinks.map((link) => (
+              <a
+                key={link.label}
+                href={link.href}
+                target="_blank"
+                rel={link.rel}
+                className="text-bg/80 transition-colors hover:text-info-inv"
+              >
+                {link.label}
+              </a>
+            ))}
+          </div>
+        </nav>
       </div>
     </footer>
   );
