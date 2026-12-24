@@ -556,14 +556,16 @@ export function PreviewPanel({
     >
       <IndustrialCard
         id="preview"
-        className="flex flex-col scroll-mt-[76px] lg:max-h-[min(calc(100dvh-108px),var(--preview-fit-h,calc(100dvh-108px)))] lg:scroll-mt-24"
+        tabIndex={-1}
+        aria-labelledby="preview-heading"
+        className="flex flex-col scroll-mt-[76px] focus:outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink lg:max-h-[min(calc(100dvh-108px),var(--preview-fit-h,calc(100dvh-108px)))] lg:scroll-mt-24"
         stripe={verified ? "var(--t-ok)" : "var(--t-accent)"}
       >
         {/* pinned header strip */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b-[1.5px] border-line bg-surface2/60 px-5 py-2.5">
           <div className="flex items-center gap-2">
             <span className="pulse-dot h-2 w-2 rounded-full bg-ok" />
-            <h2 className="font-display text-[15px] font-black tracking-tight text-ink">03 · Your QR code</h2>
+            <h2 id="preview-heading" className="font-display text-[15px] font-black tracking-tight text-ink">03 · Your QR code</h2>
           </div>
           {hasValidationErrors ? (
             <Tele tone="danger">fix errors to export</Tele>

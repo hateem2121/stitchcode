@@ -469,13 +469,17 @@ describe("App component & progressive disclosure", () => {
     expect(status).toHaveTextContent(/check notes/i);
     expect(status).toHaveClass("text-warn");
 
-    // Clicking jump button scrolls smoothly to #preview
+    // Clicking jump button scrolls smoothly to #preview and transfers focus
     const previewEl = document.getElementById("preview");
     expect(previewEl).not.toBeNull();
+    expect(previewEl).toHaveAttribute("tabindex", "-1");
+    expect(previewEl).toHaveAttribute("aria-labelledby", "preview-heading");
+    expect(document.getElementById("preview-heading")).toHaveTextContent("03 · Your QR code");
     const scrollIntoView = vi.fn();
     previewEl!.scrollIntoView = scrollIntoView;
     await user.click(screen.getByRole("button", { name: /jump to qr preview and export/i }));
     expect(scrollIntoView).toHaveBeenCalledTimes(1);
+    expect(document.activeElement).toBe(previewEl);
 
     // Switching to invalid Wi-Fi updates mobile bar status to danger "fix errors"
     await user.click(screen.getByRole("tab", { name: /wi-fi/i }));
@@ -488,7 +492,11 @@ describe("App component & progressive disclosure", () => {
     const batchBar = screen.getByTestId("mobile-preview-bar");
     expect(batchBar).toBeInTheDocument();
     expect(batchBar).toHaveTextContent(/Sample row preview/i);
-    expect(screen.getByRole("button", { name: /jump to live qr proof/i })).toBeInTheDocument();
+    const batchJumpBtn = screen.getByRole("button", { name: /jump to live qr proof/i });
+    expect(batchJumpBtn).toBeInTheDocument();
+    await user.click(batchJumpBtn);
+    expect(scrollIntoView).toHaveBeenCalledTimes(2);
+    expect(document.activeElement).toBe(previewEl);
   }, 15_000);
 
   it("switches between Single code and Batch CSV without .reveal wrappers and positions loupe with translate3d", async () => {
@@ -900,6 +908,8 @@ describe("App component & progressive disclosure", () => {
 
       const previewEl = document.getElementById("preview");
       expect(previewEl).not.toBeNull();
+      expect(previewEl).toHaveAttribute("tabindex", "-1");
+      expect(previewEl).toHaveAttribute("aria-labelledby", "preview-heading");
       expect(previewEl).toHaveClass("scroll-mt-[76px]", "lg:scroll-mt-24");
 
       const previewObs = observed.find((entry) => entry.target === previewEl);
@@ -945,12 +955,66 @@ describe("App component & progressive disclosure", () => {
       expect(bar).not.toHaveAttribute("aria-hidden", "true");
       expect(bar).not.toHaveAttribute("inert");
 
+      // Activating Single mode jump button moves focus to #preview and preserves it when bar becomes inert
+      const scrollIntoView = vi.fn();
+      previewEl!.scrollIntoView = scrollIntoView;
+      fireEvent.click(jumpBtn);
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(document.activeElement).toBe(previewEl);
+
+      act(() => {
+        previewObs!.cb(
+          [{ isIntersecting: true, target: previewEl! } as unknown as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      });
+
+      expect(bar).toHaveAttribute("aria-hidden", "true");
+      expect(bar).toHaveAttribute("inert");
+      expect(document.activeElement).toBe(previewEl);
+
+      act(() => {
+        previewObs!.cb(
+          [{ isIntersecting: false, target: previewEl! } as unknown as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      });
+
+      // Activating Batch CSV mode jump button also moves focus to #preview and preserves it when bar becomes inert
+      fireEvent.click(screen.getByRole("radio", { name: /Print Pro/i }));
+      fireEvent.click(screen.getByRole("radio", { name: /Batch CSV/i }));
+      const batchBar = screen.getByTestId("mobile-preview-bar");
+      const batchJumpBtn = screen.getByRole("button", { name: /jump to live qr proof/i });
+      fireEvent.click(batchJumpBtn);
+      expect(scrollIntoView).toHaveBeenCalledTimes(2);
+      expect(document.activeElement).toBe(previewEl);
+
+      const latestObs = observed.filter((entry) => entry.target === previewEl).at(-1);
+      expect(latestObs).toBeDefined();
+      act(() => {
+        latestObs!.cb(
+          [{ isIntersecting: true, target: previewEl! } as unknown as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      });
+
+      expect(batchBar).toHaveAttribute("aria-hidden", "true");
+      expect(batchBar).toHaveAttribute("inert");
+      expect(document.activeElement).toBe(previewEl);
+
+      act(() => {
+        latestObs!.cb(
+          [{ isIntersecting: false, target: previewEl! } as unknown as IntersectionObserverEntry],
+          {} as IntersectionObserver,
+        );
+      });
+
       // Reduced motion disables transition classes
       act(() => {
         matches = true;
         listeners.forEach((cb) => cb({ matches: true } as MediaQueryListEvent));
       });
-      expect(bar).not.toHaveClass("transition-[opacity,transform,visibility]");
+      expect(batchBar).not.toHaveClass("transition-[opacity,transform,visibility]");
 
       unmount();
       expect(previewObs!.disconnect).toHaveBeenCalled();
