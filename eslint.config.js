@@ -41,7 +41,13 @@ export default defineConfig([
     },
   },
   {
-    files: ["electron/**/*.cjs", "electron/**/*.js", "*.config.js", "*.config.ts"],
+    files: [
+      "electron/**/*.cjs",
+      "electron/**/*.js",
+      "*.config.js",
+      "*.config.ts",
+      "scripts/**/*.mjs",
+    ],
     extends: [js.configs.recommended],
     languageOptions: {
       ecmaVersion: 2022,
@@ -49,6 +55,12 @@ export default defineConfig([
     },
     rules: {
       "no-unused-vars": ["error", { argsIgnorePattern: "^_" }],
+    },
+  },
+  {
+    files: ["scripts/generate-og-image.mjs"],
+    languageOptions: {
+      globals: { ...globals.node, ...globals.browser },
     },
   },
   {

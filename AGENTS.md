@@ -12,7 +12,7 @@ Guidance for contributors and coding agents working in this repository.
 Run these checks locally before pushing changes:
 
 ```bash
-# Lint (ESLint across src/, electron/**/*.{js,cjs}, *.config.js, and scripts/sw.template.js)
+# Lint (ESLint across src/, electron/**/*.{js,cjs}, *.config.js, scripts/**/*.mjs, and scripts/sw.template.js)
 npm run lint
 
 # Typecheck (web app + Electron main process)
