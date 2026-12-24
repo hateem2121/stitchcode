@@ -853,4 +853,209 @@ describe("PreviewPanel component", () => {
       window.matchMedia = origMatchMedia;
     }
   });
+
+  it("dismisses desktop hover loupe on Escape without moving focus or reopening on pointer jitter", () => {
+    const origMatchMedia = window.matchMedia;
+    const rafSpy = vi.spyOn(window, "requestAnimationFrame").mockImplementation((cb) => {
+      cb(0);
+      return 1;
+    });
+
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(pointer: fine)",
+      media: query,
+      onchange: null,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      addListener: vi.fn(),
+      removeListener: vi.fn(),
+      dispatchEvent: vi.fn(),
+    }));
+
+    try {
+      render(
+        <ToastProvider>
+          <PreviewPanel
+            payload="https://stitchcode.run"
+            matrix={matrix}
+            style={DEFAULT_STYLE}
+            filenameBase="stitchcode-test"
+            logoGrid={null}
+            logoN={0}
+            onAutoFix={onAutoFix}
+          />
+        </ToastProvider>,
+      );
+
+      const qrImg = screen.getByRole("img", { name: /Live QR code preview/i });
+      const copyBtn = screen.getByRole("button", { name: "Copy PNG to clipboard" });
+      copyBtn.focus();
+      expect(copyBtn).toHaveFocus();
+
+      vi.spyOn(qrImg, "getBoundingClientRect").mockReturnValue({
+        left: 100,
+        top: 100,
+        right: 296,
+        bottom: 296,
+        width: 196,
+        height: 196,
+        x: 100,
+        y: 100,
+        toJSON: () => ({}),
+      });
+
+      // Hover opens the lens
+      fireEvent.pointerMove(qrImg, { clientX: 160, clientY: 160, pointerType: "mouse" });
+      expect(screen.getByTestId("qr-loupe-lens")).toBeInTheDocument();
+
+      // Escape dismisses hover lens without moving focus
+      fireEvent.keyDown(window, { key: "Escape" });
+      expect(screen.queryByTestId("qr-loupe-lens")).not.toBeInTheDocument();
+      expect(copyBtn).toHaveFocus();
+
+      // Pointer jitter while still over QR does not reopen the lens
+      fireEvent.pointerMove(qrImg, { clientX: 162, clientY: 161, pointerType: "mouse" });
+      expect(screen.queryByTestId("qr-loupe-lens")).not.toBeInTheDocument();
+
+      // Leaving and re-entering re-enables hover magnification
+      fireEvent.pointerLeave(qrImg);
+      fireEvent.pointerMove(qrImg, { clientX: 170, clientY: 170, pointerType: "mouse" });
+      expect(screen.getByTestId("qr-loupe-lens")).toBeInTheDocument();
+    } finally {
+      rafSpy.mockRestore();
+      window.matchMedia = origMatchMedia;
+    }
+  });
+
+  it("supports keyboard panning with arrows, Shift+arrows, clamping, Home recentering, and Escape focus restore", async () => {
+    const user = userEvent.setup();
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://stitchcode.run"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-test"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={onAutoFix}
+        />
+      </ToastProvider>,
+    );
+
+    const magnifyBtn = screen.getByRole("button", { name: /Magnify QR code/i });
+    const qrImg = screen.getByRole("img", { name: /Live QR code preview/i });
+
+    // Not focusable when loupe is off
+    expect(qrImg).not.toHaveAttribute("tabindex");
+    expect(qrImg).not.toHaveAttribute("aria-keyshortcuts");
+    expect(qrImg).not.toHaveAttribute("aria-describedby");
+
+    vi.spyOn(qrImg, "getBoundingClientRect").mockReturnValue({
+      left: 100,
+      top: 100,
+      right: 296,
+      bottom: 296,
+      width: 196,
+      height: 196,
+      x: 100,
+      y: 100,
+      toJSON: () => ({}),
+    });
+
+    await user.click(magnifyBtn);
+
+    // Focusable with ARIA metadata and updated hint when loupe is on
+    expect(qrImg).toHaveAttribute("tabindex", "0");
+    expect(qrImg).toHaveAttribute(
+      "aria-keyshortcuts",
+      "ArrowUp ArrowDown ArrowLeft ArrowRight Home Escape",
+    );
+    const hint = screen.getByText("arrows, tap, or drag · Esc to close");
+    expect(hint).toHaveAttribute("id");
+    expect(qrImg).toHaveAttribute("aria-describedby", hint.getAttribute("id"));
+
+    const getInnerCoords = () => {
+      const lens = screen.getByTestId("qr-loupe-lens");
+      const inner = lens.querySelector(".qr-live") as HTMLElement;
+      const match = inner.style.transform.match(/translate3d\((-?[\d.]+)px,\s*(-?[\d.]+)px/);
+      expect(match).not.toBeNull();
+      return { tx: Number(match![1]), ty: Number(match![2]) };
+    };
+
+    // Centered at (98, 98): LOUPE_RADIUS(66) - 98 * 3.2 = -247.6
+    const center = getInnerCoords();
+    expect(center.tx).toBeCloseTo(66 - 98 * 3.2, 4);
+    expect(center.ty).toBeCloseTo(66 - 98 * 3.2, 4);
+
+    qrImg.focus();
+    expect(qrImg).toHaveFocus();
+
+    // ArrowRight moves +12px on x (98 -> 110) and calls preventDefault
+    const rightEvent = new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true });
+    act(() => {
+      qrImg.dispatchEvent(rightEvent);
+    });
+    expect(rightEvent.defaultPrevented).toBe(true);
+    expect(getInnerCoords().tx).toBeCloseTo(66 - 110 * 3.2, 4);
+    expect(getInnerCoords().ty).toBeCloseTo(66 - 98 * 3.2, 4);
+
+    // Shift+ArrowDown moves +24px on y (98 -> 122)
+    fireEvent.keyDown(qrImg, { key: "ArrowDown", shiftKey: true });
+    expect(getInnerCoords().tx).toBeCloseTo(66 - 110 * 3.2, 4);
+    expect(getInnerCoords().ty).toBeCloseTo(66 - 122 * 3.2, 4);
+
+    // Repeated Shift+ArrowLeft clamps at x = 0
+    for (let i = 0; i < 10; i++) {
+      fireEvent.keyDown(qrImg, { key: "ArrowLeft", shiftKey: true });
+    }
+    expect(getInnerCoords().tx).toBeCloseTo(66, 4);
+    expect(getInnerCoords().ty).toBeCloseTo(66 - 122 * 3.2, 4);
+
+    // Repeated Shift+ArrowUp clamps at y = 0
+    for (let i = 0; i < 10; i++) {
+      fireEvent.keyDown(qrImg, { key: "ArrowUp", shiftKey: true });
+    }
+    expect(getInnerCoords().tx).toBeCloseTo(66, 4);
+    expect(getInnerCoords().ty).toBeCloseTo(66, 4);
+
+    // Repeated Shift+ArrowRight & Shift+ArrowDown clamp at (w=196, h=196)
+    for (let i = 0; i < 12; i++) {
+      fireEvent.keyDown(qrImg, { key: "ArrowRight", shiftKey: true });
+      fireEvent.keyDown(qrImg, { key: "ArrowDown", shiftKey: true });
+    }
+    expect(getInnerCoords().tx).toBeCloseTo(66 - 196 * 3.2, 4);
+    expect(getInnerCoords().ty).toBeCloseTo(66 - 196 * 3.2, 4);
+
+    // Home recenters to (98, 98)
+    fireEvent.keyDown(qrImg, { key: "Home" });
+    expect(getInnerCoords().tx).toBeCloseTo(center.tx, 4);
+    expect(getInnerCoords().ty).toBeCloseTo(center.ty, 4);
+
+    // Pre-prevented Escape (e.g. from an open dialog or Tip popover) does not close the loupe
+    const preventedEsc = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
+    preventedEsc.preventDefault();
+    act(() => {
+      window.dispatchEvent(preventedEsc);
+    });
+    expect(magnifyBtn).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByTestId("qr-loupe-lens")).toBeInTheDocument();
+
+    // Unhandled Escape closes toggled loupe and restores focus to Magnify because scopeRef held focus
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(magnifyBtn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("qr-loupe-lens")).not.toBeInTheDocument();
+    expect(magnifyBtn).toHaveFocus();
+    expect(qrImg).not.toHaveAttribute("tabindex");
+
+    // When another element holds focus, Escape closes toggled loupe without stealing focus
+    await user.click(magnifyBtn);
+    const copyBtn = screen.getByRole("button", { name: "Copy PNG to clipboard" });
+    copyBtn.focus();
+    expect(copyBtn).toHaveFocus();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(magnifyBtn).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("qr-loupe-lens")).not.toBeInTheDocument();
+    expect(copyBtn).toHaveFocus();
+  });
 });
