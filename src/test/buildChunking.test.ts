@@ -57,6 +57,17 @@ describe("production bundle chunking", () => {
 
     expect(modulepreloads.some((href) => /dompurify/i.test(href))).toBe(true);
     expect(modulepreloads.some((href) => /barcode-detector|zxing-wasm/i.test(href))).toBe(false);
+    expect(modulepreloads.some((href) => /vendor-fflate/i.test(href))).toBe(false);
+
+    // 2026 Agentic Resource Discovery (.well-known/ard.json) & <link rel="ard"> emitted cleanly
+    expect(indexHtml).toMatch(/<link\b[^>]*rel=["']ard["'][^>]*\.well-known\/ard\.json/i);
+    const ardAsset = outputs.find(
+      (item): item is OutputAsset => item.type === "asset" && item.fileName === ".well-known/ard.json",
+    );
+    expect(ardAsset).toBeDefined();
+    const parsedArd = JSON.parse(assetToText(ardAsset!)) as { entries: unknown[] };
+    expect(Array.isArray(parsedArd.entries)).toBe(true);
+    expect(parsedArd.entries.length).toBeGreaterThanOrEqual(2);
 
     const entryChunk = outputs.find(
       (item): item is OutputChunk => item.type === "chunk" && item.isEntry,

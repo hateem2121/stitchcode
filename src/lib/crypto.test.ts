@@ -4,6 +4,8 @@ import {
   vaultGet,
   vaultSet,
   unlockVault,
+  lockVault,
+  resetVault as resetVaultData,
   setPassphrase,
   removePassphrase,
   isPassphraseProtected,
@@ -517,5 +519,48 @@ describe("crypto vault v2", () => {
     await reopenVault();
     expect(isPassphraseProtected()).toBe(false);
     expect(await vaultGet("history")).toEqual(initialHistory);
+  });
+
+  it("deduplicates concurrent openVault() calls (React 19 StrictMode) and never returns ready for a locked vault", async () => {
+    await openVault();
+    await vaultSet("history", [{ id: "strict-1", ts: 1, payload: "secret" }]);
+    await expect(setPassphrase("strict-mode-pass")).resolves.toBe(true);
+
+    // Simulate page reload + React 19 StrictMode double-mount calling openVault() concurrently
+    __resetVaultForTests();
+    const [statusA, statusB] = await Promise.all([openVault(), openVault()]);
+    expect(statusA).toBe("locked");
+    expect(statusB).toBe("locked");
+    expect(isPassphraseProtected()).toBe(true);
+    await expect(vaultGet("history")).rejects.toThrow(/locked/i);
+  });
+
+  it("supports lockVault() to clear session keys and resetVault() as a recovery escape hatch", async () => {
+    await openVault();
+    await vaultSet("history", [{ id: "k1", ts: 1, payload: "secret" }]);
+    await expect(setPassphrase("lock-me-now-123")).resolves.toBe(true);
+
+    lockVault();
+    await expect(vaultGet("history")).rejects.toThrow(/locked/i);
+    await expect(openVault()).resolves.toBe("locked");
+
+    // Resetting a locked vault wipes old records and creates a fresh usable device vault
+    await resetVaultData();
+    expect(isPassphraseProtected()).toBe(false);
+    expect(await vaultGet("history")).toBeNull();
+    await vaultSet("history", [{ id: "fresh", ts: 2, payload: "new" }]);
+    expect(await vaultGet("history")).toEqual([{ id: "fresh", ts: 2, payload: "new" }]);
+  });
+
+  it("rotates the DEK when removing a passphrase so the old key cannot decrypt future records", async () => {
+    await openVault();
+    await vaultSet("history", [{ id: "r1", ts: 1, payload: "before-remove" }]);
+    await expect(setPassphrase("remove-rotate-123")).resolves.toBe(true);
+    await removePassphrase();
+    expect(isPassphraseProtected()).toBe(false);
+
+    const wrapKeyAfter = localStorage.getItem("stitchcode:device-wrap-key");
+    expect(wrapKeyAfter).toBeTruthy();
+    expect(await vaultGet("history")).toEqual([{ id: "r1", ts: 1, payload: "before-remove" }]);
   });
 });

@@ -8,11 +8,13 @@ import { createBatchZipStream } from "./batchZipStream";
 import type { BatchZipWorkerRequest, BatchZipWorkerResponse } from "./batchZip.worker";
 import {
   buildManifestCsv,
+  isSameBatchPreview,
   isVectorBatchFormat,
   PROGRESS_THROTTLE_MS,
   resolveRowPayload,
   sanitizeFilename,
   type BatchMapping,
+  type BatchPreviewSnapshot,
   type BatchRowResult,
   type VectorBatchFormat,
 } from "./batchShared";
@@ -43,17 +45,19 @@ import {
 export {
   BATCH_MAX_ROWS,
   BATCH_FORMATS,
+  isSameBatchPreview,
   sanitizeFilename,
   resolveRowPayload,
   type BatchFormat,
   type BatchMapping,
+  type BatchPreviewSnapshot,
   type BatchRowResult,
 };
 
 interface ParsedTable {
   headers: string[];
   rows: string[][];
-  delimiter: "," | "\t";
+  delimiter: "," | "\t" | ";";
   totalRowCount: number;
   truncated: boolean;
 }
@@ -90,19 +94,22 @@ function finalizeField(
   return prefix.length === 0 ? tail : prefix + tail;
 }
 
-/** RFC 4180 CSV/TSV parser with automatic delimiter detection, quoted commas,
- *  escaped double quotes, and CRLF/LF handling. Materializes at most
- *  BATCH_MAX_ROWS (+ optional header) rows and counts overflow rows with zero
- *  per-cell allocations. */
+/** RFC 4180 CSV/TSV/semicolon parser with automatic delimiter detection, quoted
+ *  commas, escaped double quotes, and CRLF/LF handling. Preserves leading/trailing
+ *  tabs on empty TSV cells. Materializes at most BATCH_MAX_ROWS (+ optional header)
+ *  rows and counts overflow rows with zero per-cell allocations. */
 export function parseBatchTable(input: string, hasHeader = true): ParsedTable {
-  const cleaned = input.replace(/^\uFEFF/, "").trim();
-  if (!cleaned) return { headers: [], rows: [], delimiter: ",", totalRowCount: 0, truncated: false };
+  // Strip BOM and outer blank lines ONLY — never .trim(), which destroys leading/trailing \t empty TSV cells
+  const cleaned = input.replace(/^\uFEFF/, "").replace(/^(?:[ \r\n]*\r?\n)+/, "").replace(/(?:\r?\n[ \r\n]*)+$/, "");
+  if (!cleaned.trim()) return { headers: [], rows: [], delimiter: ",", totalRowCount: 0, truncated: false };
 
   const firstLineEnd = cleaned.search(/\r?\n/);
   const firstLine = firstLineEnd === -1 ? cleaned : cleaned.slice(0, firstLineEnd);
   const tabs = (firstLine.match(/\t/g) ?? []).length;
   const commas = (firstLine.match(/,/g) ?? []).length;
-  const delimiter: "," | "\t" = tabs > commas ? "\t" : ",";
+  const semis = (firstLine.match(/;/g) ?? []).length;
+  const delimiter: "," | "\t" | ";" =
+    tabs > commas && tabs >= semis ? "\t" : semis > commas && commas === 0 ? ";" : ",";
   const delimCode = delimiter.charCodeAt(0);
 
   const len = cleaned.length;
@@ -261,37 +268,79 @@ export function parseBatchTable(input: string, hasHeader = true): ParsedTable {
   };
 }
 
+export interface DetectedBatchColumns {
+  payloadCol: number;
+  filenameCol: number | null;
+  captionCol: number | null;
+  gs1GtinCol: number;
+  gs1CpvCol: number | null;
+  gs1LotCol: number | null;
+  gs1SerialCol: number | null;
+  gs1ExpiryCol: number | null;
+}
+
+/** Smart header auto-mapper for pasted/uploaded CSV & TSV tables. */
+export function autoDetectBatchMapping(
+  headers: string[],
+  mode: "raw" | "gs1",
+): DetectedBatchColumns {
+  const norm = headers.map((h) => h.toLowerCase().trim());
+  const findCol = (re: RegExp, exclude = new Set<number>()): number | null => {
+    const idx = norm.findIndex((h, i) => !exclude.has(i) && re.test(h));
+    return idx >= 0 ? idx : null;
+  };
+
+  const captionCol = findCol(/\b(caption|cta|label|footer|frame|headline|tag_text)\b/);
+  const used = new Set<number>();
+  if (captionCol !== null) used.add(captionCol);
+
+  if (mode === "gs1") {
+    const gs1GtinCol = findCol(/(gtin|ean|upc|barcode|ai01)/, used) ?? 0;
+    used.add(gs1GtinCol);
+    const gs1CpvCol = findCol(/(cpv|variant|season|color|colour|size|ai22)/, used);
+    if (gs1CpvCol !== null) used.add(gs1CpvCol);
+    const gs1LotCol = findCol(/(lot|batch|ai10)/, used);
+    if (gs1LotCol !== null) used.add(gs1LotCol);
+    const gs1SerialCol = findCol(/(serial|sn|s\/n|unit|ai21)/, used);
+    if (gs1SerialCol !== null) used.add(gs1SerialCol);
+    const gs1ExpiryCol = findCol(/(exp|expiry|expiration|best.?before|ai17)/, used);
+    if (gs1ExpiryCol !== null) used.add(gs1ExpiryCol);
+    const filenameCol =
+      findCol(/\b(file|filename|name|sku|id|code)\b/) ?? gs1SerialCol ?? gs1GtinCol;
+    return {
+      payloadCol: gs1GtinCol,
+      filenameCol,
+      captionCol,
+      gs1GtinCol,
+      gs1CpvCol,
+      gs1LotCol,
+      gs1SerialCol,
+      gs1ExpiryCol,
+    };
+  }
+
+  const payloadCol =
+    findCol(/(url|link|href|payload|target|uri|website|destination|data|text)/, used) ??
+    (headers.length > 1 ? 1 : 0);
+  used.add(payloadCol);
+  const filenameCol = findCol(/(file|filename|sku|name|id|code|slug)/, used) ?? (payloadCol === 0 ? null : 0);
+  return {
+    payloadCol,
+    filenameCol,
+    captionCol,
+    gs1GtinCol: 0,
+    gs1CpvCol: null,
+    gs1LotCol: null,
+    gs1SerialCol: null,
+    gs1ExpiryCol: null,
+  };
+}
+
 interface BatchRunOptions {
   format: BatchFormat;
   verifyDecode: boolean;
   signal?: AbortSignal;
   onProgress?: (done: number, total: number) => void;
-}
-
-export interface BatchPreviewSnapshot {
-  hasRows: boolean;
-  rowIndex: number;
-  totalRows: number;
-  filename: string;
-  payload: string;
-  captionOverride: string;
-  error: string | null;
-}
-
-export function isSameBatchPreview(
-  a: BatchPreviewSnapshot,
-  b: BatchPreviewSnapshot,
-): boolean {
-  return (
-    a === b ||
-    (a.hasRows === b.hasRows &&
-      a.rowIndex === b.rowIndex &&
-      a.totalRows === b.totalRows &&
-      a.filename === b.filename &&
-      a.payload === b.payload &&
-      a.captionOverride === b.captionOverride &&
-      a.error === b.error)
-  );
 }
 
 export function resolveBatchSampleRow(
@@ -919,6 +968,9 @@ export async function generateBatchZip(
         if (opts.format === "png" || opts.format === "svg+png") {
           const canvas = await renderCanvas(matrix, exportOpts, safeExportPx);
           const blob = await canvasToBlob(canvas);
+          // Release backing store immediately so 500x 4096px runs don't spike GPU/RAM heap
+          canvas.width = 0;
+          canvas.height = 0;
           const buf = new Uint8Array(await blob.arrayBuffer());
           if (opts.signal?.aborted) break;
           // PNG is already zlib-compressed — pass-through (level 0) avoids wasted CPU
@@ -929,6 +981,7 @@ export async function generateBatchZip(
           const pdfBytes = renderPDF(matrix, exportOpts, {
             widthMm: rowStyle.pdfWidthMm,
             cropMarks: rowStyle.pdfCropMarks,
+            colorSpace: rowStyle.pdfColorSpace,
             compressStream: zlibSync,
           });
           // PDF content stream is already FlateDecode-compressed — pass-through avoids double DEFLATE
@@ -939,6 +992,7 @@ export async function generateBatchZip(
           const epsBytes = renderEPS(matrix, exportOpts, {
             widthMm: rowStyle.pdfWidthMm,
             cropMarks: rowStyle.pdfCropMarks,
+            colorSpace: rowStyle.pdfColorSpace,
           });
           await writer.addDeflated(`${filename}.eps`, epsBytes);
           if (opts.signal?.aborted) break;

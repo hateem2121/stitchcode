@@ -189,6 +189,9 @@ async function loadMainWithMockElectron(
       buildFromTemplate: vi.fn(),
       setApplicationMenu: vi.fn(),
     },
+    nativeTheme: {
+      shouldUseDarkColors: false,
+    },
     net: {
       fetch: netFetch,
     },
@@ -206,6 +209,7 @@ async function loadMainWithMockElectron(
     session: {
       defaultSession: {
         setPermissionRequestHandler: vi.fn(),
+        setPermissionCheckHandler: vi.fn(),
         webRequest: {
           onHeadersReceived: vi.fn(),
         },

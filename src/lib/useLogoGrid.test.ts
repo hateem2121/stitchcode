@@ -38,6 +38,23 @@ describe("useLogoGrid.ts", () => {
     expect(result.current.warning).toBeNull();
   });
 
+  it("should reject remote http/https URLs (zero-network invariant) and accept local blob: URLs", async () => {
+    const matrix = createMatrix("https://example.com", "H");
+    const { result: httpRes } = renderHook(() =>
+      useLogoGrid("https://evil.example/logo.png", matrix, defaultParams),
+    );
+    await waitFor(() => {
+      expect(httpRes.current.warning).toContain("Invalid logo format");
+    });
+
+    const { result: blobRes } = renderHook(() =>
+      useLogoGrid("blob:http://localhost:3000/abc-123", matrix, defaultParams),
+    );
+    await waitFor(() => {
+      expect(blobRes.current.grid).not.toBeNull();
+    });
+  });
+
   it("should return warning on invalid logo format", async () => {
     const matrix = createMatrix("https://example.com", "M");
     const { result } = renderHook(() =>

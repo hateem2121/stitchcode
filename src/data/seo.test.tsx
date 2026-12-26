@@ -42,10 +42,13 @@ import {
   PRIMARY_NAV_LINKS,
   PRINT_PRO_CAPABILITIES,
   buildAiManifestLinks,
+  buildArdJson,
+  buildArdLink,
   buildFooterLinks,
   buildJsonLdGraph,
   buildLlmsFullTxt,
   buildLlmsTxt,
+  buildRobotsTxt,
   buildSitemapXml,
   isElectronAppProtocol,
   normalizeSiteUrl,
@@ -574,6 +577,39 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(robots).toMatch(/^User-agent:\s*\*/m);
     expect(robots).toMatch(/^Allow:\s*\//m);
     expect(robots).toContain(`Sitemap: ${DEFAULT_SITE_URL}sitemap.xml`);
+    expect(robots).toContain(`Agentmap: ${DEFAULT_SITE_URL}.well-known/ard.json`);
+
+    // 2026 Agentic Resource Discovery (ARD) manifest & robots.txt builder
+    expect(existsSync(path.join(ROOT, "public/.nojekyll"))).toBe(true);
+    const ardRaw = buildArdJson(PACKAGE_JSON.version, DEFAULT_SITE_URL);
+    const ard = JSON.parse(ardRaw) as {
+      version: string;
+      entries: Array<{
+        identifier: string;
+        displayName: string;
+        type: string;
+        url: string;
+        representativeQueries: string[];
+      }>;
+    };
+    expect(ard.version).toBe(PACKAGE_JSON.version);
+    expect(ard.entries.length).toBeGreaterThanOrEqual(2);
+    for (const entry of ard.entries) {
+      expect(entry.identifier).toMatch(/^urn:air:[a-z0-9.-]+\.[a-z0-9.-]+:/);
+      expect(entry.displayName.length).toBeGreaterThan(0);
+      expect(entry.type).toMatch(/^[a-z0-9-]+\/[a-z0-9.+-]+$/i);
+      expect(entry.url).toMatch(/^https:\/\//);
+      expect(entry.representativeQueries.length).toBeGreaterThanOrEqual(2);
+      expect(entry.representativeQueries.length).toBeLessThanOrEqual(5);
+    }
+    expect(buildArdLink()).toEqual({
+      rel: "ard",
+      type: "application/json",
+      href: "./.well-known/ard.json",
+    });
+    expect(buildRobotsTxt("https://example.com/qr")).toContain(
+      "Agentmap: https://example.com/qr/.well-known/ard.json",
+    );
 
     expect(llms).toContain("# RUN STITCHCODE");
     expect(llms).toContain(DEFAULT_SITE_URL);
@@ -818,8 +854,8 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
   it("shares single-source primary nav, docs URLs, and footer links across metadata and llms.txt", () => {
     expect(PRIMARY_NAV_LINKS.map((link) => link.href)).toEqual([
       "#studio",
-      "#anatomy",
       "#checklist",
+      "#anatomy",
       "#faq",
     ]);
 

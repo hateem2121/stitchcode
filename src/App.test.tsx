@@ -103,7 +103,7 @@ describe("App component & progressive disclosure", () => {
 
     // Enter Batch CSV view, then toggle back to Studio — resets cleanly to Single + Link
     fireEvent.click(screen.getByRole("radio", { name: /Batch CSV/i }));
-    expect(screen.getByText(/Load 3-row demo/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Load 3-row demo/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("radio", { name: /^Studio$/i }));
     expect(window.localStorage.getItem("stitchcode:mode")).toBe("studio");
@@ -459,7 +459,7 @@ describe("App component & progressive disclosure", () => {
     // Enabling Transparent paper applies bg-checkerboard to the mobile thumbnail
     expect(thumb).toHaveClass("bg-white");
     expect(thumb).not.toHaveClass("bg-checkerboard");
-    await user.click(screen.getByLabelText(/transparent paper/i));
+    await user.click(screen.getByRole("checkbox", { name: /transparent paper/i }));
     expect(thumb).toHaveClass("bg-checkerboard");
     expect(thumb).not.toHaveClass("bg-white");
 
@@ -511,7 +511,7 @@ describe("App component & progressive disclosure", () => {
     // Enable Print Pro and toggle Batch CSV <-> Single code
     await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
     await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
-    expect(screen.getByText(/Load 3-row demo/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Load 3-row demo/i)).toBeInTheDocument();
     expect(workspaceContainer?.querySelectorAll(".reveal").length).toBe(0);
 
     await user.click(screen.getByRole("radio", { name: /Single code/i }));
@@ -811,7 +811,7 @@ describe("App component & progressive disclosure", () => {
     expect(screen.getByRole("img", { name: /Live QR code preview on white paper/i })).toBeInTheDocument();
 
     // Load 3-row demo: previews Row 1 automatically with its caption override
-    await user.click(screen.getByRole("button", { name: /Load 3-row demo/i }));
+    await user.click(await screen.findByRole("button", { name: /Load 3-row demo/i }));
     expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent("Row 1 of 3 · TEE-BLK-S");
     expect(screen.getByTestId("batch-row-caption")).toHaveTextContent("SCAN FOR CARE");
     expect(screen.getByTestId("mobile-preview-bar")).toHaveTextContent("Row 1 of 3 · TEE-BLK-S");
@@ -1037,5 +1037,29 @@ describe("App component & progressive disclosure", () => {
     } finally {
       window.IntersectionObserver = originalIO;
     }
+  }, 15_000);
+
+  it("preserves Batch CSV data across Batch <-> Single view switches and renders WYSIWYG dark background on Swap colours", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
+
+    // Swap colours renders WYSIWYG dark paper fill (#1c1c1a) + white ink (#ffffff) inside the preview SVG
+    await user.click(screen.getByRole("button", { name: /Swap colours/i }));
+    const qrScope = screen.getByRole("img", { name: /Live QR code preview on white paper/i });
+    expect(qrScope.innerHTML).toContain('fill="#1c1c1a"');
+    expect(qrScope.innerHTML).toContain('fill="#ffffff"');
+
+    // Enter Print Pro -> Batch CSV, load demo, switch to Single and back — CSV persists!
+    await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
+    await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
+    await user.click(await screen.findByRole("button", { name: /Load 3-row demo/i }));
+    expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent("Row 1 of 3 · TEE-BLK-S");
+
+    await user.click(screen.getByRole("radio", { name: /Single code/i }));
+    expect(screen.getByPlaceholderText("your-site.com")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
+    expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent("Row 1 of 3 · TEE-BLK-S");
   }, 15_000);
 });

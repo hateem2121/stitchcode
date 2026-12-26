@@ -98,12 +98,12 @@ flowchart LR
 | **Stitch a picture in** | A photo or logo becomes part of the code — from a tiny badge to 100% full-bleed, with live Reed-Solomon safety checks |
 | **Three art styles** | Photo-soft (dither), comic-screen (halftone), or razor-crisp |
 | **Transparent paper & compact SVG** | True hollow corners and merged vector `<path>` exports ready for Illustrator, Figma, or Inkscape |
-| **Print Pro mode** | Flip on Print Pro for CTA frames, ISO/IEC 15415:2024 dot-gain ink compensation, exact-mm vector PDF (with crop marks & 3 mm bleed), and offline Batch CSV → ZIP |
-| **Five colour themes** | Whole studio re-skins instantly; choice is remembered on the device |
+| **Print Pro mode** | Flip on Print Pro for CTA frames, ISO/IEC 15415:2024 dot-gain ink compensation & A–F grading, exact-mm CMYK K-Only Vector PDF & EPS 3.0 (with `/BleedBox`, crop marks & 3 mm bleed), A4/Letter N-up gang sheets, and offline Batch CSV → ZIP |
+| **Six colour themes** | Five crisp paper palettes plus **Charcoal & Coral** (OKLCH obsidian dark mode); choice is remembered on the device |
 | **Paper & fabric previews** | See the code on paper, kraft, knit, cotton or nylon before printing |
-| **Print-shop magnifier** | Hover the proof to inspect single dots, like a loupe |
-| **Scan-safety report** | Border, contrast, colours, print size and density are checked while typing |
-| **Real decode test** | The app scans the code back itself using a bundled local WASM decoder and reports ✓ or ✗ |
+| **Print-shop magnifier** | Hover or tap Magnify to inspect single dots, like a loupe |
+| **Scan-safety report & ISO 15415 grade** | Border, contrast, colours, print size, density, and ISO/IEC 15415:2024 print grade (A–F) are checked live while typing |
+| **Real decode test & Offline Print Verifier** | The app scans the code back itself using a bundled local WASM decoder and lets you verify a printed photo or live camera scan locally |
 | **Print proof sheet** | Crop-marked, true-size sheet with a 2 cm minimum check |
 | **Saved builds** | Encrypted IndexedDB history lives only on the device (with optional passphrase lock) |
 | **Works 100% offline** | Zero outbound network calls; fonts, service worker, and WASM scanner all travel with the app |
@@ -166,7 +166,7 @@ sequenceDiagram
 
 ---
 
-## The five golden scanning rules
+## The six golden scanning rules
 
 The studio enforces these live — but they are worth knowing by heart:
 
@@ -177,15 +177,16 @@ The studio enforces these live — but they are worth knowing by heart:
 | 3 | Print at least 2 cm wide | `▓▓▓▓▓▓▓▓` ≈ a thumb tip |
 | 4 | Turn safety up for print | Level H survives sticky fingers |
 | 5 | Always test the real print | Two phones, one dim room |
+| 6 | Keep it short | Fewer characters = larger, stronger squares |
 
 The full, illustrated guide lives in
 **[docs/SCAN_SAFETY.md](./docs/SCAN_SAFETY.md)**.
 
 ---
 
-## The five themes
+## The six themes
 
-One click re-skins the whole studio. The choice is remembered on the device.
+One click re-skins the whole studio (with automatic dark-mode detection). The choice is remembered on the device.
 
 | Theme | Paper | Ink | Signal | Swatch |
 |---|---|---|---|---|
@@ -193,7 +194,8 @@ One click re-skins the whole studio. The choice is remembered on the device.
 | **Teal Wave & Lagoon** | `#D9FAF4` | `#0F2A2A` | `#00BFA6` | 🟩⬛⬜ |
 | **Fresh Mint & Pine Shadow** | `#DFF8EB` | `#132A22` | `#19C37D` | 🟩⬛⬜ |
 | **Spring Chartreuse** | `#F6F7ED` | `#001F3F` | `#DBE64C` | 🟨🟦⬜ |
-| **Midnight Cinnabar** | `#FAF5F5` | `#191815` | `#E84528` | 🟥⬛⬜ |
+| **Midnight Cinnabar** | `#FAF5F5` | `#191815` | `#F04C2E` | 🟥⬛⬜ |
+| **Charcoal & Coral** *(OKLCH dark)* | `#141519` | `#F2F1E8` | `#FF6347` | ⬛🟧⬜ |
 
 Theme builders: the full token map is in **[docs/THEMING.md](./docs/THEMING.md)**.
 

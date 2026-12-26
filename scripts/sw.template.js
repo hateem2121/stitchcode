@@ -37,14 +37,16 @@ self.addEventListener("install", (event) => {
   );
 });
 
-/** Compare semver tags with or without a leading "v". */
+/** Compare semver tags with optional leading "v" and optional "-<buildHash>" suffix. */
 function compareVersions(a, b) {
-  const pa = a.replace(/^v/, "").split(".").map(Number);
-  const pb = b.replace(/^v/, "").split(".").map(Number);
+  const [aBase, aSuffix = ""] = a.replace(/^v/, "").split("-", 2);
+  const [bBase, bSuffix = ""] = b.replace(/^v/, "").split("-", 2);
+  const pa = aBase.split(".").map(Number);
+  const pb = bBase.split(".").map(Number);
   for (let i = 0; i < 3; i++) {
     if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) - (pb[i] || 0);
   }
-  return 0;
+  return aSuffix.localeCompare(bSuffix);
 }
 
 /** Keep only the current generation and the single most recent previous one —
@@ -54,7 +56,7 @@ async function pruneCaches() {
   const previous = keys
     .filter((k) => k.startsWith("stitchcode-"))
     .map((k) => k.slice("stitchcode-".length))
-    .filter((v) => /^v?\d+\.\d+\.\d+$/.test(v) && v !== VERSION)
+    .filter((v) => /^v?\d+\.\d+\.\d+(?:-[0-9a-zA-Z._-]+)?$/.test(v) && v !== VERSION)
     .sort(compareVersions);
   const keep = new Set([VERSION]);
   if (previous.length > 0) keep.add(previous[previous.length - 1]);
@@ -94,11 +96,21 @@ self.addEventListener("fetch", (event) => {
       (async () => {
         try {
           const preloaded = await event.preloadResponse;
-          if (preloaded) return preloaded;
+          if (preloaded) {
+            if (preloaded.ok) {
+              const copy = preloaded.clone();
+              event.waitUntil(
+                caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {}),
+              );
+            }
+            return preloaded;
+          }
           const response = await fetch(request);
           if (response.ok) {
             const copy = response.clone();
-            caches.open(CACHE).then((cache) => cache.put(request, copy));
+            event.waitUntil(
+              caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {}),
+            );
           }
           return response;
         } catch {

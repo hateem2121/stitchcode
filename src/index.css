@@ -17,7 +17,7 @@
 }
 
 /* ------------------------------------------------------------------ */
-/* Design tokens — mapped to live CSS variables so themes hot-swap     */
+/* Design tokens — OKLCH perceptual palette & semantic chrome tokens   */
 /* ------------------------------------------------------------------ */
 @theme inline {
   --color-bg: var(--t-bg);
@@ -31,6 +31,12 @@
   --color-accent: var(--t-accent);
   --color-accent-ink: var(--t-accent-ink);
   --color-accent2: var(--t-accent2);
+  --color-chrome: var(--t-chrome);
+  --color-chrome-ink: var(--t-chrome-ink);
+  --color-chrome-muted: var(--t-chrome-muted);
+  --color-chrome-border: var(--t-chrome-border);
+  --color-active-bg: var(--t-active-bg);
+  --color-active-ink: var(--t-active-ink);
   --color-ok: var(--t-ok);
   --color-warn: var(--t-warn);
   --color-danger: var(--t-danger);
@@ -52,15 +58,25 @@
 
   --shadow-brutal: 4px 4px 0 0 var(--t-shadow, var(--t-ink));
   --shadow-brutal-sm: 2.5px 2.5px 0 0 var(--t-shadow, var(--t-ink));
-  --shadow-brutal-accent: 4px 4px 0 0 var(--t-accent);
+  --shadow-brutal-accent: 3.5px 3.5px 0 0 var(--t-accent-shadow, var(--t-accent));
 }
 
-/* Semantic tokens shared across light palettes (tuned for ≥ 4.5:1 on light fields) */
+/* Semantic tokens shared across light palettes (tuned for >= 4.5:1 on light fields) */
 :root {
+  --header-h: 58px;
   --t-ok: #0b6e42;
   --t-warn: #8a5000;
   --t-danger: #b33632;
-  /* Inverted status tokens tuned for dark bg-ink surfaces (toasts, banners) */
+  /* Semantic chrome tokens for dark bars (Footer, Toasts, Tooltips, PrintSheet toolbar, SW bar) */
+  --t-chrome: #18191b;
+  --t-chrome-ink: #f4f3ea;
+  --t-chrome-muted: rgba(244, 243, 234, 0.76);
+  --t-chrome-border: rgba(244, 243, 234, 0.24);
+  --t-backdrop: rgba(12, 13, 16, 0.74);
+  --t-active-bg: var(--t-ink);
+  --t-active-ink: var(--t-bg);
+  --t-focus: var(--t-accent2);
+  /* Inverted status tokens tuned for dark chrome surfaces */
   --t-ok-inv: #4ade80;
   --t-danger-inv: #f87171;
   --t-info-inv: var(--t-accent);
@@ -75,14 +91,21 @@
   --t-surface: #f9f7ea;
   --t-surface2: #e7e4d2;
   --t-ink: #1c1c1a;
-  --t-ink-dim: #4b4b43;
-  --t-ink-muted: #636256; /* ≥4.5:1 on --t-bg, --t-surface, --t-surface2 */
+  --t-ink-dim: #45453d;
+  --t-ink-muted: #5c5b50; /* >= 5.2:1 on --t-bg, --t-surface, --t-surface2 */
   --t-line: rgba(28, 28, 26, 0.28);
-  --t-line-soft: rgba(28, 28, 26, 0.12);
+  --t-line-soft: rgba(28, 28, 26, 0.13);
   --t-accent: #fe492a;
-  --t-accent-ink: #1c1c1a; /* ≥4.5:1 on the accent */
+  --t-accent-ink: #1c1c1a;
+  --t-accent-shadow: #fe492a;
   --t-accent2: #16336f;
   --t-glow: rgba(254, 73, 42, 0.4);
+  --t-chrome: #1c1c1a;
+  --t-chrome-ink: #f0eedf;
+  --t-chrome-muted: rgba(240, 238, 223, 0.78);
+  --t-chrome-border: rgba(240, 238, 223, 0.24);
+  --t-active-bg: #1c1c1a;
+  --t-active-ink: #f0eedf;
   color-scheme: light;
 }
 
@@ -92,14 +115,21 @@
   --t-surface: #ecfdf9;
   --t-surface2: #c2f0e7;
   --t-ink: #0f2a2a;
-  --t-ink-dim: #33514e;
-  --t-ink-muted: #44625d;
+  --t-ink-dim: #2b4a47;
+  --t-ink-muted: #3d5c57;
   --t-line: rgba(15, 42, 42, 0.3);
   --t-line-soft: rgba(15, 42, 42, 0.13);
   --t-accent: #00bfa6;
   --t-accent-ink: #04211c;
+  --t-accent-shadow: #009c87;
   --t-accent2: #0f5c52;
   --t-glow: rgba(0, 191, 166, 0.42);
+  --t-chrome: #0d2424;
+  --t-chrome-ink: #e7fbf7;
+  --t-chrome-muted: rgba(231, 251, 247, 0.78);
+  --t-chrome-border: rgba(231, 251, 247, 0.24);
+  --t-active-bg: #0f2a2a;
+  --t-active-ink: #ecfdf9;
   color-scheme: light;
 }
 
@@ -109,31 +139,47 @@
   --t-surface: #effcf4;
   --t-surface2: #c9eedd;
   --t-ink: #132a22;
-  --t-ink-dim: #3a5447;
-  --t-ink-muted: #476354;
+  --t-ink-dim: #314d3f;
+  --t-ink-muted: #405c4d;
   --t-line: rgba(19, 42, 34, 0.3);
   --t-line-soft: rgba(19, 42, 34, 0.13);
   --t-accent: #19c37d;
   --t-accent-ink: #042315;
+  --t-accent-shadow: #129e64;
   --t-accent2: #1d5c41;
   --t-glow: rgba(25, 195, 125, 0.42);
+  --t-chrome: #10241d;
+  --t-chrome-ink: #eafbf2;
+  --t-chrome-muted: rgba(234, 251, 242, 0.78);
+  --t-chrome-border: rgba(234, 251, 242, 0.24);
+  --t-active-bg: #132a22;
+  --t-active-ink: #effcf4;
   color-scheme: light;
 }
 
 /* ---------------------- 4 · Spring Chartreuse (MP076) --------------- */
+/* Fixed WCAG 2.2 AA contrast: crisp olive-navy borders/rings & readable dark checks */
 [data-theme="chartreuse"] {
   --t-bg: #f6f7ed;
   --t-surface: #fbfcf4;
   --t-surface2: #e6e8d9;
   --t-ink: #001f3f;
-  --t-ink-dim: #33506b;
-  --t-ink-muted: #536479;
-  --t-line: rgba(0, 31, 63, 0.3);
-  --t-line-soft: rgba(0, 31, 63, 0.12);
+  --t-ink-dim: #2b4764;
+  --t-ink-muted: #475a70;
+  --t-line: rgba(0, 31, 63, 0.32);
+  --t-line-soft: rgba(0, 31, 63, 0.14);
   --t-accent: #dbe64c;
-  --t-accent-ink: #1a2405;
-  --t-accent2: #1e488f;
-  --t-glow: rgba(219, 230, 76, 0.55);
+  --t-accent-ink: #111b02;
+  --t-accent-shadow: #5c6b00; /* >= 5.1:1 UI contrast vs old 1.26:1 yellow-on-cream */
+  --t-accent2: #1a4488;
+  --t-glow: rgba(92, 107, 0, 0.45);
+  --t-chrome: #0a1b33;
+  --t-chrome-ink: #f6f7ed;
+  --t-chrome-muted: rgba(246, 247, 237, 0.8);
+  --t-chrome-border: rgba(246, 247, 237, 0.24);
+  --t-active-bg: #001f3f;
+  --t-active-ink: #f6f7ed;
+  --t-info-inv: #dbe64c;
   color-scheme: light;
 }
 
@@ -143,46 +189,62 @@
   --t-surface: #fefbfa;
   --t-surface2: #efe4e2;
   --t-ink: #191815;
-  --t-ink-dim: #4a4844;
-  --t-ink-muted: #64615b;
+  --t-ink-dim: #46433e;
+  --t-ink-muted: #5c5852;
   --t-line: rgba(25, 24, 21, 0.3);
-  --t-line-soft: rgba(25, 24, 21, 0.12);
+  --t-line-soft: rgba(25, 24, 21, 0.13);
   --t-accent: #f04c2e;
-  --t-accent-ink: #141311; /* ≥4.5:1 on the accent */
+  --t-accent-ink: #141311;
+  --t-accent-shadow: #d93f22;
   --t-accent2: #005151;
-  --t-glow: rgba(232, 69, 40, 0.4);
+  --t-glow: rgba(240, 76, 46, 0.4);
+  --t-chrome: #191815;
+  --t-chrome-ink: #faf5f5;
+  --t-chrome-muted: rgba(250, 245, 245, 0.78);
+  --t-chrome-border: rgba(250, 245, 245, 0.24);
+  --t-active-bg: #191815;
+  --t-active-ink: #faf5f5;
   color-scheme: light;
 }
 
-/* ---------------------- 6 · Charcoal & Coral (dark) ----------------- */
+/* ---------------------- 6 · Charcoal & Coral (OKLCH Dark) ----------- */
+/* True obsidian chrome, warm bone active controls, and visible brutalist elevation */
 [data-theme="charcoal"] {
-  --t-bg: #121316;
-  --t-surface: #1c1e24;
-  --t-surface2: #23262e;
-  --t-ink: #f3f4f6;
-  --t-ink-dim: #c5cad3;
-  --t-ink-muted: #9ca3af; /* ≥ 6:1 on --t-bg, --t-surface, --t-surface2 */
-  --t-line: rgba(243, 244, 246, 0.34); /* ≥ 3.3:1 UI border contrast on dark surfaces */
-  --t-line-soft: rgba(243, 244, 246, 0.14);
-  --t-accent: #ff5a36;
-  --t-accent-ink: #0b0c0e; /* ≥ 6.3:1 on --t-accent */
-  --t-accent2: #7aa2ff; /* ≥ 6.5:1 on --t-bg and --t-surface */
+  --t-bg: oklch(18.5% 0.008 265);
+  --t-surface: oklch(23.2% 0.011 265);
+  --t-surface2: oklch(27.5% 0.013 265);
+  --t-ink: oklch(95.2% 0.006 95);
+  --t-ink-dim: oklch(83.5% 0.01 260);
+  --t-ink-muted: oklch(72.5% 0.014 260); /* >= 6.4:1 on --t-bg and --t-surface */
+  --t-line: oklch(95% 0.006 95 / 0.3);
+  --t-line-soft: oklch(95% 0.006 95 / 0.14);
+  --t-accent: oklch(68% 0.21 32);
+  --t-accent-ink: #0c0d10;
+  --t-accent-shadow: oklch(68% 0.21 32);
+  --t-accent2: oklch(74% 0.14 260);
   --t-glow: rgba(255, 90, 54, 0.42);
-  --t-shadow: #0b0c0e;
+  --t-shadow: #050608;
+  --t-chrome: oklch(14.5% 0.008 265); /* Deep obsidian footer/toasts — zero blinding white slabs! */
+  --t-chrome-ink: oklch(95.2% 0.006 95);
+  --t-chrome-muted: oklch(76% 0.01 260);
+  --t-chrome-border: oklch(95% 0.006 95 / 0.22);
+  --t-backdrop: rgba(4, 5, 8, 0.84);
+  --t-active-bg: #e7e4d6; /* Warm bone pill instead of glaring pure #FFFFFF */
+  --t-active-ink: #121316;
+  --t-focus: oklch(74% 0.14 260);
   --t-ok: #34d399;
   --t-warn: #fbbf24;
   --t-danger: #f87171;
-  /* Inverted status tokens tuned for light bg-ink surfaces in dark mode */
-  --t-ok-inv: #047857;
-  --t-danger-inv: #b91c1c;
-  --t-info-inv: #c23616;
+  --t-ok-inv: #4ade80;
+  --t-danger-inv: #fca5a5;
+  --t-info-inv: #ff7a59;
   --t-checker-a: #2a2d35;
   --t-checker-b: #363a45;
   color-scheme: dark;
 }
 
 /* ------------------------------------------------------------------ */
-/* Base                                                                */
+/* Base & Electron macOS window drag support                           */
 /* ------------------------------------------------------------------ */
 html {
   scroll-behavior: smooth;
@@ -194,16 +256,38 @@ body {
   font-family: var(--font-body);
   font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
-  transition: background-color 0.45s ease, color 0.45s ease;
+  transition: background-color 0.35s ease, color 0.35s ease;
   overflow-x: clip;
 }
 ::selection {
   background: var(--t-accent);
   color: var(--t-accent-ink);
 }
+/* Accessible high-contrast focus ring on BOTH light and dark/chrome surfaces */
 :focus-visible {
-  outline: 2px solid var(--t-ink);
+  outline: 2.5px solid var(--t-focus);
   outline-offset: 2px;
+}
+.bg-chrome :focus-visible,
+.bg-ink :focus-visible,
+.sw-update-bar :focus-visible {
+  outline-color: var(--t-accent);
+}
+/* Accessible checkbox styling — ensures chartreuse never draws a white check on lime */
+input[type="checkbox"].accent-accent {
+  accent-color: var(--t-accent2);
+}
+/* Electron macOS hiddenInset traffic-light safe padding & window drag region */
+body.electron-mac header {
+  -webkit-app-region: drag;
+}
+body.electron-mac header a,
+body.electron-mac header button,
+body.electron-mac header input {
+  -webkit-app-region: no-drag;
+}
+body.electron-mac .electron-mac-inset {
+  padding-left: 78px;
 }
 ::-webkit-scrollbar {
   width: 10px;
@@ -218,16 +302,34 @@ body {
   border: 2px solid var(--t-bg);
 }
 
+/* 1-element CSS QR-module decorative strip for Footer (replaces 120 DOM spans) */
+.footer-module-strip {
+  height: 10px;
+  width: 100%;
+  border-bottom: 1px solid var(--t-chrome-border);
+  background-image: repeating-linear-gradient(
+    90deg,
+    var(--t-chrome-muted) 0 6px,
+    transparent 6px 9px,
+    transparent 9px 15px,
+    var(--t-chrome-muted) 15px 21px,
+    transparent 21px 24px,
+    var(--t-chrome-muted) 24px 36px,
+    transparent 36px 45px,
+    var(--t-chrome-muted) 45px 51px,
+    transparent 51px 60px
+  );
+  opacity: 0.45;
+}
+
 /* The live SVG always fills its frame */
 .qr-live svg {
   display: block;
   width: 100%;
   height: auto;
-  /* Ensure aspect ratio is preserved across all viewports */
   max-width: 100%;
 }
 
-/* Responsive QR container - maintains proper sizing on all devices */
 .qr-live {
   width: 100%;
   max-width: 400px;
@@ -244,15 +346,45 @@ body {
   max-width: 100%;
 }
 
-/* Print proof sheet — only the paper prints, the studio stays home */
+/* Print proof sheet + native Cmd/Ctrl+P support */
+.native-print-only {
+  display: none;
+}
+
 @media print {
   body {
     background: #fff !important;
+    color: #111 !important;
   }
-  .app-shell,
   .print-backdrop,
   #sw-update-bar {
     display: none !important;
+  }
+  /* When PrintSheet modal is open, hide studio chrome and print the modal paper */
+  body:has(.print-overlay) .app-shell {
+    display: none !important;
+  }
+  /* When user presses Cmd/Ctrl+P directly without opening PrintSheet, print clean QR proof */
+  body:not(:has(.print-overlay)) .app-shell > *:not(.native-print-only),
+  body:not(:has(.print-overlay)) .app-shell header,
+  body:not(:has(.print-overlay)) .app-shell nav,
+  body:not(:has(.print-overlay)) .app-shell footer,
+  body:not(:has(.print-overlay)) .app-shell main > *:not(#studio),
+  body:not(:has(.print-overlay)) #top,
+  body:not(:has(.print-overlay)) #content,
+  body:not(:has(.print-overlay)) #batch,
+  body:not(:has(.print-overlay)) #style,
+  body:not(:has(.print-overlay)) [data-testid="mobile-preview-bar"],
+  body:not(:has(.print-overlay)) [data-testid="preview-export-dock"],
+  body:not(:has(.print-overlay)) [data-testid="preview-batch-footer"],
+  body:not(:has(.print-overlay)) .no-print {
+    display: none !important;
+  }
+  body:not(:has(.print-overlay)) #preview {
+    border: none !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    max-height: none !important;
   }
   .print-overlay {
     position: static !important;
@@ -282,7 +414,7 @@ body {
   }
 }
 
-/* Range sliders — themed, tactile thumbs (≥ 24×24px touch target) */
+/* Range sliders — themed, tactile thumbs (>= 24x24px touch target) */
 .qr-slider {
   background: transparent;
   border: none;
@@ -393,10 +525,10 @@ body {
   background-position: 0 0, 0 6px, 6px -6px, -6px 0;
 }
 
-/* Service-worker update banner — themed with studio tokens */
+/* Service-worker update banner — obsidian chrome, bottom-right so it never collides with MobilePreviewBar */
 .sw-update-bar {
   position: fixed;
-  top: 76px;
+  bottom: 20px;
   right: 16px;
   z-index: 85;
   max-width: calc(100vw - 32px);
@@ -405,20 +537,21 @@ body {
   align-items: center;
   gap: 10px;
   padding: 10px 14px;
-  border-radius: 999px;
-  border: 1.5px solid var(--t-ink);
-  background-color: var(--t-ink);
-  color: var(--t-bg);
+  border-radius: 14px;
+  border: 1.5px solid var(--t-chrome-border);
+  background-color: var(--t-chrome);
+  color: var(--t-chrome-ink);
   font-family: var(--font-body);
   font-size: var(--text-body);
   font-weight: 700;
   box-shadow: var(--shadow-brutal-accent);
 }
 .sw-update-btn {
-  border: 1.5px solid var(--t-bg);
+  border: 1.5px solid var(--t-chrome-border);
   background-color: var(--t-accent);
   color: var(--t-accent-ink);
   border-radius: 999px;
+  min-height: 28px;
   padding: 4px 12px;
   font-family: var(--font-mono);
   font-size: var(--text-label);
@@ -430,8 +563,9 @@ body {
 .sw-update-dismiss {
   border: none;
   background: transparent;
-  color: var(--t-bg);
-  opacity: 0.78;
+  color: var(--t-chrome-muted);
+  min-height: 28px;
+  padding: 4px 6px;
   cursor: pointer;
   font-family: var(--font-mono);
   font-size: var(--text-label);
@@ -440,19 +574,18 @@ body {
   letter-spacing: 0.06em;
 }
 .sw-update-dismiss:hover {
-  opacity: 1;
+  color: var(--t-chrome-ink);
 }
 
 /* ------------------------------------------------------------------ */
-/* Motion keyframes                                                    */
+/* Motion keyframes (GPU-composited only: transform & opacity)         */
 /* ------------------------------------------------------------------ */
 @keyframes popin {
-  0% { transform: scale(0.82); opacity: 0; }
-  60% { transform: scale(1.04); opacity: 1; }
+  0% { transform: scale(0.92); opacity: 0; }
   100% { transform: scale(1); opacity: 1; }
 }
 .qr-pop {
-  animation: popin 0.42s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+  animation: popin 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 @keyframes pulse-dot {
   0%, 100% { opacity: 1; }
@@ -511,7 +644,7 @@ body {
   z-index: 1;
 }
 @keyframes rise {
-  from { opacity: 0; transform: translateY(18px); }
+  from { opacity: 0; transform: translateY(14px); }
   to { opacity: 1; transform: translateY(0); }
 }
 .reveal.reveal-pending {
@@ -519,7 +652,7 @@ body {
 }
 .reveal.is-in {
   opacity: 1;
-  animation: rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: rise 0.55s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 /* Staggered children inside a revealed block */
@@ -528,16 +661,16 @@ body {
 }
 .stagger.is-in > * {
   opacity: 1;
-  animation: rise 0.65s cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: rise 0.5s cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 .stagger.is-in > *:nth-child(1) { animation-delay: 0.04s; }
-.stagger.is-in > *:nth-child(2) { animation-delay: 0.12s; }
-.stagger.is-in > *:nth-child(3) { animation-delay: 0.2s; }
-.stagger.is-in > *:nth-child(4) { animation-delay: 0.28s; }
-.stagger.is-in > *:nth-child(5) { animation-delay: 0.36s; }
-.stagger.is-in > *:nth-child(6) { animation-delay: 0.44s; }
-.stagger.is-in > *:nth-child(7) { animation-delay: 0.52s; }
-.stagger.is-in > *:nth-child(8) { animation-delay: 0.6s; }
+.stagger.is-in > *:nth-child(2) { animation-delay: 0.1s; }
+.stagger.is-in > *:nth-child(3) { animation-delay: 0.16s; }
+.stagger.is-in > *:nth-child(4) { animation-delay: 0.22s; }
+.stagger.is-in > *:nth-child(5) { animation-delay: 0.28s; }
+.stagger.is-in > *:nth-child(6) { animation-delay: 0.34s; }
+.stagger.is-in > *:nth-child(7) { animation-delay: 0.4s; }
+.stagger.is-in > *:nth-child(8) { animation-delay: 0.46s; }
 
 /* Decode heading overlay — keeps DOM textContent clean */
 .decode-text {

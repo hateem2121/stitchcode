@@ -50,10 +50,19 @@ describe("qr.ts", () => {
       expect(n).toBeGreaterThanOrEqual(5);
     });
 
-    it("should keep safe distance from finder patterns", () => {
+    it("should keep safe distance from finder patterns by default and unlock full-bleed in Stitch mode", () => {
       const size = 33;
       const n = logoRegionModules(size, 0.9);
       expect(n).toBeLessThanOrEqual(size - 16 + 1);
+
+      // Stitch full-bleed unlocks scaling all the way up to codeSize
+      expect(logoRegionModules(size, 1.0, undefined, true)).toBe(size);
+      expect(logoRegionModules(25, 0.75, undefined, true)).toBe(19);
+      expect(logoRegionModules(25, 0.5, undefined, true)).toBe(13);
+
+      // Even safetyMax must round DOWN (never exceed safetyMax), and non-finite scale falls back safely
+      expect(logoRegionModules(33, 0.9, 10)).toBe(9);
+      expect(logoRegionModules(33, Number.NaN)).toBeGreaterThanOrEqual(5);
     });
   });
 
@@ -191,6 +200,31 @@ describe("qr.ts", () => {
       );
       expect(svg).toContain("<svg");
       expect(svg).toContain("</svg>");
+    });
+
+    it("omits global crispEdges on rounded corners or CTA frames so curves and captions stay smooth", () => {
+      const m = createMatrix("https://example.com", "M");
+      const squarePlain = renderSVG(m, renderOpts, 512);
+      expect(squarePlain).toContain('shape-rendering="crispEdges"');
+
+      const roundedCorners = renderSVG(m, { ...renderOpts, cornerStyle: "rounded" }, 512);
+      expect(roundedCorners).not.toContain('shape-rendering="crispEdges"');
+
+      const framed = renderSVG(m, { ...renderOpts, frameStyle: "bottom", frameText: "SCAN ME" }, 512);
+      expect(framed).not.toContain('shape-rendering="crispEdges"');
+    });
+
+    it("washes logo pixels toward sRGB perceptual luma on Kraft stock without darkening white pixels", () => {
+      // Pure white 4x4 RGBA buffer faded 60% toward Kraft (#bd8a52, sRGB luma ~0.58)
+      // Old WCAG-linear luminance(#bd8a52) was ~0.29, pulling white down to 0.57 (darkening below 0.6 threshold!)
+      const whiteRgba = new Uint8ClampedArray(4 * 4 * 4).fill(255);
+      const grid = binarizeLogoRgba(whiteRgba, 4, 0.65, "#bd8a52", "crisp", {
+        brightness: 1,
+        contrast: 1,
+        fade: 0.6,
+      });
+      // With sRGB luma (~0.583), 1.0 * 0.4 + 0.583 * 0.6 = 0.75 > 0.65 → stays light (0), NOT dark (1)
+      expect(Array.from(grid).every((b) => b === 0)).toBe(true);
     });
 
     it("should support dots style", () => {
@@ -502,7 +536,8 @@ describe("qr.ts", () => {
         fade: number,
       ): Uint8Array {
         const clampedFade = Math.min(0.95, Math.max(0, fade));
-        const washTarget = bg === "transparent" ? 1 : luminance(bg);
+        const [br, bg_, bb] = hexToRgb(bg);
+        const washTarget = bg === "transparent" ? 1 : (0.2126 * br + 0.7152 * bg_ + 0.0722 * bb) / 255;
         const lum = new Float32Array(size * size);
         for (let i = 0; i < size * size; i++) {
           let l =

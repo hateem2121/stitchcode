@@ -15,12 +15,12 @@ describe("ColorField focus-visible accessibility", () => {
 
     expect(swatchLabel).not.toBeNull();
     expect(swatchLabel?.className).toContain("has-focus-visible:outline-2");
-    expect(swatchLabel?.className).toContain("has-focus-visible:outline-ink");
+    expect(swatchLabel?.className).toContain("has-focus-visible:outline-accent2");
     expect(swatchLabel?.className).toContain("has-focus-visible:outline-offset-2");
 
     expect(pillContainer).not.toBeNull();
     expect(pillContainer?.className).toContain("has-focus-visible:outline-2");
-    expect(pillContainer?.className).toContain("has-focus-visible:outline-ink");
+    expect(pillContainer?.className).toContain("has-focus-visible:outline-accent2");
     expect(pillContainer?.className).toContain("has-focus-visible:outline-offset-2");
 
     expect(hexInput.className).not.toContain("outline-none");
@@ -110,7 +110,7 @@ describe("Seg component", () => {
     { value: "dots" as const, label: "Dots" },
   ];
 
-  it("renders active option with text-bg over the bg-ink pill and WAI-ARIA radio attributes", () => {
+  it("renders active option with text-active-ink over the bg-active-bg pill and WAI-ARIA radio attributes", () => {
     const onChange = vi.fn();
     render(<Seg aria-label="Dot style" value="rounded" onChange={onChange} options={options} />);
 
@@ -123,15 +123,15 @@ describe("Seg component", () => {
 
     expect(rounded).toHaveAttribute("aria-checked", "true");
     expect(rounded).toHaveAttribute("tabindex", "0");
-    expect(rounded.className).toContain("text-bg");
+    expect(rounded.className).toContain("text-active-ink");
     expect(rounded.className).not.toContain("text-accent-ink");
-    expect(rounded.querySelector(".bg-ink")).not.toBeNull();
+    expect(rounded.querySelector(".bg-active-bg")).not.toBeNull();
 
     for (const inactive of [square, dots]) {
       expect(inactive).toHaveAttribute("aria-checked", "false");
       expect(inactive).toHaveAttribute("tabindex", "-1");
       expect(inactive.className).toContain("text-ink-dim");
-      expect(inactive.querySelector(".bg-ink")).toBeNull();
+      expect(inactive.querySelector(".bg-active-bg")).toBeNull();
     }
   });
 
@@ -433,7 +433,8 @@ describe("TextInput component", () => {
 
     expect(input.className).toContain("py-2");
     expect(input.className).toContain("text-[13px]");
-    expect(input.className).toContain("placeholder:text-ink-muted/60");
+    expect(input.className).toContain("placeholder:text-ink-muted");
+    expect(input.className).not.toContain("placeholder:text-ink-muted/60");
     expect(input.className).toContain("focus:shadow-brutal");
     expect(input.className).not.toContain("outline-none");
 

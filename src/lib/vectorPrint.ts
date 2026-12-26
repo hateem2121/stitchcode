@@ -18,11 +18,15 @@ import {
   type QRRenderOptions,
 } from "./qr";
 
+export type VectorPrintColorSpace = "rgb" | "cmyk";
+
 export interface VectorPrintOptions {
   /** Target physical trim width in millimetres (clamped to 20–300 mm). */
   widthMm: number;
   /** Draw registration crop marks & 3 mm bleed around the trim box. */
   cropMarks: boolean;
+  /** Color space for fills and strokes ("rgb" default; "cmyk" emits crisp K-only black 0 0 0 1 k). */
+  colorSpace?: VectorPrintColorSpace;
 }
 
 export const MM_TO_PT = 72 / 25.4;
@@ -38,6 +42,47 @@ export const p = (n: number): string => (Math.round(n * 1000) / 1000).toString()
 export function rgbOps(hex: string): string {
   const [r, g, b] = hexToRgb(hex);
   return `${p(r / 255)} ${p(g / 255)} ${p(b / 255)}`;
+}
+
+/**
+ * Converts hex sRGB to press-safe DeviceCMYK operators.
+ * Neutral dark inks (e.g. #000000, #1c1c1a) emit pure K-only black (`0 0 0 1`)
+ * so commercial presses never print fuzzy 4-plate registration halos.
+ */
+export function cmykOps(hex: string): string {
+  const [r255, g255, b255] = hexToRgb(hex);
+  const max255 = Math.max(r255, g255, b255);
+  const min255 = Math.min(r255, g255, b255);
+  if (min255 >= 253) return "0 0 0 0";
+  if (max255 <= 30 && max255 - min255 <= 8) return "0 0 0 1";
+  if (max255 - min255 <= 4) return `0 0 0 ${p(1 - max255 / 255)}`;
+  const r = r255 / 255;
+  const g = g255 / 255;
+  const b = b255 / 255;
+  const k = 1 - Math.max(r, g, b);
+  if (k >= 0.999) return "0 0 0 1";
+  const c = (1 - r - k) / (1 - k);
+  const m = (1 - g - k) / (1 - k);
+  const y = (1 - b - k) / (1 - k);
+  return `${p(c)} ${p(m)} ${p(y)} ${p(k)}`;
+}
+
+export function fillColorOp(hex: string, colorSpace: VectorPrintColorSpace = "rgb"): string {
+  return colorSpace === "cmyk" ? `${cmykOps(hex)} k` : `${rgbOps(hex)} rg`;
+}
+
+/** Proportional Helvetica-Bold character width in ems for accurate caption centering. */
+export function estimateHelveticaBoldWidthEm(text: string): number {
+  let width = 0;
+  for (const ch of text) {
+    if ("ilI1.,!|:;'` ".includes(ch)) width += 0.29;
+    else if ("jftfr()[]{}-".includes(ch)) width += 0.36;
+    else if ("WMm@%&".includes(ch)) width += 0.94;
+    else if (ch >= "A" && ch <= "Z") width += 0.71;
+    else if (ch >= "0" && ch <= "9") width += 0.56;
+    else width += 0.58;
+  }
+  return Math.max(0.62, width);
 }
 
 const utf8Encoder = new TextEncoder();
@@ -236,7 +281,7 @@ export interface VectorPrintCaptionParams {
   fontPt: number;
   textX: number;
   textY: number;
-  inkRgb: string;
+  inkOp: string;
 }
 
 export interface VectorPrintDialect {
@@ -267,6 +312,7 @@ export interface VectorPrintDialect {
   /** Format-specific crop-mark stroke setup and per-segment operator syntax. */
   cropMarks: {
     setup: string;
+    setupCmyk?: string;
     linePrefix: string;
     strokeOp: string;
   };
@@ -294,6 +340,7 @@ export function buildVectorPrintStream(
   const { layout } = plan;
   const geometry = computeVectorPrintGeometry(layout, opts);
   const { trimW, trimH, s, bleedPt, originX, trimBottom, trimTop } = geometry;
+  const colorSpace: VectorPrintColorSpace = opts.colorSpace ?? "rgb";
 
   const frame = computeFrameLayout(o, layout, sanitizer.strip);
   const emitRoundedRect = dialect.emitRoundedRect ?? vectorRoundedRectPath;
@@ -315,7 +362,7 @@ export function buildVectorPrintStream(
     if (cmd.kind === "rect" && cmd.seam === "background") {
       flushBatch();
       parts.push(
-        `${rgbOps(cmd.fill)} rg\n${dialect.pathPrefix}` +
+        `${fillColorOp(cmd.fill, colorSpace)}\n${dialect.pathPrefix}` +
           `${p(originX - bleedPt)} ${p(trimBottom - bleedPt)} ${p(trimW + bleedPt * 2)} ${p(trimH + bleedPt * 2)} re f\n`,
       );
       continue;
@@ -325,7 +372,7 @@ export function buildVectorPrintStream(
       flushBatch();
       batchFill = cmd.fill;
       batchRule = rule;
-      parts.push(`${rgbOps(cmd.fill)} rg\n${dialect.pathPrefix}`);
+      parts.push(`${fillColorOp(cmd.fill, colorSpace)}\n${dialect.pathPrefix}`);
     }
     parts.push(
       cmd.kind === "evenOddFinder"
@@ -337,24 +384,42 @@ export function buildVectorPrintStream(
 
   /* 2. Optional CTA frame & Helvetica-Bold caption */
   if (frame) {
-    const { text: caption, charCount } = sanitizer.sanitize(frame.caption);
+    const { text: caption } = sanitizer.sanitize(frame.caption);
 
-    parts.push(`${rgbOps(frame.fill)} rg\n${dialect.pathPrefix}`);
+    parts.push(`${fillColorOp(frame.fill, colorSpace)}\n${dialect.pathPrefix}`);
     if (frame.style === "box") {
-      parts.push(
-        emitRoundedRect(
-          frame.outer.x,
-          frame.outer.y,
-          frame.outer.w,
-          frame.outer.h,
-          frame.cornerRadius,
-          originX,
-          trimTop,
-          s,
-        ),
-        vectorRect(frame.cutout.x, frame.cutout.y, frame.cutout.w, frame.cutout.h, originX, trimTop, s),
-        `f*\n`,
-      );
+      if (bleedPt > 0) {
+        // Extend box outer edge across 3mm bleed so guillotine cutting leaves zero white slivers
+        const bleedMod = bleedPt / s;
+        parts.push(
+          vectorRect(
+            frame.outer.x - bleedMod,
+            frame.outer.y - bleedMod,
+            frame.outer.w + bleedMod * 2,
+            frame.outer.h + bleedMod * 2,
+            originX,
+            trimTop,
+            s,
+          ),
+          vectorRect(frame.cutout.x, frame.cutout.y, frame.cutout.w, frame.cutout.h, originX, trimTop, s),
+          `f*\n`,
+        );
+      } else {
+        parts.push(
+          emitRoundedRect(
+            frame.outer.x,
+            frame.outer.y,
+            frame.outer.w,
+            frame.outer.h,
+            frame.cornerRadius,
+            originX,
+            trimTop,
+            s,
+          ),
+          vectorRect(frame.cutout.x, frame.cutout.y, frame.cutout.w, frame.cutout.h, originX, trimTop, s),
+          `f*\n`,
+        );
+      }
     } else {
       parts.push(
         emitRoundedRect(
@@ -371,10 +436,9 @@ export function buildVectorPrintStream(
       );
     }
 
-    const visibleLen = Math.max(1, charCount);
     const fontPt = Math.max(1, frame.fontModules * s);
-    // Approximate centered X using Helvetica-Bold average character width (~0.62 em)
-    const estWidth = visibleLen * fontPt * frame.charWidthRatio;
+    // Proportional Helvetica-Bold width for accurate visual centering
+    const estWidth = estimateHelveticaBoldWidthEm(frame.caption) * fontPt;
     const textX = originX + Math.max(2, (trimW - estWidth) / 2);
     const barCenterY = trimTop - (frame.bar.y + frame.bar.h * 0.5) * s;
     const textY = barCenterY - fontPt * 0.34;
@@ -385,7 +449,7 @@ export function buildVectorPrintStream(
         fontPt,
         textX,
         textY,
-        inkRgb: rgbOps(frame.ink),
+        inkOp: fillColorOp(frame.ink, colorSpace),
       }),
     );
   }
@@ -398,12 +462,12 @@ export function buildVectorPrintStream(
     const xR = originX + trimW;
     const yB = trimBottom;
     const yT = trimTop;
-    const { setup, linePrefix, strokeOp } = dialect.cropMarks;
+    const { setup, setupCmyk, linePrefix, strokeOp } = dialect.cropMarks;
     const mark = (x1: number, y1: number, x2: number, y2: number) =>
       `${linePrefix}${p(x1)} ${p(y1)} m ${p(x2)} ${p(y2)} l ${strokeOp}\n`;
 
     parts.push(
-      setup,
+      colorSpace === "cmyk" && setupCmyk ? setupCmyk : setup,
       // Top-left
       mark(xL - gap - len, yT, xL - gap, yT),
       mark(xL, yT + gap, xL, yT + gap + len),

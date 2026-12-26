@@ -1,11 +1,13 @@
 import { useId, useRef, useState } from "react";
-import { ArrowDownUp, Check, Upload, Trash2, TriangleAlert, Palette, Sparkles } from "lucide-react";
+import { ArrowDownUp, Check, RotateCcw, Upload, Trash2, TriangleAlert, Palette, Sparkles } from "lucide-react";
 import type { ECLevel, DotStyle, CornerStyle, LogoEdge, FrameStyle } from "../lib/qr";
 import { contrastRatio, EC_INFO, resolveFrameColors } from "../lib/qr";
 import { classifyLogoSafety, type InlaySafety } from "../lib/qrSafety";
-import { sanitizePdfText } from "../lib/pdf";
+import { sanitizePdfText } from "../lib/pdfText";
+import { sanitizeSvg } from "../lib/sanitizeSvg";
 import {
   clampExportPx,
+  DEFAULT_STYLE,
   MAX_EXPORT_PX,
   MIN_EXPORT_PX,
   type StyleState,
@@ -97,50 +99,105 @@ export function StylePanel({
       return;
     }
     const reader = new FileReader();
-    reader.onload = () => applyLogo(String(reader.result), "Added your picture");
+    reader.onload = () => {
+      if (looksSvg || file.type === "image/svg+xml") {
+        // Sanitize uploaded SVGs before storing as data URI (strips <script> and event handlers)
+        const cleanSvg = sanitizeSvg(String(reader.result ?? ""));
+        if (!cleanSvg || !cleanSvg.includes("<svg")) {
+          toast("error", "That SVG file doesn't contain valid artwork");
+          return;
+        }
+        applyLogo(`data:image/svg+xml;charset=utf-8,${encodeURIComponent(cleanSvg)}`, "Added your picture");
+      } else {
+        applyLogo(String(reader.result), "Added your picture");
+      }
+    };
     reader.onerror = () => toast("error", "Couldn't read that file — try again or use another image");
     reader.onabort = () => toast("info", "Reading the file was cancelled");
-    reader.readAsDataURL(file);
+    if (looksSvg || file.type === "image/svg+xml") {
+      reader.readAsText(file);
+    } else {
+      reader.readAsDataURL(file);
+    }
   };
+
+  const isStyleModified =
+    style.fg !== DEFAULT_STYLE.fg ||
+    style.bg !== DEFAULT_STYLE.bg ||
+    style.transparentBg !== DEFAULT_STYLE.transparentBg ||
+    style.dotStyle !== DEFAULT_STYLE.dotStyle ||
+    style.cornerStyle !== DEFAULT_STYLE.cornerStyle ||
+    style.ec !== DEFAULT_STYLE.ec ||
+    style.margin !== DEFAULT_STYLE.margin ||
+    style.logo !== null ||
+    style.frameStyle !== DEFAULT_STYLE.frameStyle ||
+    style.dotGain !== DEFAULT_STYLE.dotGain ||
+    style.exportPx !== DEFAULT_STYLE.exportPx;
 
   return (
     <IndustrialCard id="style" stripe="var(--t-accent)">
       <div className="p-5">
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-[17px] font-black tracking-tight text-ink">02 · Make it yours</h2>
-          <Tele tone="accent">
-            <Palette size={11} /> updates live
-          </Tele>
+          <div className="flex items-center gap-2">
+            {isStyleModified && (
+              <button
+                type="button"
+                onClick={() => {
+                  const prev = style;
+                  setStyle(() => ({ ...DEFAULT_STYLE }));
+                  toast("info", "Style reset to defaults", {
+                    label: "Undo",
+                    onClick: () => setStyle(() => prev),
+                  });
+                }}
+                className="inline-flex min-h-[28px] cursor-pointer items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
+              >
+                <RotateCcw size={11} aria-hidden="true" /> Reset style
+              </button>
+            )}
+            <Tele tone="accent">
+              <Palette size={11} aria-hidden="true" /> updates live
+            </Tele>
+          </div>
         </div>
 
         {/* colours */}
         <div className="grid grid-cols-2 gap-3">
-          <ColorField label="Code colour" value={style.fg} onChange={(v) => patch({ fg: v })} />
+          <ColorField label="Code colour" value={style.fg} onChange={(v) => patch({ fg: v })} placeholder="#1c1c1a" />
           <ColorField
             label="Paper colour"
             value={style.bg}
             onChange={(v) => patch({ bg: v })}
             disabled={style.transparentBg}
+            placeholder="#ffffff"
           />
         </div>
         <div className="mt-2.5 flex flex-wrap items-center gap-3">
           <button
             type="button"
             onClick={() => patch({ fg: style.bg, bg: style.fg, transparentBg: false })}
-            className="inline-flex min-h-[28px] items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
+            className="inline-flex min-h-[30px] cursor-pointer items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
           >
             <ArrowDownUp size={12} aria-hidden="true" /> Swap colours
           </button>
-          <label className="flex cursor-pointer items-center gap-2 text-[11.5px] font-bold text-ink-dim">
-            <input
-              type="checkbox"
-              checked={style.transparentBg}
-              onChange={(e) => patch({ transparentBg: e.target.checked })}
-              className="h-4 w-4 accent-accent"
+          <div className="flex items-center gap-1.5">
+            <label className="flex min-h-[30px] cursor-pointer items-center gap-2 text-[11.5px] font-bold text-ink-dim">
+              <input
+                id="style-transparent-paper"
+                name="transparentPaper"
+                type="checkbox"
+                checked={style.transparentBg}
+                onChange={(e) => patch({ transparentBg: e.target.checked })}
+                className="h-5 w-5 accent-accent"
+              />
+              Transparent paper
+            </label>
+            <Tip
+              label="Transparent paper"
+              text="Exports without a solid background rectangle (true hollow finders + clear quiet zone) — ideal for printing on coloured fabrics, stickers, or hangtags."
             />
-            Transparent paper
-            <Tip text="Exports without a solid background rectangle (true hollow finders + clear quiet zone) — ideal for printing on coloured fabrics, stickers, or hangtags." />
-          </label>
+          </div>
         </div>
 
         {/* presets */}
@@ -156,9 +213,9 @@ export function StylePanel({
                   title={p.name}
                   aria-pressed={active}
                   onClick={() => patch({ fg: p.fg, bg: p.bg })}
-                  className={`flex min-h-[28px] items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-[color,background-color,border-color,box-shadow] ${
+                  className={`flex min-h-[30px] cursor-pointer items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-[color,background-color,border-color,box-shadow] ${
                     active
-                      ? "border-ink bg-ink text-bg shadow-brutal-accent"
+                      ? "border-ink bg-active-bg text-active-ink shadow-brutal-accent"
                       : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
                   }`}
                 >
@@ -272,23 +329,31 @@ export function StylePanel({
               />
             </span>
             {style.logo ? (
-              <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => patch({ logo: null })}>
-                <Trash2 size={12} /> Remove
-              </Pill>
+              <span className="flex flex-wrap items-center gap-1.5">
+                <Pill variant="ghost" className="px-3! py-1.5! text-[10.5px]!" onClick={() => fileRef.current?.click()}>
+                  <Upload size={12} aria-hidden="true" /> Replace
+                </Pill>
+                <Pill variant="ghost" className="px-3! py-1.5! text-[10.5px]!" onClick={() => patch({ logo: null })}>
+                  <Trash2 size={12} aria-hidden="true" /> Remove
+                </Pill>
+              </span>
             ) : (
               <span className="flex flex-wrap items-center gap-1.5">
                 <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => applyLogo(SAMPLE_LOGO_URL, "Added a sample picture")}>
-                  <Sparkles size={12} /> Try a sample
+                  <Sparkles size={12} aria-hidden="true" /> Try a sample
                 </Pill>
                 <Pill variant="dark" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => fileRef.current?.click()}>
-                  <Upload size={12} /> Upload
+                  <Upload size={12} aria-hidden="true" /> Upload
                 </Pill>
               </span>
             )}
             <input
               ref={fileRef}
+              id="style-logo-upload"
+              name="logoUpload"
               type="file"
               accept="image/*,.svg"
+              aria-label="Upload picture to merge into QR code"
               className="hidden"
               onChange={(e) => {
                 onLogoFile(e.target.files?.[0]);
@@ -298,13 +363,26 @@ export function StylePanel({
             />
           </div>
           {style.logo && (
-            <div className="mt-3 flex items-center gap-3">
-              <img
-                src={style.logo}
-                alt="Logo merged into the code"
-                className="h-11 w-11 rounded-[8px] border-[1.5px] border-ink object-contain"
-              />
-              <div className="flex-1 space-y-3">
+            <div className="mt-3 space-y-3">
+              {/* Top-aligned checkerboard logo preview bar — eliminates the old 56px vertical empty gutter */}
+              <div className="flex items-center gap-3 rounded-[10px] border border-line bg-surface px-3 py-2">
+                <img
+                  src={style.logo}
+                  alt="Logo merged into the code"
+                  className="bg-checkerboard-sm h-11 w-11 shrink-0 rounded-[8px] border-[1.5px] border-ink object-contain p-0.5"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[11.5px] font-extrabold text-ink">
+                    {style.logoMode === "stitch" ? "Stitched behind lattice (3× halftone)" : "Inlaid into data modules"}
+                  </p>
+                  <p className="text-[10.5px] font-medium text-ink-muted">
+                    {style.logoMode === "stitch"
+                      ? "100% full-bleed safe · ISO finders protected"
+                      : "Auto-clamped to Reed-Solomon block budget"}
+                  </p>
+                </div>
+              </div>
+              <div className="space-y-3">
                 <div>
                   <div className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
                     <span id={mixStyleId}>Mix style</span>
@@ -351,9 +429,9 @@ export function StylePanel({
                       type="button"
                       onClick={() => patch({ logoScale: p / 100 })}
                       aria-pressed={Math.round(style.logoScale * 100) === p}
-                      className={`min-h-[24px] rounded-full border-[1.5px] px-2.5 py-1 font-mono text-micro font-bold transition-[color,background-color,border-color,box-shadow] ${
+                      className={`min-h-[28px] cursor-pointer rounded-full border-[1.5px] px-2.5 py-1 font-mono text-micro font-bold transition-[color,background-color,border-color,box-shadow] ${
                         Math.round(style.logoScale * 100) === p
-                          ? "border-ink bg-ink text-surface shadow-brutal-accent"
+                          ? "border-ink bg-active-bg text-active-ink shadow-brutal-accent"
                           : "border-line text-ink-muted hover:border-ink hover:text-ink"
                       }`}
                     >
@@ -491,6 +569,8 @@ export function StylePanel({
                   <div className="mt-2.5 space-y-3">
                     <div>
                       <input
+                        id="style-frame-caption"
+                        name="frameCaption"
                         value={style.frameText}
                         maxLength={32}
                         onChange={(e) => patch({ frameText: e.target.value })}
@@ -507,9 +587,9 @@ export function StylePanel({
                               type="button"
                               aria-pressed={active}
                               onClick={() => patch({ frameText: preset })}
-                              className={`rounded-full border px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.06em] transition-colors ${
+                              className={`min-h-[28px] cursor-pointer rounded-full border px-2.5 py-1 font-mono text-[10px] font-bold uppercase tracking-[0.06em] transition-colors ${
                                 active
-                                  ? "border-ink bg-ink text-bg"
+                                  ? "border-ink bg-active-bg text-active-ink"
                                   : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
                               }`}
                             >
@@ -530,6 +610,18 @@ export function StylePanel({
                         label="Frame colour"
                         value={effectiveFrameFill}
                         onChange={(v) => patch({ frameColor: v })}
+                        headerRight={
+                          style.frameColor !== null ? (
+                            <button
+                              type="button"
+                              onClick={() => patch({ frameColor: null })}
+                              title="Match code foreground colour"
+                              className="min-h-[24px] cursor-pointer rounded-full border border-line bg-surface px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.08em] text-ink-dim hover:border-ink hover:text-ink"
+                            >
+                              Match code
+                            </button>
+                          ) : undefined
+                        }
                       />
                       <ColorField
                         label="Caption colour"
@@ -541,9 +633,9 @@ export function StylePanel({
                             aria-pressed={isAutoCaption}
                             onClick={() => patch({ frameTextColor: null })}
                             title="Automatically pick high-contrast caption ink"
-                            className={`rounded-full px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.08em] transition-colors ${
+                            className={`min-h-[24px] cursor-pointer rounded-full px-2.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.08em] transition-colors ${
                               isAutoCaption
-                                ? "bg-ink text-bg"
+                                ? "bg-active-bg text-active-ink"
                                 : "border border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
                             }`}
                           >
@@ -563,7 +655,7 @@ export function StylePanel({
                           <button
                             type="button"
                             onClick={() => patch({ frameTextColor: null })}
-                            className="rounded-full border border-warn/60 bg-surface px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink"
+                            className="min-h-[28px] cursor-pointer rounded-full border border-warn/60 bg-surface px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-ink transition-colors hover:border-ink"
                           >
                             Reset to Auto
                           </button>
@@ -625,6 +717,8 @@ export function StylePanel({
             </div>
           </div>
           <input
+            id="style-export-px-slider"
+            name="exportPxSlider"
             type="range"
             aria-label="Picture size slider"
             min={MIN_EXPORT_PX}
@@ -643,9 +737,9 @@ export function StylePanel({
                   type="button"
                   aria-pressed={active}
                   onClick={() => patch({ exportPx: px })}
-                  className={`min-h-[26px] rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-micro font-bold transition-colors ${
+                  className={`min-h-[28px] cursor-pointer rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-micro font-bold transition-colors ${
                     active
-                      ? "border-ink bg-ink text-bg"
+                      ? "border-ink bg-active-bg text-active-ink"
                       : "border-line bg-surface text-ink-muted hover:border-ink hover:text-ink"
                   }`}
                 >

@@ -61,6 +61,25 @@ describe("qrSafety per-block gate", () => {
     }
   });
 
+  it("handles Version 1 payloads without throwing RangeError and computes exact ISO 18004 RS blocks", () => {
+    for (const ec of ["L", "M", "Q", "H"] as const) {
+      const v1 = createMatrix("hi", ec);
+      expect(v1.version).toBe(1);
+      expect(() => assessInlaySafety(v1, ec, 5)).not.toThrow();
+      expect(() => maxSafeInlayN(v1, ec)).not.toThrow();
+      const verdict = assessInlaySafety(v1, ec, 5);
+      expect(Number.isFinite(verdict.worstBlockPct)).toBe(true);
+    }
+
+    // Version 4-H has 4 RS blocks with 16 ECC codewords/block (budget = 8 codewords/block).
+    // Previously [ver - 1] read V3-H (2 blocks, 22 ECC/block, budget = 11), overstating capacity!
+    const v4h = createMatrix("https://example.com/v4-rs-test", "H");
+    expect(v4h.version).toBe(4);
+    const v4Verdict = assessInlaySafety(v4h, "H", 13);
+    // 13x13 covers enough of a single V4-H 8-codeword block to exceed budget
+    expect(v4Verdict.worstBlockPct).toBeGreaterThanOrEqual(50);
+  });
+
   it("rejects regions beyond the budget and accepts small ones", () => {
     const m = createMatrix("https://stitchcode.run", "H");
     const safe = assessInlaySafety(m, "H", 5);

@@ -12,7 +12,7 @@
  *   captions sanitized via `sanitizePdfText`.
  */
 import type { QRMatrix, QRRenderOptions } from "./qr";
-import { sanitizePdfText, stripUnsupportedPdfChars } from "./pdf";
+import { sanitizePdfText, stripUnsupportedPdfChars } from "./pdfText";
 import {
   buildVectorPrintStream,
   p,
@@ -39,7 +39,7 @@ const EPS_DIALECT: VectorPrintDialect = {
     const py = trimTop - (yTop + h) * s;
     return `${p(px)} ${p(py)} ${p(w * s)} ${p(h * s)} ${p(rad * s)} rr\n`;
   },
-  emitCaption({ caption, fontPt, textX, textY, inkRgb }) {
+  emitCaption({ caption, fontPt, textX, textY, inkOp }) {
     return (
       `/Helvetica-Bold findfont\n` +
       `dup length dict begin\n` +
@@ -49,12 +49,13 @@ const EPS_DIALECT: VectorPrintDialect = {
       `end\n` +
       `/Helvetica-Bold-Latin1 exch definefont pop\n` +
       `/Helvetica-Bold-Latin1 findfont ${p(fontPt)} scalefont setfont\n` +
-      `${inkRgb} rg\n` +
+      `${inkOp}\n` +
       `${p(textX)} ${p(textY)} m (${caption}) show\n`
     );
   },
   cropMarks: {
     setup: `0 0 0 rg 0.25 setlinewidth\n`,
+    setupCmyk: `0 0 0 1 k 0.25 setlinewidth\n`,
     linePrefix: `newpath `,
     strokeOp: `stroke`,
   },
@@ -100,13 +101,16 @@ export function renderEPS(
     `/f { fill } bind def\n` +
     `/f* { eofill } bind def\n` +
     `/rg { setrgbcolor } bind def\n` +
+    `/k { setcmykcolor } bind def\n` +
     `end\n` +
     `%%EndProlog\n` +
+    `/scSave save def\n` +
     `gsave\n` +
     `scDict begin\n` +
     body +
     `end\n` +
     `grestore\n` +
+    `scSave restore\n` +
     `%%Trailer\n` +
     `%%EOF\n`;
 

@@ -24,7 +24,10 @@ interface BarcodeDetectorLike {
   detect(source: ImageData): Promise<Array<DetectedBarcode>>;
 }
 
-type BarcodeDetectorCtor = new (options: { formats: string[] }) => BarcodeDetectorLike;
+interface BarcodeDetectorCtor {
+  new (options: { formats: string[] }): BarcodeDetectorLike;
+  getSupportedFormats?: () => Promise<string[]>;
+}
 
 /** Thrown when the decoder backend cannot initialize or run (e.g. WASM blocked
  *  by CSP) — distinct from returning `null` (which means the decoder ran cleanly
@@ -40,14 +43,17 @@ interface DetectorBackend {
   detector: BarcodeDetectorLike;
   /** True when the backend already retries inverted polarity internally (ZXing-WASM `tryInvert: true`). */
   handlesInvertInternally: boolean;
+  isNative: boolean;
 }
 
 let detectorPromise: Promise<DetectorBackend> | null = null;
+let ponyfillPromise: Promise<DetectorBackend> | null = null;
 let wasmBinaryOverride: ArrayBuffer | null = null;
 
 /** Reset the cached detector instance (used by tests and configuration hooks). */
 export function resetDecoderCache(): void {
   detectorPromise = null;
+  ponyfillPromise = null;
 }
 
 /** Supply raw `zxing_reader.wasm` bytes directly (used in Node/Vitest where
@@ -55,18 +61,11 @@ export function resetDecoderCache(): void {
 export function configureZXingBinary(binary: ArrayBuffer | null): void {
   wasmBinaryOverride = binary;
   detectorPromise = null;
+  ponyfillPromise = null;
 }
 
-function getDetector(): Promise<DetectorBackend> {
-  detectorPromise ??= (async () => {
-    const native = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
-    if (native) {
-      return {
-        detector: new native({ formats: ["qr_code"] }),
-        handlesInvertInternally: false,
-      };
-    }
-
+function getPonyfillDetector(): Promise<DetectorBackend> {
+  ponyfillPromise ??= (async () => {
     const [{ BarcodeDetector, prepareZXingModule }, { default: localWasmUrl }] = await Promise.all([
       import("barcode-detector/ponyfill"),
       import("zxing-wasm/reader/zxing_reader.wasm?url"),
@@ -84,9 +83,41 @@ function getDetector(): Promise<DetectorBackend> {
     return {
       detector: new BarcodeDetector({ formats: ["qr_code"] }),
       handlesInvertInternally: true,
+      isNative: false,
     };
   })().catch((err) => {
+    ponyfillPromise = null;
+    throw new DecodeUnavailableError("Failed to initialize local QR decoder", { cause: err });
+  });
+  return ponyfillPromise;
+}
+
+function getDetector(): Promise<DetectorBackend> {
+  detectorPromise ??= (async () => {
+    const native = (globalThis as { BarcodeDetector?: BarcodeDetectorCtor }).BarcodeDetector;
+    if (native) {
+      try {
+        let supported = true;
+        if (typeof native.getSupportedFormats === "function") {
+          const formats = await native.getSupportedFormats();
+          supported = formats.includes("qr_code");
+        }
+        if (supported) {
+          return {
+            detector: new native({ formats: ["qr_code"] }),
+            handlesInvertInternally: false,
+            isNative: true,
+          };
+        }
+      } catch {
+        /* fall through to local ZXing-WASM ponyfill */
+      }
+    }
+
+    return getPonyfillDetector();
+  })().catch((err) => {
     detectorPromise = null;
+    if (err instanceof DecodeUnavailableError) throw err;
     throw new DecodeUnavailableError("Failed to initialize local QR decoder", { cause: err });
   });
   return detectorPromise;
@@ -103,16 +134,31 @@ function invert(image: ImageData): ImageData {
   return new ImageData(out, image.width, image.height);
 }
 
+async function runDetect(backend: DetectorBackend, image: ImageData): Promise<string | null> {
+  const found = await backend.detector.detect(image);
+  if (found.length > 0) return found[0].rawValue;
+  if (backend.handlesInvertInternally) return null;
+  const inverted = await backend.detector.detect(invert(image));
+  if (inverted.length > 0) return inverted[0].rawValue;
+  return null;
+}
+
 export async function decodeQR(image: ImageData): Promise<string | null> {
-  const { detector, handlesInvertInternally } = await getDetector();
+  const backend = await getDetector();
   try {
-    const found = await detector.detect(image);
-    if (found.length > 0) return found[0].rawValue;
-    if (handlesInvertInternally) return null;
-    const inverted = await detector.detect(invert(image));
-    if (inverted.length > 0) return inverted[0].rawValue;
-    return null;
+    return await runDetect(backend, image);
   } catch (err) {
+    // If native BarcodeDetector fails at runtime, seamlessly fall back to local ZXing-WASM
+    if (backend.isNative) {
+      try {
+        const fallback = await getPonyfillDetector();
+        detectorPromise = Promise.resolve(fallback);
+        return await runDetect(fallback, image);
+      } catch (fallbackErr) {
+        if (fallbackErr instanceof DecodeUnavailableError) throw fallbackErr;
+        throw new DecodeUnavailableError("QR decoder failed during scan", { cause: fallbackErr });
+      }
+    }
     if (err instanceof DecodeUnavailableError) throw err;
     throw new DecodeUnavailableError("QR decoder failed during scan", { cause: err });
   }

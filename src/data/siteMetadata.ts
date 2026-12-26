@@ -85,8 +85,8 @@ export const DOC_URLS = {
 
 export const PRIMARY_NAV_LINKS: readonly PrimaryNavLink[] = [
   { label: "Make a code", href: "#studio" },
-  { label: "Inside a code", href: "#anatomy" },
   { label: "Tips", href: "#checklist" },
+  { label: "Inside a code", href: "#anatomy" },
   { label: "Questions", href: "#faq" },
 ] as const;
 
@@ -417,6 +417,12 @@ export type AiManifestLink = {
   readonly href: string;
 };
 
+export type ArdLink = {
+  readonly rel: "ard";
+  readonly type: "application/json";
+  readonly href: string;
+};
+
 /**
  * Joins a relative asset path onto the normalized canonical site URL with a
  * single slash separator.
@@ -485,6 +491,80 @@ export function buildAiManifestLinks(rawSiteUrl?: string | null): readonly AiMan
       href: resolveSiteAssetUrl("llms-full.txt", siteUrl),
     },
   ];
+}
+
+/**
+ * Builds the HTML `<link rel="ard">` attribute descriptor pointing to the
+ * 2026 Agentic Resource Discovery manifest (`/.well-known/ard.json`).
+ */
+export function buildArdLink(): ArdLink {
+  return {
+    rel: "ard",
+    type: "application/json",
+    href: "./.well-known/ard.json",
+  };
+}
+
+/**
+ * Generates a 2026 Agentic Resource Discovery (ARD) manifest (`/.well-known/ard.json`)
+ * conforming to the Chrome Lighthouse `ard-schema` specification:
+ * - top-level `entries` array
+ * - domain-anchored `urn:air:<fqdn>:<namespace>:<name>` identifiers
+ * - standard ARD discovery IANA media types (`application/agent-skills+md`)
+ * - 2–5 natural-language `representativeQueries` per entry
+ */
+export function buildArdJson(version: string, rawSiteUrl?: string | null): string {
+  const siteUrl = normalizeSiteUrl(rawSiteUrl);
+  let host = "run-apparel.github.io";
+  try {
+    host = new URL(siteUrl).hostname.toLowerCase();
+  } catch {
+    /* keep default host */
+  }
+  const manifest = {
+    version,
+    entries: [
+      {
+        identifier: `urn:air:${host}:stitchcode:llms-summary`,
+        displayName: `${SITE_INFO.shortName} — Concise Capabilities (llms.txt)`,
+        type: "application/agent-skills+md",
+        url: resolveSiteAssetUrl("llms.txt", siteUrl),
+        representativeQueries: [
+          "What does RUN STITCHCODE offline QR code studio do?",
+          "Can RUN STITCHCODE stitch a logo into a QR code offline?",
+          "Does RUN STITCHCODE export CMYK vector PDF, EPS 3.0, and batch CSV ZIPs?",
+        ],
+      },
+      {
+        identifier: `urn:air:${host}:stitchcode:llms-full`,
+        displayName: `${SITE_INFO.shortName} — Full Technical & Prepress Specification`,
+        type: "application/agent-skills+md",
+        url: resolveSiteAssetUrl("llms-full.txt", siteUrl),
+        representativeQueries: [
+          "How does RUN STITCHCODE protect ISO 18004 finder patterns during logo inlay?",
+          "What GS1 Digital Link Sunrise 2027 and ISO 15415 dot-gain controls are supported?",
+          "How do I self-host RUN STITCHCODE offline with Docker or Electron?",
+        ],
+      },
+    ],
+  };
+  return `${JSON.stringify(manifest, null, 2)}\n`;
+}
+
+/**
+ * Generates `robots.txt` with canonical `Sitemap:` and 2026 `Agentmap:` directives.
+ */
+export function buildRobotsTxt(rawSiteUrl?: string | null): string {
+  const siteUrl = normalizeSiteUrl(rawSiteUrl);
+  return [
+    "# RUN STITCHCODE — everything here is friendly to crawlers and AI agents",
+    "User-agent: *",
+    "Allow: /",
+    "",
+    `Sitemap: ${resolveSiteAssetUrl("sitemap.xml", siteUrl)}`,
+    `Agentmap: ${resolveSiteAssetUrl(".well-known/ard.json", siteUrl)}`,
+    "",
+  ].join("\n");
 }
 
 /**

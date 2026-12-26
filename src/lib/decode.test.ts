@@ -83,15 +83,42 @@ describe("decode.ts", () => {
     expect(detectMock).toHaveBeenCalledTimes(2);
   });
 
-  it("throws DecodeUnavailableError when the decoder backend fails to initialize", async () => {
-    (globalThis as { BarcodeDetector?: unknown }).BarcodeDetector = class BrokenDetector {
+  it("falls back to local ZXing-WASM when native BarcodeDetector does not list qr_code or throws at runtime", async () => {
+    (globalThis as { BarcodeDetector?: unknown }).BarcodeDetector = class UnsupportedNative {
+      static async getSupportedFormats() {
+        return ["ean_13"];
+      }
       async detect(): Promise<never> {
-        throw new Error("WASM blocked by CSP");
+        throw new Error("should not be called");
       }
     };
     resetDecoderCache();
 
-    const image = matrixToImageData(createMatrix("https://stitchcode.run", "M"));
-    await expect(decodeQR(image)).rejects.toBeInstanceOf(DecodeUnavailableError);
+    const payload = "https://stitchcode.run/fallback-from-unsupported-native";
+    const image = matrixToImageData(createMatrix(payload, "M"));
+    expect(await decodeQR(image)).toBe(payload);
+
+    // Also fall back if native BarcodeDetector throws during detect()
+    (globalThis as { BarcodeDetector?: unknown }).BarcodeDetector = class ThrowingNative {
+      async detect(): Promise<never> {
+        throw new Error("native GPU backend crashed");
+      }
+    };
+    resetDecoderCache();
+    expect(await decodeQR(image)).toBe(payload);
+  });
+
+  it("throws DecodeUnavailableError when the decoder backend fails to initialize", async () => {
+    const detectSpy = vi
+      .spyOn(PonyfillBarcodeDetector.prototype, "detect")
+      .mockRejectedValue(new Error("WASM blocked by CSP"));
+    resetDecoderCache();
+
+    try {
+      const image = matrixToImageData(createMatrix("https://stitchcode.run", "M"));
+      await expect(decodeQR(image)).rejects.toBeInstanceOf(DecodeUnavailableError);
+    } finally {
+      detectSpy.mockRestore();
+    }
   });
 });

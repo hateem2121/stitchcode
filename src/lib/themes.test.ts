@@ -47,21 +47,52 @@ function parseThemeTokens(css: string): Record<string, Record<string, string>> {
   return resolved;
 }
 
-function relativeLuminance(hex: string): number {
-  const normalized = hex.replace(/^#/, "");
-  if (!/^[0-9a-f]{6}$/i.test(normalized)) {
-    throw new Error(`Expected 6-digit hex color, received "${hex}"`);
+function parseColorToLinearRgb(color: string): [number, number, number] {
+  const trimmed = color.trim();
+  const hexMatch = trimmed.match(/^#?([0-9a-f]{6})$/i);
+  if (hexMatch) {
+    const hex = hexMatch[1];
+    return [0, 2, 4].map((offset) => {
+      const srgb = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+      return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
+    }) as [number, number, number];
   }
-  const channels = [0, 2, 4].map((offset) => {
-    const srgb = Number.parseInt(normalized.slice(offset, offset + 2), 16) / 255;
-    return srgb <= 0.04045 ? srgb / 12.92 : ((srgb + 0.055) / 1.055) ** 2.4;
-  });
-  return 0.2126 * channels[0] + 0.7152 * channels[1] + 0.0722 * channels[2];
+
+  const oklchMatch = trimmed.match(
+    /^oklch\(\s*([0-9.]+)(%?)\s+([0-9.]+)\s+([0-9.]+)(?:deg)?\s*\)$/i,
+  );
+  if (oklchMatch) {
+    const L = oklchMatch[2] === "%" ? Number(oklchMatch[1]) / 100 : Number(oklchMatch[1]);
+    const C = Number(oklchMatch[3]);
+    const hRad = (Number(oklchMatch[4]) * Math.PI) / 180;
+    const a = C * Math.cos(hRad);
+    const b = C * Math.sin(hRad);
+
+    const l_ = L + 0.3963377774 * a + 0.2158037573 * b;
+    const m_ = L - 0.1055613458 * a - 0.0638541728 * b;
+    const s_ = L - 0.0894841775 * a - 1.291485548 * b;
+
+    const l = l_ * l_ * l_;
+    const m = m_ * m_ * m_;
+    const s = s_ * s_ * s_;
+
+    const r = Math.min(1, Math.max(0, +4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s));
+    const g = Math.min(1, Math.max(0, -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s));
+    const bl = Math.min(1, Math.max(0, -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s));
+    return [r, g, bl];
+  }
+
+  throw new Error(`Expected 6-digit hex or oklch() color, received "${color}"`);
 }
 
-function contrastRatio(fgHex: string, bgHex: string): number {
-  const l1 = relativeLuminance(fgHex);
-  const l2 = relativeLuminance(bgHex);
+function relativeLuminance(color: string): number {
+  const [r, g, b] = parseColorToLinearRgb(color);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+}
+
+function contrastRatio(fg: string, bg: string): number {
+  const l1 = relativeLuminance(fg);
+  const l2 = relativeLuminance(bg);
   const lighter = Math.max(l1, l2);
   const darker = Math.min(l1, l2);
   return (lighter + 0.05) / (darker + 0.05);
@@ -131,7 +162,7 @@ describe("themes", () => {
     expect(document.querySelector('meta[name="color-scheme"]')?.getAttribute("content")).toBe("light");
   });
 
-  it("meets WCAG 2.2 AA (4.5:1) for --t-accent-ink on --t-accent and --t-info-inv on --t-ink across all six themes", () => {
+  it("meets WCAG 2.2 AA (4.5:1) across all six themes for accent, chrome, active controls, body ink, and muted copy", () => {
     const css = readFileSync(resolve(process.cwd(), "src/index.css"), "utf8");
     const themeTokens = parseThemeTokens(css);
     const expectedIds = ["alpine", "teal", "mint", "chartreuse", "cinnabar", "charcoal"] as const;
@@ -142,18 +173,22 @@ describe("themes", () => {
       const tokens = themeTokens[id];
       expect(tokens, `Missing CSS theme block for [data-theme="${id}"]`).toBeDefined();
 
-      const accentInkOnAccent = contrastRatio(tokens["--t-accent-ink"], tokens["--t-accent"]);
-      const infoInvOnInk = contrastRatio(tokens["--t-info-inv"], tokens["--t-ink"]);
+      const pairs: Array<[string, string]> = [
+        ["--t-accent-ink", "--t-accent"],
+        ["--t-info-inv", "--t-chrome"],
+        ["--t-chrome-ink", "--t-chrome"],
+        ["--t-active-ink", "--t-active-bg"],
+        ["--t-ink", "--t-bg"],
+        ["--t-ink-muted", "--t-surface"],
+      ];
 
-      expect(
-        accentInkOnAccent,
-        `${id}: --t-accent-ink (${tokens["--t-accent-ink"]}) on --t-accent (${tokens["--t-accent"]})`,
-      ).toBeGreaterThanOrEqual(4.5);
-
-      expect(
-        infoInvOnInk,
-        `${id}: --t-info-inv (${tokens["--t-info-inv"]}) on --t-ink (${tokens["--t-ink"]})`,
-      ).toBeGreaterThanOrEqual(4.5);
+      for (const [fgKey, bgKey] of pairs) {
+        const ratio = contrastRatio(tokens[fgKey], tokens[bgKey]);
+        expect(
+          ratio,
+          `${id}: ${fgKey} (${tokens[fgKey]}) on ${bgKey} (${tokens[bgKey]}) = ${ratio.toFixed(2)}:1`,
+        ).toBeGreaterThanOrEqual(4.5);
+      }
     }
   });
 });

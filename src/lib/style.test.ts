@@ -131,7 +131,7 @@ describe("style.ts", () => {
         logoFade: 0.15,
       };
       const expectedMatrix = qr.createMatrix("https://stitchcode.run", "H");
-      const expectedN = qr.logoRegionModules(expectedMatrix.size, 0.5);
+      const expectedN = qr.logoRegionModules(expectedMatrix.size, 0.5, undefined, true);
 
       const svg = await renderStyledSVG("https://stitchcode.run", style, 420);
 
@@ -204,10 +204,10 @@ describe("style.ts", () => {
   });
 
   describe("resolveLogoRegion", () => {
-    it("returns unclamped region in stitch mode", () => {
+    it("returns full-bleed unclamped region in stitch mode", () => {
       const matrix = qr.createMatrix("https://stitchcode.run/catalogue?batch=2026", "H");
       const region = resolveLogoRegion(matrix, "stitch", 0.9, "H");
-      const expectedN = qr.logoRegionModules(matrix.size, 0.9);
+      const expectedN = qr.logoRegionModules(matrix.size, 0.9, undefined, true);
 
       expect(region).toEqual({
         n: expectedN,

@@ -17,6 +17,8 @@ import {
   Tag,
   Copy,
   Check,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import type { QRType, FormState, ValidationField, ValidationResult } from "../lib/payloads";
 import {
@@ -25,6 +27,7 @@ import {
   suggestCleanGs1Domain,
   validateGs1Fields,
 } from "../lib/payloads";
+import { byteLength } from "../lib/qr";
 import { IndustrialCard, Seg, Tele, TextArea, TextInput, useToast } from "./ui";
 
 const TYPE_ICONS: Record<QRType, typeof LinkIcon> = {
@@ -110,22 +113,64 @@ const IDEAS: Array<{
   },
 ];
 
-const PRO_IDEA: (typeof IDEAS)[number] = {
-  icon: Tag,
-  label: "Garment hangtag",
-  type: "gs1",
-  apply: (f) => ({
-    ...f,
-    gs1: {
-      domain: "id.example.com",
-      gtin: "9506000134352",
-      cpv: "AW26",
-      lot: "LOT42",
-      serial: "SN0001",
-      expiry: "",
-    },
-  }),
-};
+const PRO_IDEAS: Array<(typeof IDEAS)[number]> = [
+  {
+    icon: Tag,
+    label: "Garment hangtag",
+    type: "gs1",
+    apply: (f) => ({
+      ...f,
+      gs1: {
+        domain: "id.example.com",
+        gtin: "9506000134352",
+        cpv: "AW26",
+        lot: "LOT42",
+        serial: "SN0001",
+        expiry: "",
+      },
+    }),
+  },
+  {
+    icon: Globe,
+    label: "Care & DPP page",
+    type: "url",
+    apply: (f) => ({ ...f, url: "id.example.com/care/tee-organic-cotton" }),
+  },
+  {
+    icon: Contact,
+    label: "Showroom badge",
+    type: "vcard",
+    apply: (f) => ({
+      ...f,
+      vcard: {
+        ...f.vcard,
+        firstName: "Amina",
+        lastName: "Khan",
+        org: "RUN Production",
+        title: "Prepress Director",
+        phone: "+44 20 7946 0000",
+        email: "prepress@example.com",
+        website: "https://example.com",
+      },
+    }),
+  },
+  {
+    icon: Wifi,
+    label: "Floor Wi-Fi",
+    type: "wifi",
+    apply: (f) => ({
+      ...f,
+      wifi: { ssid: "Factory-QC-5G", password: "press-room-26", encryption: "SAE", hidden: false },
+    }),
+  },
+];
+
+function detectEncodingMode(text: string): "Numeric" | "Alphanumeric" | "UTF-8 Byte" {
+  if (!text) return "UTF-8 Byte";
+  if (/^\d+$/.test(text)) return "Numeric";
+  if (/^[0-9A-Z $%*+\-./:]+$/.test(text)) return "Alphanumeric";
+  return "UTF-8 Byte";
+}
 
 const SURPRISES = [
   "The cake is a lie. Also: the treasure is buried where the shadow points at noon.",
@@ -155,11 +200,13 @@ export function ContentForms({
 }) {
   const toast = useToast();
   const wifiSecurityLabelId = useId();
+  const wifiPassId = useId();
   const [touched, setTouched] = useState<Partial<Record<ValidationField, boolean>>>({});
+  const [showWifiPass, setShowWifiPass] = useState(false);
   const [copiedUri, setCopiedUri] = useState<string | null>(null);
   const copyTimerRef = useRef<number | null>(null);
   const order = proMode ? PRO_ORDER : BASE_ORDER;
-  const ideas = proMode ? [...IDEAS, PRO_IDEA] : IDEAS;
+  const ideas = proMode ? PRO_IDEAS : IDEAS;
   const gs1Errors = type === "gs1" ? validateGs1Fields(forms.gs1) : null;
   const gs1GtinError = forms.gs1.gtin.trim() ? gs1Errors?.["gs1.gtin"] : undefined;
   const gs1DomainSuggestion = type === "gs1" ? suggestCleanGs1Domain(forms.gs1.domain) : null;
@@ -207,44 +254,68 @@ export function ContentForms({
     patch((f) => ({ ...f, [key]: value }));
 
   const surprise = () => {
+    const prevType = type;
+    const prevForms = forms;
     const msg = SURPRISES[Math.floor(Math.random() * SURPRISES.length)];
     setTouched({});
     setType("text");
     patch((f) => ({ ...f, text: msg }));
-    toast("success", "Surprise loaded — check your code!");
+    toast("success", "Surprise loaded — check your code!", {
+      label: "Undo",
+      onClick: () => {
+        setType(prevType);
+        patch(() => prevForms);
+      },
+    });
   };
 
   const loadIdea = (idea: (typeof IDEAS)[number]) => {
+    const prevType = type;
+    const prevForms = forms;
     setTouched({});
     setType(idea.type);
     patch((f) => idea.apply(f));
-    toast("success", `${idea.label} loaded into the form`);
+    toast("success", `${idea.label} loaded into the form`, {
+      label: "Undo",
+      onClick: () => {
+        setType(prevType);
+        patch(() => prevForms);
+      },
+    });
   };
+
+  const hasAnyError = validation.errors.length > 0;
 
   return (
     <IndustrialCard id="content" stripe="var(--t-accent2)">
       <div className="p-5">
-        <div className="mb-4 flex items-center justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-display text-[17px] font-black tracking-tight text-ink">
             01 · What it says
           </h2>
           <span className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={surprise}
-              className="inline-flex items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-accent px-3 py-1.5 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.05] hover:rotate-[-2deg] active:scale-95"
-            >
-              <Dice5 size={13} /> Surprise me!
-            </button>
+            {!proMode && (
+              <button
+                type="button"
+                onClick={surprise}
+                className="inline-flex min-h-[28px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-3 py-1 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
+              >
+                <Dice5 size={13} aria-hidden="true" /> Surprise me!
+              </button>
+            )}
             {hasVisibleErrors ? (
               <Tele tone="danger" className="max-sm:hidden">
                 {visibleFieldErrorCount > 0
                   ? `${visibleFieldErrorCount} ${visibleFieldErrorCount === 1 ? "field needs" : "fields need"} fixing`
                   : "fix form errors"}
               </Tele>
+            ) : hasAnyError ? (
+              <Tele tone="neutral" className="max-sm:hidden">
+                fill in details
+              </Tele>
             ) : (
               <Tele tone="ok" className="max-sm:hidden">
-                <ShieldCheck size={11} /> checked as you type
+                <ShieldCheck size={11} aria-hidden="true" /> checked as you type
               </Tele>
             )}
           </span>
@@ -252,7 +323,8 @@ export function ContentForms({
 
         <Tabs.Root value={type} onValueChange={(v) => setType(v as QRType)}>
           <Tabs.List
-            className={`mb-5 grid grid-cols-4 gap-1.5 ${proMode ? "sm:grid-cols-8" : "sm:grid-cols-7"}`}
+            aria-label="QR code content type"
+            className={`mb-4 grid grid-cols-4 gap-1.5 ${proMode ? "sm:grid-cols-8" : "sm:grid-cols-7"}`}
           >
             {order.map((t) => {
               const Ico = TYPE_ICONS[t];
@@ -260,9 +332,9 @@ export function ContentForms({
                 <Tabs.Trigger
                   key={t}
                   value={t}
-                  className="group flex flex-col items-center gap-1 rounded-[10px] border-[1.5px] border-line bg-surface2/60 px-1 py-2 text-ink-muted transition-[color,background-color,border-color,box-shadow] data-[state=active]:border-ink data-[state=active]:bg-ink data-[state=active]:text-bg data-[state=active]:shadow-brutal-accent"
+                  className="group flex min-h-[44px] cursor-pointer flex-col items-center justify-center gap-1 rounded-[10px] border-[1.5px] border-line bg-surface2/60 px-1 py-2 text-ink-muted transition-[color,background-color,border-color,box-shadow] data-[state=active]:border-ink data-[state=active]:bg-active-bg data-[state=active]:text-active-ink data-[state=active]:shadow-brutal-accent"
                 >
-                  <Ico size={15} />
+                  <Ico size={15} aria-hidden="true" />
                   <span className="text-micro font-extrabold uppercase tracking-[0.06em]">
                     {QR_TYPE_META[t].short}
                   </span>
@@ -271,10 +343,10 @@ export function ContentForms({
             })}
           </Tabs.List>
 
-          {/* quick ideas — one tap to fill the form */}
-          <div className="mb-5 flex flex-wrap items-center gap-1.5">
+          {/* quick ideas — filtered by Studio vs Print Pro */}
+          <div className="mb-4 flex flex-wrap items-center gap-1.5">
             <span className="mr-1 flex items-center gap-1 font-mono text-micro font-bold uppercase tracking-[0.16em] text-ink-muted">
-              <WandSparkles size={11} /> quick ideas
+              <WandSparkles size={11} aria-hidden="true" /> {proMode ? "starters" : "quick ideas"}
             </span>
             {ideas.map((idea) => {
               const Ico = idea.icon;
@@ -283,9 +355,9 @@ export function ContentForms({
                   key={idea.label}
                   type="button"
                   onClick={() => loadIdea(idea)}
-                  className="group inline-flex min-h-[28px] items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-2.5 py-1 text-[10.5px] font-extrabold text-ink-dim transition-[transform,color,background-color,border-color,box-shadow] hover:-translate-y-0.5 hover:border-ink hover:text-ink hover:shadow-brutal-sm active:translate-y-0 active:scale-95"
+                  className="group inline-flex min-h-[28px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-2.5 py-1 text-[10.5px] font-extrabold text-ink-dim transition-[transform,color,background-color,border-color,box-shadow] hover:-translate-y-0.5 hover:border-ink hover:text-ink hover:shadow-brutal-sm active:translate-y-0 active:scale-95"
                 >
-                  <Ico size={12} className="text-accent2 transition-transform group-hover:scale-125" />
+                  <Ico size={12} aria-hidden="true" className="text-accent2 transition-transform group-hover:scale-115" />
                   {idea.label}
                 </button>
               );
@@ -315,18 +387,24 @@ export function ContentForms({
             )}
 
             {type === "text" && (
-              <TextArea
-                label="Your message"
-                value={forms.text}
-                onChange={(v) => {
-                  touch("text");
-                  set("text", v);
-                }}
-                onBlur={() => touch("text")}
-                error={fieldError("text")}
-                placeholder="Type anything you want people to read when they scan…"
-                rows={4}
-              />
+              <>
+                <TextArea
+                  label="Your message"
+                  value={forms.text}
+                  onChange={(v) => {
+                    touch("text");
+                    set("text", v);
+                  }}
+                  onBlur={() => touch("text")}
+                  error={fieldError("text")}
+                  placeholder="Type anything you want people to read when they scan…"
+                  rows={4}
+                />
+                <div className="flex items-center justify-between px-1 font-mono text-[10.5px] font-bold text-ink-muted">
+                  <span>Mode: {detectEncodingMode(forms.text)}</span>
+                  <span>{byteLength(forms.text)} bytes</span>
+                </div>
+              </>
             )}
 
             {type === "wifi" && (
@@ -350,7 +428,7 @@ export function ContentForms({
                     >
                       Security
                     </span>
-                    <Seg<"WPA" | "WEP" | "nopass">
+                    <Seg<"WPA" | "SAE" | "WEP" | "nopass">
                       aria-labelledby={wifiSecurityLabelId}
                       value={forms.wifi.encryption}
                       onChange={(v) => {
@@ -359,23 +437,63 @@ export function ContentForms({
                       }}
                       options={[
                         { value: "WPA", label: "WPA/WPA2" },
+                        { value: "SAE", label: "WPA3" },
                         { value: "WEP", label: "WEP" },
                         { value: "nopass", label: "Open" },
                       ]}
                     />
                   </div>
-                  <TextInput
-                    label="Password"
-                    value={forms.wifi.password}
-                    onChange={(v) => {
-                      touch("wifi.password");
-                      patch((f) => ({ ...f, wifi: { ...f.wifi, password: v } }));
-                    }}
-                    onBlur={() => touch("wifi.password")}
-                    error={fieldError("wifi.password")}
-                    placeholder="••••••••"
-                    disabled={forms.wifi.encryption === "nopass"}
-                  />
+                  <div className={forms.wifi.encryption === "nopass" ? "opacity-45" : ""}>
+                    <label htmlFor={wifiPassId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
+                      Password
+                    </label>
+                    <div className="relative flex items-center">
+                      <input
+                        id={wifiPassId}
+                        name={wifiPassId}
+                        type={showWifiPass ? "text" : "password"}
+                        value={forms.wifi.password}
+                        disabled={forms.wifi.encryption === "nopass"}
+                        aria-invalid={
+                          forms.wifi.encryption !== "nopass" && fieldError("wifi.password")
+                            ? "true"
+                            : undefined
+                        }
+                        aria-describedby={
+                          forms.wifi.encryption !== "nopass" && fieldError("wifi.password")
+                            ? `${wifiPassId}-error`
+                            : undefined
+                        }
+                        onChange={(e) => {
+                          touch("wifi.password");
+                          patch((f) => ({ ...f, wifi: { ...f.wifi, password: e.target.value } }));
+                        }}
+                        onBlur={() => touch("wifi.password")}
+                        placeholder="Enter Wi-Fi password"
+                        autoComplete="off"
+                        className={`w-full rounded-full border-[1.5px] bg-surface py-2 pl-4 pr-10 text-[13px] font-semibold text-ink placeholder:text-ink-muted shadow-brutal-sm transition-shadow focus:shadow-brutal ${
+                          forms.wifi.encryption !== "nopass" && fieldError("wifi.password")
+                            ? "border-danger focus:ring-2 focus:ring-danger/25"
+                            : "border-ink"
+                        }`}
+                      />
+                      <button
+                        type="button"
+                        disabled={forms.wifi.encryption === "nopass"}
+                        aria-label={showWifiPass ? "Hide Wi-Fi password" : "Show Wi-Fi password"}
+                        aria-pressed={showWifiPass}
+                        onClick={() => setShowWifiPass((s) => !s)}
+                        className="absolute right-2 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-ink-muted hover:text-ink disabled:cursor-not-allowed"
+                      >
+                        {showWifiPass ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+                      </button>
+                    </div>
+                    {forms.wifi.encryption !== "nopass" && fieldError("wifi.password") && (
+                      <p id={`${wifiPassId}-error`} role="alert" className="mt-1.5 px-1 text-[11.5px] font-bold text-danger">
+                        {fieldError("wifi.password")}
+                      </p>
+                    )}
+                  </div>
                 </div>
                 <label className="flex cursor-pointer items-center gap-2.5 text-[12.5px] font-bold text-ink-dim">
                   <input

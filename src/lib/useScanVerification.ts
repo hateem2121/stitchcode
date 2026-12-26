@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { contrastRatio, luminance, type QRMatrix } from "./qr";
 import { classifyLogoSafety, type InlaySafety } from "./qrSafety";
+import { computeIso15415Grade, type Iso15415Report } from "./isoGrade";
 import {
+  clampExportPx,
+  clampPrintWidthMm,
   exportMargin,
   toExportRenderOptions,
   verifyQRCanvasDecode,
@@ -38,7 +41,11 @@ export interface ScanVerification {
   totalChecks: number;
   totalPassed: number;
   verified: boolean;
+  /** True while static checks pass and debounced decode is running (avoids false-alarm flicker). */
+  verifying: boolean;
   subContrast: number;
+  isoGrade: Iso15415Report | null;
+  targetWidthMm: number;
 }
 
 export interface UseScanVerificationParams {
@@ -50,6 +57,8 @@ export interface UseScanVerificationParams {
   substrate: SubstrateId;
   inlaySafety?: InlaySafety | null;
   inlayClamped?: boolean;
+  /** True when in Print Pro mode so physical X-dimension checks sync to `style.pdfWidthMm`. */
+  proMode?: boolean;
   /** Set false when reusing verification state computed by a parent component. */
   enabled?: boolean;
 }
@@ -76,10 +85,14 @@ export function useScanVerification({
   substrate,
   inlaySafety,
   inlayClamped,
+  proMode = false,
   enabled = true,
 }: UseScanVerificationParams): ScanVerification {
   const sub = getSubstrate(substrate);
   const effectiveMatrix = enabled ? matrix : null;
+  const targetWidthMm = proMode
+    ? clampPrintWidthMm(style.pdfWidthMm)
+    : (clampExportPx(style.exportPx) / 300) * 25.4;
 
   /* Real decode test state: results are tagged with the epoch (input set)
      they were produced for; "testing" is derived by comparing epochs, so no
@@ -123,6 +136,7 @@ export function useScanVerification({
   }
   const liveEpoch = scanInputsChanged ? decodeEpoch + 1 : decodeEpoch;
 
+  const decodeFallbackBg = effectiveSubColor || "#ffffff";
   /* Real decode test: render the exact export to a canvas and scan it back,
      confirming the payload round-trips. When transparentBg is enabled,
      composite over the active substrate colour so contrast is tested realistically. */
@@ -137,14 +151,14 @@ export function useScanVerification({
         payload,
         {
           px: liveDecodePx(effectiveMatrix.size, style.margin),
-          fallbackBg: sub.color,
+          fallbackBg: decodeFallbackBg,
         },
       );
       if (decodeReq.current !== id) return;
       setDecodeRes({ epoch, ...result });
     }, 450);
     return () => window.clearTimeout(t);
-  }, [effectiveMatrix, style, logoGrid, logoN, payload, sub.color, liveEpoch]);
+  }, [effectiveMatrix, style, logoGrid, logoN, payload, decodeFallbackBg, liveEpoch]);
 
   /* derived: pending while the newest epoch has no result */
   const decode: DecodeStatus =
@@ -154,14 +168,14 @@ export function useScanVerification({
         : null
       : { status: decodeRes.status, ms: decodeRes.ms };
 
+  const effectiveBg = style.transparentBg ? sub.color : style.bg;
   const subContrast = useMemo(
-    () => (effectiveMatrix ? contrastRatio(style.fg, sub.color) : 0),
-    [effectiveMatrix, style.fg, sub.color],
+    () => (effectiveMatrix ? contrastRatio(style.fg, effectiveBg) : 0),
+    [effectiveMatrix, style.fg, effectiveBg],
   );
 
   const checks = useMemo<ScanCheck[]>(() => {
     if (!effectiveMatrix) return [];
-    const effectiveBg = style.transparentBg ? sub.color : style.bg;
     const ratio = contrastRatio(style.fg, effectiveBg);
     const polarity = luminance(style.fg) < luminance(effectiveBg);
     const list: ScanCheck[] = [
@@ -180,8 +194,8 @@ export function useScanVerification({
             ? `Transparent export — checked against ${sub.label.toLowerCase()} preview (${ratio.toFixed(1)}:1); test on your real material`
             : `Transparent export is faint on ${sub.label.toLowerCase()} (${ratio.toFixed(1)}:1) — use a darker ink`
           : ratio >= 4.5
-            ? "The code stands out clearly from the background"
-            : "Too faint — make the code darker or the background lighter",
+            ? `The code stands out clearly from the background (${ratio.toFixed(1)}:1)`
+            : `Too faint (${ratio.toFixed(1)}:1) — make the code darker or the background lighter`,
         pass: ratio >= 4.5,
       },
       {
@@ -192,18 +206,18 @@ export function useScanVerification({
         pass: polarity,
       },
       {
-        /* scan distance rule of thumb: readable distance ≈ code width × 10,
-           and modules should print ≥ 0.4 mm before ink spread closes gaps */
+        /* Synced to active export target (pdfWidthMm in Print Pro, 300-DPI width in Studio) */
         label: "Print size",
         detail: (() => {
           const modules = effectiveMatrix.size + 2 * exportMargin(style.margin);
-          const mmAt5cm = 50 / modules;
+          const xDimMm = targetWidthMm / modules;
           const minCm = (modules * 0.4) / 10;
-          return mmAt5cm >= 0.4
-            ? `At 5 cm across, each square prints ${mmAt5cm.toFixed(2)} mm — comfortably scannable from ~50 cm`
-            : `Needs ≥ ${minCm.toFixed(1)} cm across (at 5 cm the squares print only ${mmAt5cm.toFixed(2)} mm — below the 0.4 mm floor)`;
+          const widthLabel = proMode ? `${Math.round(targetWidthMm)} mm` : `${(targetWidthMm / 10).toFixed(1)} cm`;
+          return xDimMm >= 0.4
+            ? `At ${widthLabel} wide, each square prints ${xDimMm.toFixed(2)} mm — comfortably scannable from ~${Math.round(targetWidthMm)} cm`
+            : `Needs ≥ ${minCm.toFixed(1)} cm across (at ${widthLabel} squares print only ${xDimMm.toFixed(2)} mm — below the 0.40 mm floor)`;
         })(),
-        pass: 50 / (effectiveMatrix.size + 2 * exportMargin(style.margin)) >= 0.4,
+        pass: targetWidthMm / (effectiveMatrix.size + 2 * exportMargin(style.margin)) >= 0.4,
       },
     ];
     if (style.logo) {
@@ -242,7 +256,7 @@ export function useScanVerification({
       pass: effectiveMatrix.version <= 20,
     });
     return list;
-  }, [effectiveMatrix, style, payload, logoN, inlaySafety, inlayClamped, sub.color, sub.label]);
+  }, [effectiveMatrix, style, payload, logoN, inlaySafety, inlayClamped, effectiveBg, sub.label, targetWidthMm, proMode]);
 
   const passed = checks.filter((c) => c.pass).length;
   /* fold the real decode test into the headline pass count */
@@ -250,6 +264,24 @@ export function useScanVerification({
   const totalPassed = passed + (decode?.status === "pass" ? 1 : 0);
   const verified =
     effectiveMatrix !== null && totalChecks > 0 && totalPassed === totalChecks;
+  const verifying =
+    effectiveMatrix !== null && passed === checks.length && decode?.status === "testing";
+
+  const isoGrade = useMemo(
+    () =>
+      effectiveMatrix
+        ? computeIso15415Grade({
+            matrix: effectiveMatrix,
+            style,
+            substrateId: sub.id,
+            substrateColor: sub.color,
+            targetWidthMm,
+            decodeStatus: decode?.status ?? null,
+            inlaySafety,
+          })
+        : null,
+    [effectiveMatrix, style, sub.id, sub.color, targetWidthMm, decode?.status, inlaySafety],
+  );
 
   return {
     substrate: sub,
@@ -259,6 +291,9 @@ export function useScanVerification({
     totalChecks,
     totalPassed,
     verified,
+    verifying,
     subContrast,
+    isoGrade,
+    targetWidthMm,
   };
 }

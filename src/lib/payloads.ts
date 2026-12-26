@@ -21,7 +21,7 @@ export const QR_TYPE_META: Record<QRType, { short: string }> = {
 interface WifiForm {
   ssid: string;
   password: string;
-  encryption: "WPA" | "WEP" | "nopass";
+  encryption: "WPA" | "SAE" | "WEP" | "nopass";
   hidden: boolean;
 }
 
@@ -102,7 +102,16 @@ export const DEFAULT_FORMS: FormState = {
 /* ------------------------- escaping ------------------------------- */
 
 function wifiEscape(v: string): string {
-  return v.replace(/([\\;,:"])/g, "\\$1");
+  return sanitizeText(v)
+    .replace(/[\r\n]/g, "")
+    .replace(/([\\;,:"])/g, "\\$1");
+}
+
+function sanitizePhone(v: string): string {
+  const trimmed = v.trim();
+  const hasLeadingPlus = trimmed.startsWith("+");
+  const digits = trimmed.replace(/\D/g, "");
+  return hasLeadingPlus ? `+${digits}` : digits;
 }
 
 function vcardEscape(v: string): string {
@@ -112,13 +121,20 @@ function vcardEscape(v: string): string {
     .replace(/([;,])/g, "\\$1");
 }
 
+function vcardUrlEscape(v: string): string {
+  return sanitizeText(v).replace(/\r\n|\r|\n/g, "\\n");
+}
+
 export function normalizeUrl(raw: string): string {
   const v = raw.trim();
   if (!v) return "";
   // Only allow http/https schemes to prevent javascript: and other dangerous protocols
   if (/^https?:\/\//i.test(v)) return v;
-  // Reject any explicit non-http(s) scheme including data:, javascript:, etc.
-  if (/^[a-z][a-z0-9+.-]*:/i.test(v)) return "";
+  // Allow bare host:port (e.g. localhost:3000 or example.com:8080/tag) while rejecting
+  // explicit non-http(s) URI schemes (javascript:, data:, file:, mailto:, vbscript:).
+  if (/^[a-z][a-z0-9+.-]*:/i.test(v) && !/^[a-z0-9.-]+:\d+(?:[/?#]|$)/i.test(v)) {
+    return "";
+  }
   // Default to https for bare domains
   return `https://${v}`;
 }
@@ -350,11 +366,11 @@ export function buildPayload(type: QRType, f: FormState): string {
       ];
       if (v.org) lines.push(`ORG:${vcardEscape(v.org)}`);
       if (v.title) lines.push(`TITLE:${vcardEscape(v.title)}`);
-      if (v.phone) lines.push(`TEL;TYPE=CELL:${v.phone.replace(/[^\d+]/g, "")}`);
+      if (v.phone) lines.push(`TEL;TYPE=CELL:${sanitizePhone(v.phone)}`);
       if (v.email) lines.push(`EMAIL:${vcardEscape(v.email.trim())}`);
       if (v.website) {
         const u = normalizeUrl(v.website);
-        if (u) lines.push(`URL:${vcardEscape(u)}`);
+        if (u) lines.push(`URL:${vcardUrlEscape(u)}`);
       }
       lines.push("END:VCARD");
       return lines.join("\n");
@@ -362,20 +378,26 @@ export function buildPayload(type: QRType, f: FormState): string {
     case "email": {
       const e = f.email;
       // Sanitize and percent-encode recipient per RFC 6068 to prevent mailto: header/fragment injection
-      const safeTo = encodeURIComponent(e.to.trim().replace(/[\r\n]/g, ""))
+      const safeTo = encodeURIComponent(sanitizeText(e.to).trim().replace(/[\r\n]/g, ""))
         .replace(/%40/g, "@")
         .replace(/%2B/g, "+");
       const qs: string[] = [];
-      if (e.subject) qs.push(`subject=${encodeURIComponent(e.subject.replace(/[\r\n]/g, ""))}`);
-      if (e.body) qs.push(`body=${encodeURIComponent(e.body.replace(/[\r\n]/g, ""))}`);
+      if (e.subject) {
+        qs.push(`subject=${encodeURIComponent(sanitizeText(e.subject).replace(/[\r\n]/g, ""))}`);
+      }
+      if (e.body) {
+        // RFC 6068 §2: preserve line breaks in mailto: body as %0D%0A (CRLF)
+        const normalizedBody = sanitizeText(e.body).replace(/\r\n|\r|\n/g, "\r\n");
+        qs.push(`body=${encodeURIComponent(normalizedBody)}`);
+      }
       return `mailto:${safeTo}${qs.length ? `?${qs.join("&")}` : ""}`;
     }
     case "sms":
       // De-facto SMSTO convention (ZXing/Android) uses the raw message text —
       // percent-encoding makes many readers show literal %20/%0A.
-      return `SMSTO:${f.sms.number.replace(/[^\d+]/g, "")}:${f.sms.message}`;
+      return `SMSTO:${sanitizePhone(f.sms.number)}:${sanitizeText(f.sms.message)}`;
     case "phone":
-      return `tel:${f.phone.replace(/[^\d+]/g, "")}`;
+      return `tel:${sanitizePhone(f.phone)}`;
     case "gs1":
       return buildGs1DigitalLink(f.gs1);
   }
@@ -419,6 +441,9 @@ export type ValidationField =
   | "phone"
   | Gs1ValidationField;
 
+/** GS1 General Specifications AI Character Set 82 (alphanumeric + safe punctuation). */
+const GS1_CSET82_RE = /^[!"%&'()*+,\-./0-9:;<=>?A-Z_a-z ]+$/;
+
 /** Validates all six GS1 Digital Link form fields in fixed priority order and returns per-field errors. */
 export function validateGs1Fields(g: Gs1Form): Partial<Record<Gs1ValidationField, string>> {
   const fields: Partial<Record<Gs1ValidationField, string>> = {};
@@ -426,9 +451,21 @@ export function validateGs1Fields(g: Gs1Form): Partial<Record<Gs1ValidationField
   if (domainError) fields["gs1.domain"] = domainError;
   const gtin = normalizeGtin14(g.gtin);
   if (!gtin.ok) fields["gs1.gtin"] = gtin.reason;
-  if (g.cpv.trim().length > 20) fields["gs1.cpv"] = "Product variant must be 20 characters or fewer";
-  if (g.lot.trim().length > 20) fields["gs1.lot"] = "Batch or lot number must be 20 characters or fewer";
-  if (g.serial.trim().length > 20) fields["gs1.serial"] = "Serial number must be 20 characters or fewer";
+  const cpv = g.cpv.trim();
+  if (cpv.length > 20) fields["gs1.cpv"] = "Product variant must be 20 characters or fewer";
+  else if (cpv && !GS1_CSET82_RE.test(cpv)) {
+    fields["gs1.cpv"] = "Product variant must use standard ASCII GS1 CSET 82 characters";
+  }
+  const lot = g.lot.trim();
+  if (lot.length > 20) fields["gs1.lot"] = "Batch or lot number must be 20 characters or fewer";
+  else if (lot && !GS1_CSET82_RE.test(lot)) {
+    fields["gs1.lot"] = "Batch or lot number must use standard ASCII GS1 CSET 82 characters";
+  }
+  const serial = g.serial.trim();
+  if (serial.length > 20) fields["gs1.serial"] = "Serial number must be 20 characters or fewer";
+  else if (serial && !GS1_CSET82_RE.test(serial)) {
+    fields["gs1.serial"] = "Serial number must use standard ASCII GS1 CSET 82 characters";
+  }
   if (g.expiry.trim() && !formatGs1Expiry(g.expiry)) {
     fields["gs1.expiry"] = "Enter a valid calendar date as YYYY-MM-DD or YYMMDD (for example, 2027-12-31)";
   }
@@ -489,11 +526,12 @@ export function validateFields(
       return finalizeValidation(fields, form);
     }
     case "text": {
-      if (!f.text.trim()) {
+      const cleanText = sanitizeText(f.text);
+      if (!cleanText.trim()) {
         fields.text = "Type something to encode";
         return finalizeValidation(fields, form);
       }
-      const bytes = new TextEncoder().encode(f.text).length;
+      const bytes = new TextEncoder().encode(cleanText).length;
       if (bytes > MAX_PAYLOAD_BYTES[ec]) {
         form.push(
           `Text exceeds the ${ec} level's maximum capacity (${MAX_PAYLOAD_BYTES[ec]} bytes). Shorten the message or lower the Safety level.`,
@@ -502,7 +540,12 @@ export function validateFields(
       return finalizeValidation(fields, form);
     }
     case "wifi": {
-      if (!f.wifi.ssid.trim()) fields["wifi.ssid"] = "Network name (SSID) is required";
+      const cleanSsid = sanitizeText(f.wifi.ssid).replace(/[\r\n]/g, "");
+      if (!cleanSsid.trim()) {
+        fields["wifi.ssid"] = "Network name (SSID) is required";
+      } else if (new TextEncoder().encode(cleanSsid).length > 32) {
+        fields["wifi.ssid"] = "Network name (SSID) must be 32 bytes or fewer";
+      }
       if (f.wifi.encryption !== "nopass" && !f.wifi.password) {
         fields["wifi.password"] = "Password required for WPA / WEP";
       }

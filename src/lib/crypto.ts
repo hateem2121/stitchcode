@@ -48,6 +48,8 @@ export const PASSPHRASE_MIN = 8;
 /* --------------------------- small helpers --------------------------- */
 
 function bytesToB64(bytes: Uint8Array): string {
+  const native = bytes as Uint8Array & { toBase64?: () => string };
+  if (typeof native.toBase64 === "function") return native.toBase64();
   let binary = "";
   const CHUNK = 0x8000;
   for (let i = 0; i < bytes.length; i += CHUNK) {
@@ -57,6 +59,15 @@ function bytesToB64(bytes: Uint8Array): string {
 }
 
 function b64ToBytes(b64: string): Uint8Array<ArrayBuffer> {
+  const ctor = Uint8Array as typeof Uint8Array & {
+    fromBase64?: (input: string) => Uint8Array<ArrayBuffer>;
+  };
+  if (typeof ctor.fromBase64 === "function") {
+    const decoded = ctor.fromBase64(b64);
+    const copy = new Uint8Array(decoded.byteLength);
+    copy.set(decoded);
+    return copy;
+  }
   const binary = atob(b64);
   const out = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i);
@@ -357,7 +368,8 @@ let sessionDek: CryptoKey | null = null;
 let sessionDekRaw: Uint8Array<ArrayBuffer> | null = null;
 let vaultState: VaultStatus = "ready";
 let wrapMode: WrapMeta["mode"] = "device";
-let opened = false;
+let openPromise: Promise<VaultStatus> | null = null;
+let passphraseOpInFlight = false;
 
 /** True when the vault is protected by a passphrase (either tier of lock). */
 export function isPassphraseProtected(): boolean {
@@ -500,39 +512,80 @@ async function migrateLegacy(): Promise<unknown[] | null> {
 
 /* --------------------------- public API --------------------------- */
 
-/** Open (or create) the vault. Call once at app boot. */
-export async function openVault(): Promise<VaultStatus> {
-  if (opened) return vaultState;
-  opened = true;
-  try {
-    const meta = await idbGet<MetaRecord>(META_KEY);
-    if (!meta || meta.v !== 2 || !meta.wrap) {
-      const legacy = await migrateLegacy();
-      await createDeviceVault();
-      if (legacy) await idbPut("history", await sealValue(JSON.stringify(legacy)));
-      return vaultState;
-    }
-    wrapMode = meta.wrap.mode;
-    if (meta.wrap.mode === "device") {
-      try {
-        const wrapKey = await aesKey(getDeviceWrapKey());
-        await cacheDek(await unseal(wrapKey, meta.wrap.wrappedDek));
-        vaultState = "ready";
-      } catch {
-        /* device key lost (storage cleared partially) — fresh vault */
+/** Open (or create) the vault. Deduplicates concurrent calls (e.g. React 19 StrictMode). */
+export function openVault(): Promise<VaultStatus> {
+  if (openPromise) return openPromise;
+  const run = (async (): Promise<VaultStatus> => {
+    try {
+      const meta = await idbGet<MetaRecord>(META_KEY);
+      if (!meta || meta.v !== 2 || !meta.wrap) {
+        const legacy = await migrateLegacy();
         await createDeviceVault();
+        if (legacy) await idbPut("history", await sealValue(JSON.stringify(legacy)));
+        return vaultState;
       }
+      wrapMode = meta.wrap.mode;
+      if (meta.wrap.mode === "device") {
+        try {
+          const wrapKey = await aesKey(getDeviceWrapKey());
+          await cacheDek(await unseal(wrapKey, meta.wrap.wrappedDek));
+          vaultState = "ready";
+        } catch {
+          /* device key lost (storage cleared partially) — fresh vault */
+          await createDeviceVault();
+        }
+        return vaultState;
+      }
+      /* passphrase tier */
+      vaultState = sessionDek ? "ready" : "locked";
+      return vaultState;
+    } catch {
+      vaultState = "ready"; /* degrade: vault unusable but app functional */
+      sessionDek = null;
+      sessionDekRaw = null;
       return vaultState;
     }
-    /* passphrase tier */
-    vaultState = sessionDek ? "ready" : "locked";
-    return vaultState;
-  } catch {
-    vaultState = "ready"; /* degrade: vault unusable but app functional */
-    sessionDek = null;
+  })();
+  openPromise = run;
+  return run;
+}
+
+/** Immediately lock a passphrase-protected vault and wipe session key bytes from memory. */
+export function lockVault(): void {
+  if (sessionDekRaw) {
+    sessionDekRaw.fill(0);
     sessionDekRaw = null;
-    return vaultState;
   }
+  sessionDek = null;
+  if (wrapMode === "passphrase") {
+    vaultState = "locked";
+  }
+  openPromise = null;
+}
+
+/** Wipe all vault records and start fresh on device tier (recovery escape hatch when locked). */
+export async function resetVault(): Promise<void> {
+  if (sessionDekRaw) {
+    sessionDekRaw.fill(0);
+    sessionDekRaw = null;
+  }
+  sessionDek = null;
+  openPromise = null;
+  localStorage.removeItem(DEVICE_WRAP_KEY_LS);
+  try {
+    const db = await openDb();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE, "readwrite");
+      tx.objectStore(STORE).clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error("IndexedDB clear failed"));
+      tx.onabort = () => reject(tx.error ?? new Error("IndexedDB clear aborted"));
+    });
+  } catch {
+    /* ignore clear failure and attempt fresh vault */
+  }
+  await createDeviceVault();
+  openPromise = Promise.resolve(vaultState);
 }
 
 async function sealValue(json: string): Promise<BlobRecord> {
@@ -585,6 +638,8 @@ export async function unlockVault(pass: string): Promise<boolean> {
 export async function setPassphrase(pass: string): Promise<boolean> {
   if (pass.length < PASSPHRASE_MIN) return false;
   if (!sessionDek || !sessionDekRaw) throw new Error("Vault locked");
+  if (passphraseOpInFlight) return false;
+  passphraseOpInFlight = true;
   const oldDek = sessionDek;
   const oldDekRaw = sessionDekRaw;
   const newDekRaw = crypto.getRandomValues(new Uint8Array(DEK_LEN));
@@ -625,17 +680,51 @@ export async function setPassphrase(pass: string): Promise<boolean> {
   } catch (err) {
     newDekRaw.fill(0);
     throw err;
+  } finally {
+    passphraseOpInFlight = false;
   }
 }
 
-/** Drop passphrase protection: re-wrap the DEK with a fresh device key. */
+/** Drop passphrase protection: rotate DEK, re-encrypt records, and wrap under a fresh device key. */
 export async function removePassphrase(): Promise<void> {
-  if (!sessionDekRaw) throw new Error("Vault locked");
-  localStorage.removeItem(DEVICE_WRAP_KEY_LS);
-  const wrapKey = await aesKey(getDeviceWrapKey());
-  const wrappedDek = await seal(wrapKey, sessionDekRaw);
-  await idbPut(META_KEY, { v: 2, wrap: { mode: "device", wrappedDek } });
-  wrapMode = "device";
+  if (!sessionDek || !sessionDekRaw) throw new Error("Vault locked");
+  if (passphraseOpInFlight) return;
+  passphraseOpInFlight = true;
+  const oldDek = sessionDek;
+  const oldDekRaw = sessionDekRaw;
+  const newDekRaw = crypto.getRandomValues(new Uint8Array(DEK_LEN));
+  const freshDeviceKey = crypto.getRandomValues(new Uint8Array(32));
+
+  try {
+    const newDek = await aesKey(newDekRaw);
+    const wrapKey = await aesKey(freshDeviceKey);
+    const wrappedDek = await seal(wrapKey, newDekRaw);
+    const meta: MetaRecord = { v: 2, wrap: { mode: "device", wrappedDek } };
+
+    const existingEntries = await idbGetAllEntries();
+    const updates: Array<[IDBValidKey, unknown]> = [];
+    for (const [key, value] of existingEntries) {
+      if (key === META_KEY) continue;
+      if (!isBlobRecord(value)) continue;
+      const plain = await unsealBlobCt(oldDek, value.ct);
+      const ct = await sealBytes(newDek, plain);
+      updates.push([key, { v: 2, ct } satisfies BlobRecord]);
+    }
+    updates.push([META_KEY, meta]);
+
+    await idbPutBatch(updates);
+    localStorage.setItem(DEVICE_WRAP_KEY_LS, bytesToB64(freshDeviceKey));
+
+    oldDekRaw.fill(0);
+    sessionDek = newDek;
+    sessionDekRaw = newDekRaw;
+    wrapMode = "device";
+  } catch (err) {
+    newDekRaw.fill(0);
+    throw err;
+  } finally {
+    passphraseOpInFlight = false;
+  }
 }
 
 /* test-only: reset SESSION state (a page reload keeps localStorage — tests
@@ -650,5 +739,6 @@ export function __resetVaultForTests(): void {
   sessionDekRaw = null;
   vaultState = "ready";
   wrapMode = "device";
-  opened = false;
+  openPromise = null;
+  passphraseOpInFlight = false;
 }

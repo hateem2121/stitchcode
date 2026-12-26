@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { History, Pencil, Pin, RotateCcw, Trash2 } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Download, History, Pencil, Pin, RotateCcw, Search, Trash2, Upload } from "lucide-react";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
-import { renderStyledSVG } from "../lib/style";
+import { DEFAULT_STYLE, renderStyledSVG } from "../lib/style";
+import { downloadBlob } from "../lib/qr";
 import {
   peekCachedThumbnail,
   setCachedThumbnail,
@@ -56,7 +57,8 @@ function HistoryThumb({
     let live = true;
     (async () => {
       try {
-        const svg = await renderStyledSVG(item.payload, { ...item.style, margin: 2 }, 128);
+        const mergedStyle = { ...DEFAULT_STYLE, ...item.style, margin: 2 };
+        const svg = await renderStyledSVG(item.payload, mergedStyle, 128);
         const clean = sanitizeSvg(svg);
         if (clean) setCachedThumbnail(sig, clean);
         if (live) setRendered({ sig, svg: clean });
@@ -99,6 +101,7 @@ export interface RecentBuildsProps {
   onRename: (id: string, nextLabel: string) => void;
   onRemove: (id: string) => void;
   onClearAll: () => void;
+  onImportHistory?: (items: HistoryItem[]) => void;
 }
 
 export function RecentBuilds({
@@ -108,13 +111,18 @@ export function RecentBuilds({
   onRename,
   onRemove,
   onClearAll,
+  onImportHistory,
 }: RecentBuildsProps) {
   const hasIntersectionObserver = typeof IntersectionObserver === "function";
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftLabel, setDraftLabel] = useState("");
+  const [query, setQuery] = useState("");
+  const [filterMode, setFilterMode] = useState<"all" | "pinned">("all");
+  const [, setNowTick] = useState(0);
   const [stripVisible, setStripVisible] = useState(!hasIntersectionObserver);
   const [visibleIds, setVisibleIds] = useState<ReadonlySet<string>>(() => new Set());
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const importFileRef = useRef<HTMLInputElement | null>(null);
   const stripRef = useRef<HTMLDivElement | null>(null);
   const visibleIdsRef = useRef<ReadonlySet<string>>(visibleIds);
   const skipBlurCommitRef = useRef(false);
@@ -126,6 +134,53 @@ export function RecentBuilds({
   const pendingFocusRef = useRef<PendingFocusTarget | null>(null);
 
   const hasHistory = history.length > 0;
+
+  /* Refresh relative timestamps every 60s so "just now" stays accurate */
+  useEffect(() => {
+    if (!hasHistory) return;
+    const id = window.setInterval(() => setNowTick((t) => t + 1), 60_000);
+    return () => window.clearInterval(id);
+  }, [hasHistory]);
+
+  const filteredHistory = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return history.filter((item) => {
+      if (filterMode === "pinned" && !item.pinned) return false;
+      if (!q) return true;
+      const lbl = getHistoryLabel(item).toLowerCase();
+      return (
+        lbl.includes(q) ||
+        item.payload.toLowerCase().includes(q) ||
+        item.type.toLowerCase().includes(q)
+      );
+    });
+  }, [history, query, filterMode]);
+
+  const scrollStripBy = (delta: number) => {
+    stripRef.current?.scrollBy?.({ left: delta, behavior: "smooth" });
+  };
+
+  const exportBackupJson = () => {
+    const blob = new Blob([JSON.stringify({ v: 1, exportedAt: new Date().toISOString(), items: history }, null, 2)], {
+      type: "application/json",
+    });
+    downloadBlob(blob, `stitchcode-builds-${new Date().toISOString().slice(0, 10)}.json`);
+  };
+
+  const handleImportFile = (file: File | undefined) => {
+    if (!file || !onImportHistory) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      try {
+        const parsed = JSON.parse(String(reader.result ?? ""));
+        const items = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.items) ? parsed.items : [];
+        if (items.length > 0) onImportHistory(items as HistoryItem[]);
+      } catch {
+        /* ignore malformed json */
+      }
+    };
+    reader.readAsText(file);
+  };
 
   useEffect(() => {
     visibleIdsRef.current = visibleIds;
@@ -309,37 +364,114 @@ export function RecentBuilds({
 
   return (
     <Reveal className="mt-10">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <h3
+          <h2
             ref={headingRef}
             tabIndex={-1}
             className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink"
           >
-            <History size={16} className="text-accent2" /> Recent builds
+            <History size={16} className="text-accent2" aria-hidden="true" /> Recent builds
             <span className="inline-flex h-6 min-w-[24px] items-center justify-center rounded-full border border-line bg-surface2 px-2 font-mono text-[10.5px] font-bold text-ink">
               {history.length}
             </span>
-          </h3>
+          </h2>
           {pinnedCount > 0 && (
-            <span className="inline-flex h-6 items-center gap-1.5 rounded-full border border-line bg-surface px-2.5 font-mono text-[10.5px] font-semibold text-ink-dim">
+            <button
+              type="button"
+              aria-pressed={filterMode === "pinned"}
+              onClick={() => setFilterMode((m) => (m === "pinned" ? "all" : "pinned"))}
+              className={`inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-full border px-2.5 font-mono text-[10.5px] font-semibold transition-colors ${
+                filterMode === "pinned"
+                  ? "border-ink bg-active-bg text-active-ink"
+                  : "border-line bg-surface text-ink-dim hover:border-ink"
+              }`}
+            >
               <span className="h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />
               {pinnedCount} pinned
-            </span>
+            </button>
           )}
         </div>
-        <Pill
-          variant="ghost"
-          className="px-3.5! py-1.5! text-[10.5px]!"
-          onClick={handleClearAll}
-        >
-          <Trash2 size={12} aria-hidden="true" />{" "}
-          {pinnedCount > 0 ? "Clear unpinned" : "Clear all"}
-        </Pill>
+        <div className="flex flex-wrap items-center gap-2">
+          {history.length > 2 && (
+            <div className="relative flex items-center">
+              <Search size={12} aria-hidden="true" className="pointer-events-none absolute left-2.5 text-ink-muted" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                aria-label="Search recent builds"
+                placeholder="Filter builds…"
+                className="h-8 w-36 rounded-full border-[1.5px] border-line bg-surface pl-7 pr-3 text-[11.5px] font-semibold text-ink placeholder:text-ink-muted focus:border-ink sm:w-44"
+              />
+            </div>
+          )}
+          <div className="hidden items-center gap-1 md:flex">
+            <button
+              type="button"
+              aria-label="Scroll recent builds left"
+              onClick={() => scrollStripBy(-280)}
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
+            >
+              <ChevronLeft size={14} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              aria-label="Scroll recent builds right"
+              onClick={() => scrollStripBy(280)}
+              className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-full border border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
+            >
+              <ChevronRight size={14} aria-hidden="true" />
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={exportBackupJson}
+            title="Export saved builds backup as JSON"
+            aria-label="Export builds JSON backup"
+            className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border border-line bg-surface px-2.5 font-mono text-[10px] font-bold uppercase text-ink-dim hover:border-ink hover:text-ink"
+          >
+            <Download size={11} aria-hidden="true" /> Backup
+          </button>
+          {onImportHistory && (
+            <>
+              <button
+                type="button"
+                onClick={() => importFileRef.current?.click()}
+                title="Import builds JSON backup"
+                aria-label="Import builds JSON backup"
+                className="inline-flex h-8 cursor-pointer items-center gap-1 rounded-full border border-line bg-surface px-2.5 font-mono text-[10px] font-bold uppercase text-ink-dim hover:border-ink hover:text-ink"
+              >
+                <Upload size={11} aria-hidden="true" /> Import
+              </button>
+              <input
+                ref={importFileRef}
+                id="history-import-file"
+                name="historyImportFile"
+                type="file"
+                accept="application/json,.json"
+                aria-label="Import builds JSON file"
+                className="hidden"
+                onChange={(e) => {
+                  handleImportFile(e.target.files?.[0]);
+                  e.target.value = "";
+                }}
+              />
+            </>
+          )}
+          <Pill
+            variant="ghost"
+            className="px-3.5! py-1.5! text-[10.5px]!"
+            onClick={handleClearAll}
+          >
+            <Trash2 size={12} aria-hidden="true" />{" "}
+            {pinnedCount > 0 ? "Clear unpinned" : "Clear all"}
+          </Pill>
+        </div>
       </div>
 
-      <div ref={stripRef} className="flex gap-4 overflow-x-auto pb-2">
-        {history.map((item) => {
+      <div ref={stripRef} className="flex gap-4 overflow-x-auto py-2">
+        {filteredHistory.map((item) => {
           const displayLabel = getHistoryLabel(item);
           const typeLabel = formatHistoryType(item.type);
           const isEditing = editingId === item.id;
@@ -424,7 +556,7 @@ export function RecentBuilds({
                         }
                       }}
                       aria-label={`Edit name for ${displayLabel} (${typeLabel})`}
-                      className="h-6 w-full rounded border-[1.5px] border-ink bg-surface px-1.5 text-[12.5px] font-bold text-ink focus:outline-hidden"
+                      className="h-6 w-full rounded border-[1.5px] border-ink bg-surface px-1.5 text-[12.5px] font-bold text-ink focus-visible:outline-2 focus-visible:outline-accent2"
                     />
                   ) : (
                     <>

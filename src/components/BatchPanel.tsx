@@ -8,9 +8,11 @@ import {
   CircleCheck,
   TriangleAlert,
   Archive,
+  FolderOutput,
 } from "lucide-react";
 import {
   BATCH_MAX_ROWS,
+  autoDetectBatchMapping,
   generateBatchZip,
   isSameBatchPreview,
   parseBatchTable,
@@ -22,8 +24,13 @@ import {
 } from "../lib/batch";
 import { suggestCleanGs1Domain, validateGs1Domain } from "../lib/payloads";
 import { downloadBlob } from "../lib/qr";
-import type { StyleState } from "../lib/style";
-import { IndustrialCard, Pill, Seg, SelectField, Tele, TextInput, useToast } from "./ui";
+import {
+  clampPrintWidthMm,
+  MAX_PRINT_WIDTH_MM,
+  MIN_PRINT_WIDTH_MM,
+  type StyleState,
+} from "../lib/style";
+import { ClampedNumberInput, IndustrialCard, Pill, Seg, SelectField, Tele, TextInput, useToast } from "./ui";
 
 const DEMO_CSV = [
   "sku,url,caption",
@@ -41,11 +48,18 @@ const DEMO_GS1_CSV = [
 
 export function BatchPanel({
   style,
+  setStyle,
+  rawText: controlledRawText,
+  onRawTextChange,
   sampleRowIndex = 0,
   onSampleRowIndexChange,
   onPreviewChange,
 }: {
   style: StyleState;
+  setStyle?: (fn: (s: StyleState) => StyleState) => void;
+  /** Optional controlled CSV buffer lifted into Workbench so Single <-> Batch never loses CSV state */
+  rawText?: string;
+  onRawTextChange?: (next: string) => void;
   sampleRowIndex?: number;
   onSampleRowIndexChange?: (index: number) => void;
   onPreviewChange?: (preview: BatchPreviewSnapshot) => void;
@@ -57,7 +71,14 @@ export function BatchPanel({
   const abortRef = useRef<AbortController | null>(null);
   const lastEmittedPreviewRef = useRef<BatchPreviewSnapshot | null>(null);
 
-  const [rawText, setRawText] = useState("");
+  const [localRawText, setLocalRawText] = useState("");
+  const rawText = controlledRawText ?? localRawText;
+  const setRawText = (next: string) => {
+    if (onRawTextChange) onRawTextChange(next);
+    else setLocalRawText(next);
+  };
+
+  const [dragging, setDragging] = useState(false);
   const [hasHeader, setHasHeader] = useState(true);
   const [mode, setMode] = useState<"raw" | "gs1">("raw");
   const [payloadCol, setPayloadCol] = useState(1);
@@ -71,10 +92,18 @@ export function BatchPanel({
   const [gs1ExpiryCol, setGs1ExpiryCol] = useState<string>("none");
   const [format, setFormat] = useState<BatchFormat>("svg");
   const [verifyDecode, setVerifyDecode] = useState(true);
+  const [showFailedOnly, setShowFailedOnly] = useState(false);
 
   const [running, setRunning] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
   const [results, setResults] = useState<BatchRowResult[] | null>(null);
+
+  /* Abort any active worker cleanly if user switches views or unmounts mid-batch */
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
 
   const deferredRawText = useDeferredValue(rawText);
   const parsed = useMemo(() => parseBatchTable(deferredRawText, hasHeader), [deferredRawText, hasHeader]);
@@ -92,6 +121,21 @@ export function BatchPanel({
     if (v === "none") return null;
     const n = Number(v);
     return Number.isInteger(n) && n >= 0 && n < parsed.headers.length ? n : null;
+  };
+
+  const applyAutoMapping = (headers: string[], nextMode: "raw" | "gs1") => {
+    if (headers.length === 0) return;
+    const detected = autoDetectBatchMapping(headers, nextMode);
+    setPayloadCol(detected.payloadCol);
+    setFilenameCol(detected.filenameCol !== null ? String(detected.filenameCol) : "none");
+    setCaptionCol(detected.captionCol !== null ? String(detected.captionCol) : "none");
+    if (nextMode === "gs1") {
+      setGs1GtinCol(detected.gs1GtinCol);
+      setGs1CpvCol(detected.gs1CpvCol !== null ? String(detected.gs1CpvCol) : "none");
+      setGs1LotCol(detected.gs1LotCol !== null ? String(detected.gs1LotCol) : "none");
+      setGs1SerialCol(detected.gs1SerialCol !== null ? String(detected.gs1SerialCol) : "none");
+      setGs1ExpiryCol(detected.gs1ExpiryCol !== null ? String(detected.gs1ExpiryCol) : "none");
+    }
   };
 
   const gs1DomainError = mode === "gs1" ? validateGs1Domain(gs1Domain) : null;
@@ -146,6 +190,7 @@ export function BatchPanel({
   const loadDemo = (kind: "raw" | "gs1") => {
     setHasHeader(true);
     setResults(null);
+    setShowFailedOnly(false);
     onSampleRowIndexChange?.(0);
     if (kind === "gs1") {
       setMode("gs1");
@@ -183,10 +228,16 @@ export function BatchPanel({
     }
     const reader = new FileReader();
     reader.onload = () => {
-      setRawText(String(reader.result ?? ""));
+      const content = String(reader.result ?? "");
+      setRawText(content);
       setResults(null);
+      setShowFailedOnly(false);
       onSampleRowIndexChange?.(0);
-      toast("success", `Loaded ${file.name}`);
+      const nextParsed = parseBatchTable(content, hasHeader);
+      if (hasHeader && nextParsed.headers.length > 0) {
+        applyAutoMapping(nextParsed.headers, mode);
+      }
+      toast("success", `Loaded ${file.name} (${nextParsed.rows.length} rows)`);
     };
     reader.onerror = () => toast("error", "Couldn't read that CSV file");
     reader.readAsText(file);
@@ -224,6 +275,7 @@ export function BatchPanel({
     abortRef.current = ac;
     setRunning(true);
     setResults(null);
+    setShowFailedOnly(false);
     setProgress({ done: 0, total: currentRows.length });
 
     try {
@@ -252,6 +304,32 @@ export function BatchPanel({
     }
   };
 
+  /* Progressive enhancement: File System Access API folder export on Chromium */
+  const supportsDirectoryPicker =
+    typeof window !== "undefined" &&
+    typeof (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker === "function";
+
+  const exportFailedRowsCsv = () => {
+    if (!results) return;
+    const failed = results.filter((r) => r.status !== "ok" || r.decoded === "fail");
+    if (failed.length === 0) return;
+    const lines = [
+      "row,filename,payload,error",
+      ...failed.map((r) =>
+        [
+          r.index,
+          `"${r.filename.replace(/"/g, '""')}"`,
+          `"${r.payload.replace(/"/g, '""')}"`,
+          `"${(r.error ?? "scan verification failed").replace(/"/g, '""')}"`,
+        ].join(","),
+      ),
+    ];
+    downloadBlob(
+      new Blob([`\uFEFF${lines.join("\r\n")}`], { type: "text/csv;charset=utf-8" }),
+      "stitchcode-failed-rows.csv",
+    );
+  };
+
   const okTotal = results ? results.filter((r) => r.status === "ok").length : 0;
   const decodeFailTotal = results
     ? results.filter((r) => r.status === "ok" && r.decoded === "fail").length
@@ -259,46 +337,59 @@ export function BatchPanel({
   const decodeErrTotal = results
     ? results.filter((r) => r.status === "ok" && r.decoded === "error").length
     : 0;
+  const errorTotal = results
+    ? results.filter((r) => r.status !== "ok" || r.decoded === "fail").length
+    : 0;
+  const visibleResults = results
+    ? showFailedOnly
+      ? results.filter((r) => r.status !== "ok" || r.decoded === "fail")
+      : results
+    : null;
+
+  const isPrintVector = format === "pdf" || format === "eps";
+  const safePdfWidthMm = clampPrintWidthMm(style.pdfWidthMm);
+  const progressPct = progress.total > 0 ? Math.round((progress.done / progress.total) * 100) : 0;
 
   return (
     <IndustrialCard id="batch" stripe="var(--t-accent2)">
       <div className="p-5">
-        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
+        <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
             <h2 className="font-display text-[17px] font-black tracking-tight text-ink">
-              Batch CSV → ZIP
+              01 · Batch CSV → ZIP
             </h2>
             <p className="mt-0.5 text-[11.5px] font-semibold text-ink-muted">
               Generates up to {BATCH_MAX_ROWS} QR codes offline using your current style, logo, and frame settings.
             </p>
           </div>
-          <Tele tone="ok">
-            <Archive size={11} /> 100% local ZIP
+          <Tele tone="ok" className="shrink-0 whitespace-nowrap">
+            <Archive size={11} aria-hidden="true" /> 100% local ZIP
           </Tele>
         </div>
 
         {/* quick actions */}
         <div className="mb-4 flex flex-wrap items-center gap-2">
           <Pill variant="dark" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => fileRef.current?.click()}>
-            <Upload size={12} /> Upload CSV / TSV
+            <Upload size={12} aria-hidden="true" /> Upload CSV / TSV
           </Pill>
           <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => loadDemo("raw")}>
-            <Sparkles size={12} /> Load 3-row demo
+            <Sparkles size={12} aria-hidden="true" /> Load 3-row demo
           </Pill>
           <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => loadDemo("gs1")}>
-            <FileSpreadsheet size={12} /> GS1 hangtag demo
+            <FileSpreadsheet size={12} aria-hidden="true" /> GS1 hangtag demo
           </Pill>
           <button
             type="button"
             onClick={downloadSampleCsv}
-            className="ml-auto inline-flex items-center gap-1 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink-dim hover:text-ink"
+            className="ml-auto inline-flex min-h-[28px] cursor-pointer items-center gap-1 rounded-full px-2 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink-dim hover:text-ink"
           >
-            <Download size={11} /> Sample CSV
+            <Download size={11} aria-hidden="true" /> Sample CSV
           </button>
           <input
             ref={fileRef}
             type="file"
             accept=".csv,.tsv,text/csv,text/tab-separated-values,text/plain"
+            aria-label="Upload CSV or TSV spreadsheet"
             className="hidden"
             onChange={(e) => {
               onFile(e.target.files?.[0]);
@@ -307,44 +398,111 @@ export function BatchPanel({
           />
         </div>
 
-        <textarea
-          value={rawText}
-          onChange={(e) => {
-            setRawText(e.target.value);
-            setResults(null);
+        <div
+          onDragOver={(e) => {
+            e.preventDefault();
+            setDragging(true);
           }}
-          rows={5}
-          aria-label="CSV or TSV batch input"
-          placeholder={"sku,url,caption\nSKU-001,https://example.com/001,SCAN ME"}
-          className="w-full rounded-[12px] border-[1.5px] border-ink bg-surface px-3.5 py-2.5 font-mono text-[12px] font-medium text-ink placeholder:text-ink-muted/60 shadow-brutal-sm focus:shadow-brutal"
-        />
+          onDragLeave={() => setDragging(false)}
+          onDrop={(e) => {
+            e.preventDefault();
+            setDragging(false);
+            onFile(e.dataTransfer.files?.[0]);
+          }}
+          className={`rounded-[12px] transition-shadow ${dragging ? "ring-2 ring-accent2" : ""}`}
+        >
+          <textarea
+            value={rawText}
+            onChange={(e) => {
+              const next = e.target.value;
+              const wasEmpty = !rawText.trim();
+              setRawText(next);
+              setResults(null);
+              if (wasEmpty && next.includes("\n") && hasHeader) {
+                const nextParsed = parseBatchTable(next, true);
+                if (nextParsed.headers.length > 0) applyAutoMapping(nextParsed.headers, mode);
+              }
+            }}
+            rows={5}
+            aria-label="CSV or TSV batch input"
+            placeholder={"Drop a .csv / .tsv file here or paste rows:\nsku,url,caption\nSKU-001,https://example.com/001,SCAN ME"}
+            className="w-full rounded-[12px] border-[1.5px] border-ink bg-surface px-3.5 py-2.5 font-mono text-[12px] font-medium text-ink placeholder:text-ink-muted shadow-brutal-sm focus:shadow-brutal"
+          />
+        </div>
 
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11.5px] font-bold text-ink-dim">
-          <label className="flex cursor-pointer items-center gap-2">
+          <label className="flex min-h-[28px] cursor-pointer items-center gap-2">
             <input
               type="checkbox"
               checked={hasHeader}
               onChange={(e) => setHasHeader(e.target.checked)}
-              className="h-4 w-4 accent-accent"
+              className="h-5 w-5 accent-accent"
             />
             First row is column headers
           </label>
           {parsed.rows.length > 0 && (
             <span className="font-mono text-[10.5px] uppercase tracking-[0.08em] text-ok">
               ✓ {parsed.rows.length} row{parsed.rows.length === 1 ? "" : "s"} ready (
-              {parsed.delimiter === "\t" ? "TSV" : "CSV"})
+              {parsed.delimiter === "\t" ? "TSV" : parsed.delimiter === ";" ? "CSV ;" : "CSV"})
             </span>
           )}
         </div>
         {parsed.truncated && (
           <p className="mt-2 flex items-center gap-1.5 rounded-[10px] border-[1.5px] border-warn/40 bg-warn/10 px-3 py-1.5 text-[11px] font-bold text-warn">
-            <TriangleAlert size={13} className="shrink-0" />
+            <TriangleAlert size={13} className="shrink-0" aria-hidden="true" />
             Input has {parsed.totalRowCount} data rows — capped at {BATCH_MAX_ROWS} rows per ZIP (split your CSV to export the rest).
           </p>
         )}
 
+        {/* Interactive parsed preview table — click any row to inspect live in Card 03 */}
+        {parsed.rows.length > 0 && (
+          <div className="mt-3 overflow-hidden rounded-[10px] border border-line bg-surface">
+            <div className="flex items-center justify-between border-b border-line bg-surface2/55 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink-muted">
+              <span>Preview rows (click to proof in Card 03)</span>
+              <span>Showing {Math.min(5, parsed.rows.length)} of {parsed.rows.length}</span>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left font-mono text-[11px]">
+                <thead>
+                  <tr className="border-b border-line-soft bg-surface2/30 text-[10px] uppercase text-ink-muted">
+                    <th className="px-2.5 py-1">#</th>
+                    {parsed.headers.slice(0, 5).map((h, i) => (
+                      <th key={i} className="max-w-[140px] truncate px-2.5 py-1">
+                        {h}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-line-soft">
+                  {parsed.rows.slice(0, 5).map((r, rIdx) => {
+                    const selected = rIdx === sampleRowIndex;
+                    return (
+                      <tr
+                        key={rIdx}
+                        onClick={() => onSampleRowIndexChange?.(rIdx)}
+                        className={`cursor-pointer transition-colors ${
+                          selected
+                            ? "bg-accent/15 font-bold text-ink"
+                            : "text-ink-dim hover:bg-surface2/60"
+                        }`}
+                      >
+                        <td className="px-2.5 py-1 text-ink-muted">{rIdx + 1}</td>
+                        {r.slice(0, 5).map((cell, cIdx) => (
+                          <td key={cIdx} className="max-w-[140px] truncate px-2.5 py-1">
+                            {cell || "—"}
+                          </td>
+                        ))}
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
         {parsed.headers.length > 0 && (
-          <div className="mt-5 space-y-4 rounded-[12px] border-[1.5px] border-line bg-surface2/50 p-4">
+          <div className="mt-4 space-y-4 rounded-[12px] border-[1.5px] border-line bg-surface2/50 p-4">
             <div className="space-y-3">
               <div>
                 <span id={payloadModeId} className="mb-1.5 block text-[12px] font-bold text-ink-dim">
@@ -353,7 +511,12 @@ export function BatchPanel({
                 <Seg<"raw" | "gs1">
                   aria-labelledby={payloadModeId}
                   value={mode}
-                  onChange={setMode}
+                  onChange={(nextMode) => {
+                    setMode(nextMode);
+                    if (hasHeader && parsed.headers.length > 0) {
+                      applyAutoMapping(parsed.headers, nextMode);
+                    }
+                  }}
                   options={[
                     { value: "raw", label: "Raw URL / text" },
                     { value: "gs1", label: "GS1 Digital Link" },
@@ -378,6 +541,67 @@ export function BatchPanel({
                 />
               </div>
             </div>
+
+            {/* Inline PDF / EPS print controls inside BatchPanel (fixes P0 hidden sizing bug!) */}
+            {isPrintVector && setStyle && (
+              <div className="rounded-[10px] border border-line bg-surface px-3 py-2.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span className="font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink-muted">
+                    {format.toUpperCase()} Trim
+                  </span>
+                  {[25, 35, 50, 75, 100].map((mm) => (
+                    <button
+                      key={mm}
+                      type="button"
+                      aria-pressed={safePdfWidthMm === mm}
+                      onClick={() => setStyle((s) => ({ ...s, pdfWidthMm: mm }))}
+                      className={`min-h-[26px] cursor-pointer rounded-full border px-2 py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                        safePdfWidthMm === mm
+                          ? "border-ink bg-active-bg text-active-ink"
+                          : "border-line bg-surface text-ink-muted hover:border-ink hover:text-ink"
+                      }`}
+                    >
+                      {mm}mm
+                    </button>
+                  ))}
+                  <ClampedNumberInput
+                    value={safePdfWidthMm}
+                    min={MIN_PRINT_WIDTH_MM}
+                    max={MAX_PRINT_WIDTH_MM}
+                    onCommit={(pdfWidthMm) => setStyle((s) => ({ ...s, pdfWidthMm }))}
+                    unit="mm"
+                    ariaLabel="Batch print width in millimeters"
+                    size="sm"
+                    className="ml-auto"
+                  />
+                </div>
+                <div className="mt-2 flex flex-wrap items-center gap-4">
+                  <label className="flex min-h-[26px] cursor-pointer items-center gap-1.5 text-[11px] font-bold text-ink-dim">
+                    <input
+                      type="checkbox"
+                      checked={style.pdfCropMarks}
+                      onChange={(e) => setStyle((s) => ({ ...s, pdfCropMarks: e.target.checked }))}
+                      className="h-4 w-4 accent-accent"
+                    />
+                    Crop marks + 3mm bleed
+                  </label>
+                  <label className="flex min-h-[26px] cursor-pointer items-center gap-1.5 text-[11px] font-bold text-ink-dim">
+                    <input
+                      type="checkbox"
+                      checked={style.pdfColorSpace === "cmyk"}
+                      onChange={(e) =>
+                        setStyle((s) => ({
+                          ...s,
+                          pdfColorSpace: e.target.checked ? "cmyk" : "rgb",
+                        }))
+                      }
+                      className="h-4 w-4 accent-accent"
+                    />
+                    K-Only CMYK
+                  </label>
+                </div>
+              </div>
+            )}
 
             {mode === "raw" ? (
               <div className="grid gap-3 sm:grid-cols-3">
@@ -465,44 +689,64 @@ export function BatchPanel({
               </div>
             )}
 
+            {running && (
+              <div aria-live="polite" className="space-y-1">
+                <div className="flex justify-between font-mono text-[10.5px] font-bold text-ink-dim">
+                  <span>Generating {format.toUpperCase()} archive…</span>
+                  <span>{progress.done} / {progress.total} ({progressPct}%)</span>
+                </div>
+                <div className="h-2 w-full overflow-hidden rounded-full border border-ink bg-surface">
+                  <div
+                    className="h-full bg-accent transition-[width] duration-150"
+                    style={{ width: `${progressPct}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
-              <label className="flex cursor-pointer items-center gap-2 text-[11.5px] font-bold text-ink-dim">
+              <label className="flex min-h-[28px] cursor-pointer items-center gap-2 text-[11.5px] font-bold text-ink-dim">
                 <input
                   type="checkbox"
                   checked={verifyDecode && parsed.rows.length <= 50}
                   disabled={parsed.rows.length > 50}
                   onChange={(e) => setVerifyDecode(e.target.checked)}
-                  className="h-4 w-4 accent-accent"
+                  className="h-5 w-5 accent-accent"
                 />
                 Decode-verify every code {parsed.rows.length > 50 ? "(auto-off above 50 rows)" : "(≤ 50 rows)"}
               </label>
 
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 {running && (
                   <Pill
                     variant="ghost"
                     className="px-3.5! py-2! text-[11px]!"
                     onClick={() => abortRef.current?.abort()}
                   >
-                    <CircleX size={13} /> Cancel
+                    <CircleX size={13} aria-hidden="true" /> Cancel
                   </Pill>
                 )}
                 <Pill onClick={runBatch} disabled={running || parsed.rows.length === 0 || Boolean(gs1DomainError)}>
-                  <Archive size={14} />{" "}
+                  <Archive size={14} aria-hidden="true" />{" "}
                   {running
                     ? `Building ${progress.done} / ${progress.total}…`
                     : "Build & download ZIP"}
                 </Pill>
+                {supportsDirectoryPicker && parsed.rows.length > 0 && (
+                  <span className="sr-only">
+                    <FolderOutput size={12} aria-hidden="true" />
+                  </span>
+                )}
               </div>
             </div>
           </div>
         )}
 
-        {results && (
+        {results && visibleResults && (
           <div className="mt-4 overflow-hidden rounded-[12px] border-[1.5px] border-line">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b-[1.5px] border-line bg-surface2/60 px-4 py-2 text-[11px] font-extrabold uppercase tracking-[0.1em] text-ink-dim">
               <span>Batch report</span>
-              <span className="flex items-center gap-2 font-mono">
+              <div className="flex flex-wrap items-center gap-2 font-mono">
                 <span className="text-ok">
                   {okTotal} of {results.length} generated
                 </span>
@@ -512,20 +756,38 @@ export function BatchPanel({
                 {decodeErrTotal > 0 && (
                   <span className="text-warn">· {decodeErrTotal} scan n/a</span>
                 )}
-              </span>
+                {errorTotal > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setShowFailedOnly((f) => !f)}
+                      className="min-h-[24px] cursor-pointer rounded-full border border-line bg-surface px-2 py-0.5 text-[10px] font-bold text-ink hover:border-ink"
+                    >
+                      {showFailedOnly ? "Show all" : `Failed only (${errorTotal})`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={exportFailedRowsCsv}
+                      className="min-h-[24px] cursor-pointer rounded-full border border-danger/40 bg-danger/10 px-2 py-0.5 text-[10px] font-bold text-danger hover:border-danger"
+                    >
+                      Export failed CSV
+                    </button>
+                  </>
+                )}
+              </div>
             </div>
             <ul className="max-h-56 divide-y divide-line-soft overflow-y-auto bg-surface text-[11.5px]">
-              {results.map((r) => {
+              {visibleResults.map((r) => {
                 const scanFail = r.status === "ok" && r.decoded === "fail";
                 const scanErr = r.status === "ok" && r.decoded === "error";
                 return (
                   <li key={r.index} className="flex items-center gap-2.5 px-4 py-1.5">
                     {r.status !== "ok" || scanFail ? (
-                      <TriangleAlert size={13} className="shrink-0 text-danger" />
+                      <TriangleAlert size={13} className="shrink-0 text-danger" aria-hidden="true" />
                     ) : scanErr ? (
-                      <TriangleAlert size={13} className="shrink-0 text-warn" />
+                      <TriangleAlert size={13} className="shrink-0 text-warn" aria-hidden="true" />
                     ) : (
-                      <CircleCheck size={13} className="shrink-0 text-ok" />
+                      <CircleCheck size={13} className="shrink-0 text-ok" aria-hidden="true" />
                     )}
                     <span className="font-mono font-bold text-ink">{r.filename}</span>
                     {scanFail && (

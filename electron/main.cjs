@@ -12,7 +12,7 @@
  * Fuses (runAsNode/nodeCliInspect off, ASAR integrity) are flipped by
  * electron-builder's `electronFuses` config in package.json.
  */
-const { app, BrowserWindow, Menu, net, protocol, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, nativeTheme, net, protocol, session, shell } = require('electron');
 const path = require('node:path');
 const { createAppProtocolHandler } = require('./appProtocol.cjs');
 const { createIsAppUrl, parseDevUrl } = require('./appUrl.cjs');
@@ -58,10 +58,20 @@ function minimalMenu() {
     {
       label: 'Edit',
       submenu: [
+        { role: 'undo' },
+        { role: 'redo' },
+        { type: 'separator' },
         { role: 'cut' },
         { role: 'copy' },
         { role: 'paste' },
         { role: 'selectAll' },
+      ],
+    },
+    {
+      label: 'Window',
+      submenu: [
+        { role: 'minimize' },
+        { role: 'close' },
       ],
     },
   ]);
@@ -80,9 +90,9 @@ function createWindow() {
       allowRunningInsecureContent: false,
       spellcheck: false,
     },
-    icon: path.join(__dirname, '../public/icons/icon.png'),
+    icon: path.join(__dirname, '../dist/icons/icon-512.png'),
     titleBarStyle: 'hiddenInset',
-    backgroundColor: '#ffffff',
+    backgroundColor: nativeTheme?.shouldUseDarkColors ? '#121316' : '#f0eedf',
   });
 
   /* No child windows. External https links open in the system browser. */
@@ -123,27 +133,32 @@ app.on('web-contents-created', (_event, contents) => {
 app.whenReady().then(() => {
   if (app.isPackaged) minimalMenu();
 
-  /* The studio needs no powerful APIs — deny every permission request */
+  /* The studio needs no powerful APIs — deny every permission request & check */
   session.defaultSession.setPermissionRequestHandler(
     (_webContents, _permission, callback) => callback(false),
   );
+  session.defaultSession.setPermissionCheckHandler?.(() => false);
 
   protocol.handle(
     'app',
     createAppProtocolHandler(DIST_ROOT, (fileUrl) => net.fetch(fileUrl)),
   );
 
-  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    callback({
-      responseHeaders: {
-        ...details.responseHeaders,
-        'Content-Security-Policy': [CSP],
-        'X-Content-Type-Options': ['nosniff'],
-        'X-Frame-Options': ['DENY'],
-        'Referrer-Policy': ['strict-origin-when-cross-origin'],
-      },
+  /* Enforce strict prod CSP headers on packaged/app:// builds; skip during Vite
+     HMR dev (`electron:dev`) so React Refresh & Vite client websocket work cleanly. */
+  if (!DEV_URL) {
+    session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+      callback({
+        responseHeaders: {
+          ...details.responseHeaders,
+          'Content-Security-Policy': [CSP],
+          'X-Content-Type-Options': ['nosniff'],
+          'X-Frame-Options': ['DENY'],
+          'Referrer-Policy': ['strict-origin-when-cross-origin'],
+        },
+      });
     });
-  });
+  }
 
   createWindow();
 

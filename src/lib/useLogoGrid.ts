@@ -65,7 +65,8 @@ export function useLogoGrid(
   const { scale, threshold, edge, bg, mode, ec, brightness, contrast, fade } = p;
 
   const missing = !logo || !matrix;
-  const invalid = !!logo && !logo.startsWith("data:") && !logo.startsWith("http");
+  // Strictly offline invariant: accept only local data: and blob: image URLs (never remote http/https)
+  const invalid = !!logo && !logo.startsWith("data:") && !logo.startsWith("blob:");
 
   // Render-phase resets: guarded by stable references, so they settle immediately.
   if (missing && state !== IDLE) setState(IDLE);

@@ -41,9 +41,10 @@ describe("PreviewPanel component", () => {
     const qrImg = screen.getByRole("img", { name: /Live QR code preview on white paper/i });
     expect(qrImg).toBeInTheDocument();
 
-    // Scan checks container exposes aria-live="polite"
-    const scanChecksHeading = screen.getByText("Scan checks");
-    expect(scanChecksHeading.closest("[aria-live='polite']")).not.toBeNull();
+    // Scoped SR-only verdict region exposes aria-live="polite" and collapsible Scan checks toggle is present
+    expect(screen.getByText("Scan checks")).toBeInTheDocument();
+    const liveRegion = document.querySelector("#preview [aria-live='polite'][aria-atomic='true']");
+    expect(liveRegion).not.toBeNull();
   });
 
   it("renders batch sample-row switcher and adapted footer when batchContext is provided", async () => {
@@ -309,10 +310,11 @@ describe("PreviewPanel component", () => {
         />
       </ToastProvider>,
     );
+    fireEvent.click(screen.getByText("Scan checks").closest("button")!);
     expect(screen.getByText(/48% of weakest correction block/i)).toBeInTheDocument();
   });
 
-  it("evaluates transparent background contrast against active substrate and shows Save PDF in Print Pro mode", () => {
+  it("evaluates transparent background contrast against active substrate and shows Save PDF, CMYK, and N-Up in Print Pro mode", () => {
     render(
       <ToastProvider>
         <PreviewPanel
@@ -328,9 +330,13 @@ describe("PreviewPanel component", () => {
         />
       </ToastProvider>,
     );
+    fireEvent.click(screen.getByText("Scan checks").closest("button")!);
     expect(screen.getByText(/Transparent export/i)).toBeInTheDocument();
     expect(screen.getByText(/Save PDF/i)).toBeInTheDocument();
     expect(screen.getByText(/Crop marks/i)).toBeInTheDocument();
+    expect(screen.getByText(/K-Only CMYK/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /N-up gang sheet/i })).toBeInTheDocument();
+    expect(screen.getByText(/ISO\/IEC 15415:2024/i)).toBeInTheDocument();
   });
 
   it("renders transparency checkerboard in preview viewport and loupe lens when transparentBg is enabled on white substrate", async () => {
@@ -448,8 +454,8 @@ describe("PreviewPanel component", () => {
     fireEvent.click(screen.getByRole("button", { name: /Save PDF/i }));
     await waitFor(() => expect(blobs).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: /Save EPS/i }));
+    await waitFor(() => expect(blobs).toHaveLength(2));
 
-    expect(blobs).toHaveLength(2);
     expect(blobs[0].type).toBe("application/pdf");
     expect(blobs[1].type).toBe("application/postscript");
     expect(await screen.findByText(/Vector EPS saved at 45 mm/i)).toBeInTheDocument();
@@ -480,7 +486,7 @@ describe("PreviewPanel component", () => {
     expect(previewCard).toHaveClass("flex", "flex-col");
 
     const wrapper = previewCard!.parentElement!;
-    expect(wrapper).toHaveClass("lg:sticky", "lg:top-[92px]");
+    expect(wrapper).toHaveClass("lg:sticky", "lg:top-[76px]");
     expect(wrapper).not.toHaveClass("sticky");
 
     const scrollBody = screen.getByTestId("preview-scroll-body");

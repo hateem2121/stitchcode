@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { motion, AnimatePresence } from "motion/react";
+import { m, AnimatePresence } from "motion/react";
 import { Plus, ShieldCheck, Ruler, Contrast, Aperture, Printer, BookOpen, Microscope } from "lucide-react";
 import { Reveal, Tele, Decode } from "./ui";
 import { sanitizeSvg } from "../lib/sanitizeSvg";
@@ -132,7 +132,7 @@ export function FAQ() {
                   className="flex w-full items-center justify-between gap-4 px-5 py-4 text-left"
                 >
                   <span className="text-[14px] font-black tracking-tight text-ink">{f.q}</span>
-                <motion.span
+                <m.span
                   animate={{ rotate: isOpen ? 45 : 0 }}
                   transition={{ type: "spring", stiffness: 400, damping: 25 }}
                   className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-[1.5px] ${
@@ -140,13 +140,14 @@ export function FAQ() {
                   }`}
                 >
                   <Plus size={14} />
-                </motion.span>
+                </m.span>
                 </button>
               </h3>
               <div
                 id={`faq-panel-${i}`}
                 role="region"
                 aria-labelledby={`faq-trigger-${i}`}
+                inert={!isOpen}
                 className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
                   isOpen ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
                 }`}
@@ -254,7 +255,7 @@ export function Anatomy() {
         id: "quiet",
         name: "Clear border",
         body: "The empty space around the code — at least four squares wide. It shows the camera exactly where the code begins and ends. Crowding it is the #1 reason codes fail.",
-        dot: { x: 0.5, y: p(1.5) },
+        dot: { x: 0.5, y: p(2.2) },
         ring: true,
       },
     ];
@@ -289,7 +290,7 @@ export function Anatomy() {
               {/* highlight region for the active part */}
               <AnimatePresence mode="wait">
                 {part.ring ? (
-                  <motion.span
+                  <m.span
                     key="ring"
                     initial={{ opacity: 0 }}
                     animate={{ opacity: 1 }}
@@ -298,7 +299,7 @@ export function Anatomy() {
                   />
                 ) : (
                   part.region && (
-                    <motion.span
+                    <m.span
                       key={part.id}
                       initial={{ opacity: 0, scale: 0.6 }}
                       animate={{ opacity: 1, scale: 1 }}
@@ -316,8 +317,8 @@ export function Anatomy() {
                 )}
               </AnimatePresence>
 
-              {/* hotspot dots */}
-              {parts.map((pt) => {
+              {/* high-contrast numbered hotspot pins visible on dense black/white modules */}
+              {parts.map((pt, idx) => {
                 const on = pt.id === active;
                 return (
                   <button
@@ -325,17 +326,15 @@ export function Anatomy() {
                     type="button"
                     onClick={() => setActive(pt.id)}
                     aria-pressed={on}
-                    aria-label={pt.name}
-                    className={`absolute z-10 h-6 w-6 -translate-x-1/2 -translate-y-1/2 rounded-full border-[1.5px] transition-[transform,color,background-color,border-color,box-shadow] duration-200 ${
+                    aria-label={`${idx + 1}. ${pt.name}`}
+                    className={`absolute z-10 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border-2 font-mono text-[10px] font-black transition-[transform,color,background-color,border-color,box-shadow] duration-200 ${
                       on
-                        ? "scale-125 border-ink bg-accent shadow-brutal-sm"
-                        : "border-bg bg-ink hover:scale-110 hover:bg-accent2"
+                        ? "scale-125 border-white bg-accent text-accent-ink shadow-[0_0_0_2px_#141412]"
+                        : "border-white bg-[#141412] text-white shadow-[0_1px_4px_rgba(0,0,0,0.45)] hover:scale-115 hover:bg-accent2"
                     }`}
                     style={{ left: `${pt.dot.x * 100}%`, top: `${pt.dot.y * 100}%` }}
                   >
-                    <span
-                      className={`absolute inset-[3px] rounded-full ${on ? "bg-accent-ink" : "bg-bg"}`}
-                    />
+                    <span aria-hidden="true">{idx + 1}</span>
                   </button>
                 );
               })}
@@ -358,12 +357,13 @@ export function Anatomy() {
                 }`}
               >
                 <button
+                  id={`anatomy-trigger-${pt.id}`}
                   type="button"
                   aria-expanded={on}
                   aria-pressed={on}
                   aria-controls={`anatomy-panel-${pt.id}`}
                   onClick={() => setActive(pt.id)}
-                  className="flex w-full items-center gap-3.5 px-4 py-3 text-left"
+                  className="flex w-full cursor-pointer items-center gap-3.5 px-4 py-3 text-left"
                 >
                   <span
                     className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full border-[1.5px] font-display text-[13px] font-black transition-colors ${
@@ -379,6 +379,8 @@ export function Anatomy() {
                 <div
                   id={`anatomy-panel-${pt.id}`}
                   role="region"
+                  aria-labelledby={`anatomy-trigger-${pt.id}`}
+                  inert={!on}
                   className={`grid transition-[grid-template-rows,opacity] duration-200 ease-out motion-reduce:transition-none ${
                     on ? "grid-rows-[1fr] opacity-100" : "grid-rows-[0fr] opacity-0"
                   }`}

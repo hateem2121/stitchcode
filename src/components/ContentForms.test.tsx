@@ -51,31 +51,47 @@ describe("ContentForms component", () => {
     expect(screen.getByPlaceholderText("Studio-Guest")).toBeInTheDocument();
   });
 
-  it("renders WiFi security radiogroup with three radio options and roving tabIndex", () => {
+  it("renders WiFi security radiogroup with four radio options (including WPA3) and roving tabIndex", () => {
     render(<StatefulWifiForm />);
 
     const group = screen.getByRole("radiogroup");
     expect(group).toBeInTheDocument();
 
     const radios = screen.getAllByRole("radio");
-    expect(radios).toHaveLength(3);
+    expect(radios).toHaveLength(4);
 
     const wpa = screen.getByRole("radio", { name: "WPA/WPA2" });
+    const wpa3 = screen.getByRole("radio", { name: "WPA3" });
     const wep = screen.getByRole("radio", { name: "WEP" });
     const open = screen.getByRole("radio", { name: "Open" });
 
     expect(wpa).toHaveAttribute("aria-checked", "true");
     expect(wpa).toHaveAttribute("tabindex", "0");
+    expect(wpa3).toHaveAttribute("aria-checked", "false");
+    expect(wpa3).toHaveAttribute("tabindex", "-1");
     expect(wep).toHaveAttribute("aria-checked", "false");
     expect(wep).toHaveAttribute("tabindex", "-1");
     expect(open).toHaveAttribute("aria-checked", "false");
     expect(open).toHaveAttribute("tabindex", "-1");
+
+    // Password starts masked and supports show/hide toggle
+    const passInput = screen.getByLabelText("Password") as HTMLInputElement;
+    expect(passInput.type).toBe("password");
+    fireEvent.click(screen.getByRole("button", { name: "Show Wi-Fi password" }));
+    expect(passInput.type).toBe("text");
+    fireEvent.click(screen.getByRole("button", { name: "Hide Wi-Fi password" }));
+    expect(passInput.type).toBe("password");
   });
 
   it("updates WiFi encryption on click and disables password when Open is active", () => {
     render(<StatefulWifiForm />);
 
     const passwordInput = screen.getByLabelText("Password");
+    expect(passwordInput).toBeEnabled();
+
+    const wpa3 = screen.getByRole("radio", { name: "WPA3" });
+    fireEvent.click(wpa3);
+    expect(wpa3).toHaveAttribute("aria-checked", "true");
     expect(passwordInput).toBeEnabled();
 
     const wep = screen.getByRole("radio", { name: "WEP" });
@@ -99,11 +115,17 @@ describe("ContentForms component", () => {
 
     const group = screen.getByRole("radiogroup");
     const wpa = screen.getByRole("radio", { name: "WPA/WPA2" });
+    const wpa3 = screen.getByRole("radio", { name: "WPA3" });
     const wep = screen.getByRole("radio", { name: "WEP" });
     const open = screen.getByRole("radio", { name: "Open" });
     const passwordInput = screen.getByLabelText("Password");
 
     wpa.focus();
+    fireEvent.keyDown(group, { key: "ArrowRight" });
+    expect(wpa3).toHaveAttribute("aria-checked", "true");
+    expect(wpa3).toHaveFocus();
+    expect(passwordInput).toBeEnabled();
+
     fireEvent.keyDown(group, { key: "ArrowRight" });
     expect(wep).toHaveAttribute("aria-checked", "true");
     expect(wep).toHaveFocus();

@@ -52,12 +52,27 @@ export interface QRRenderOptions {
  * Stitch mode erases nothing and needs no cap. Regions are nudged to an odd
  * width so they sit dead-centre.
  */
-export function logoRegionModules(codeSize: number, scale: number, safetyMax?: number): number {
-  // Hard ceiling: stay clear of the finder + separator areas (8 modules)
-  const maxSafeSize = Math.max(5, codeSize - 16);
-  let n = Math.max(5, Math.min(Math.round(codeSize * scale), maxSafeSize));
-  if (safetyMax !== undefined) n = Math.min(n, Math.max(5, safetyMax));
-  return n >= codeSize ? n : n % 2 === 0 ? n + 1 : n;
+export function logoRegionModules(
+  codeSize: number,
+  scale: number,
+  safetyMax?: number,
+  allowFullBleed = false,
+): number {
+  const safeScale = Number.isFinite(scale) ? Math.max(0.1, Math.min(1, scale)) : 0.34;
+  // Stitch mode repaints the complete QR lattice on top and funcMask protects
+  // all functional patterns, so it safely scales full-bleed up to codeSize.
+  // Inlay mode stays clear of the finder + separator areas (8 modules each side).
+  const maxSafeSize = allowFullBleed ? codeSize : Math.max(5, codeSize - 16);
+  let n = Math.max(5, Math.min(Math.round(codeSize * safeScale), maxSafeSize));
+  if (safetyMax !== undefined) {
+    const cap = Math.max(5, Math.floor(safetyMax));
+    n = Math.min(n, cap);
+    if (n % 2 === 0) {
+      return n + 1 <= cap ? n + 1 : Math.max(5, n - 1);
+    }
+    return n;
+  }
+  return n >= codeSize ? codeSize : n % 2 === 0 ? n + 1 : n;
 }
 
 /** How the mark's tones are reduced to modules. */
@@ -167,6 +182,11 @@ function loadLogoRgba(
   return promise;
 }
 
+function srgbLuma(hex: string): number {
+  const [r, g, b] = hexToRgb(hex);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255;
+}
+
 /**
  * Pure binarisation pass over an N×N RGBA pixel buffer. Does not mutate `data`.
  */
@@ -181,8 +201,9 @@ export function binarizeLogoRgba(
   const brightness = opts.brightness ?? 1;
   const contrast = opts.contrast ?? 1;
   const fade = Math.min(0.95, Math.max(0, opts.fade ?? 0));
-  /* luminance of the stock the image is composited onto — the wash target */
-  const washTarget = bg === "transparent" ? 1 : luminance(bg);
+  /* perceptual sRGB luma of the stock — matches pixel luma space so Fade on Kraft
+     washes smoothly toward Kraft instead of darkening white pixels */
+  const washTarget = bg === "transparent" ? 1 : srgbLuma(bg);
 
   const lum = new Float32Array(N * N);
   for (let i = 0; i < N * N; i++) {
@@ -289,7 +310,10 @@ const EC_TO_ECC: Record<ECLevel, qrcodegen.QrCode.Ecc> = {
  * block structure needed by the logo safety gate.
  */
 export function createMatrix(text: string, ec: ECLevel): QRMatrix {
-  const qr = qrcodegen.QrCode.encodeText(text, EC_TO_ECC[ec]);
+  const segs = qrcodegen.QrSegment.makeSegments(text);
+  // Keep boostEcl=false so the encoded EC matches the user's selected level and
+  // qrSafety.ts Reed-Solomon block math stays 100% consistent with the symbol.
+  const qr = qrcodegen.QrCode.encodeSegments(segs, EC_TO_ECC[ec], 1, 40, -1, false);
   const size = qr.size;
   const data = new Uint8Array(size * size);
   for (let y = 0; y < size; y++) {
@@ -1230,7 +1254,11 @@ function frameSVG(o: QRRenderOptions, layout: LayoutMetrics): string {
 export function renderSVG(m: QRMatrix, o: QRRenderOptions, px = 560): string {
   const plan = buildDrawPlan(m, o);
   const { layout } = plan;
-  const crisp = o.dotStyle === "square" ? ` shape-rendering="crispEdges"` : "";
+  const hasCurvesOrFrame =
+    o.dotStyle !== "square" ||
+    o.cornerStyle !== "square" ||
+    (o.frameStyle !== undefined && o.frameStyle !== "none");
+  const crisp = hasCurvesOrFrame ? "" : ` shape-rendering="crispEdges"`;
   const parts: string[] = [];
   let batchFill: string | null = null;
   let batchCmds: string[] = [];
@@ -1316,8 +1344,9 @@ export async function renderCanvas(
   canvas.width = px;
   canvas.height = outH;
   const ctx = opts?.willReadFrequently
-    ? canvas.getContext("2d", { willReadFrequently: true })!
-    : canvas.getContext("2d")!;
+    ? canvas.getContext("2d", { willReadFrequently: true })
+    : canvas.getContext("2d");
+  if (!ctx) throw new Error("Canvas 2D context unavailable");
 
   let currentFill: string | null = null;
   let pathOpen = false;

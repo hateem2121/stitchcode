@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { defineConfig, type Plugin, type ResolvedConfig } from "vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
@@ -6,9 +7,12 @@ import tailwindcss from "@tailwindcss/vite";
 import {
   DEFAULT_SITE_URL,
   buildAiManifestLinks,
+  buildArdJson,
+  buildArdLink,
   buildJsonLdGraph,
   buildLlmsFullTxt,
   buildLlmsTxt,
+  buildRobotsTxt,
   buildSitemapXml,
   normalizeSiteUrl,
   serializeJsonLd,
@@ -30,26 +34,33 @@ function serviceWorkerVersionPlugin(): Plugin {
       template = readFileSync("./scripts/sw.template.js", "utf8");
     },
     generateBundle(_options, bundle) {
+      const assetNames = Object.keys(bundle)
+        .filter(
+          (name) =>
+            name !== "sw.js" &&
+            (/\.(js|css|wasm)$/i.test(name) ||
+              /(?:^|\/)(?:inter-latin-wght|jetbrains-mono-latin-\d+)-normal-[^/]+\.woff2$/i.test(
+                name,
+              )),
+        )
+        .sort();
+      const buildHash = createHash("sha256")
+        .update(version)
+        .update("\n")
+        .update(assetNames.join("\n"))
+        .digest("hex")
+        .slice(0, 8);
       const precache = [
         "./",
         "./index.html",
         "./manifest.webmanifest",
-        ...Object.keys(bundle)
-          .filter(
-            (name) =>
-              name !== "sw.js" &&
-              (/\.(js|css|wasm)$/i.test(name) ||
-                /(?:^|\/)(?:inter-latin-wght|jetbrains-mono-latin-\d+)-normal-[^/]+\.woff2$/i.test(
-                  name,
-                )),
-          )
-          .map((name) => `./${name}`),
+        ...assetNames.map((name) => `./${name}`),
       ];
       this.emitFile({
         type: "asset",
         fileName: "sw.js",
         source: template
-          .replace("__SW_VERSION__", `v${version}`)
+          .replace("__SW_VERSION__", `v${version}-${buildHash}`)
           .replace("__PRECACHE_ASSETS__", JSON.stringify(precache)),
       });
     },
@@ -96,8 +107,14 @@ function seoMetadataPlugin(): Plugin {
         attrs: { ...attrs },
         injectTo: "head" as const,
       }));
+      const ardLink = {
+        tag: "link",
+        attrs: { ...buildArdLink() },
+        injectTo: "head" as const,
+      };
       return [
         ...aiManifestLinks,
+        ardLink,
         {
           tag: "script",
           attrs: { type: "application/ld+json" },
@@ -111,6 +128,16 @@ function seoMetadataPlugin(): Plugin {
         type: "asset",
         fileName: "sitemap.xml",
         source: buildSitemapXml(siteUrl, undefined, buildDate),
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: "robots.txt",
+        source: buildRobotsTxt(siteUrl),
+      });
+      this.emitFile({
+        type: "asset",
+        fileName: ".well-known/ard.json",
+        source: buildArdJson(version, siteUrl),
       });
       this.emitFile({
         type: "asset",

@@ -1,5 +1,6 @@
-# RUN STITCHCODE — everything here is friendly to crawlers
+# RUN STITCHCODE — everything here is friendly to crawlers and AI agents
 User-agent: *
 Allow: /
 
 Sitemap: https://run-apparel.github.io/stitchcode/sitemap.xml
+Agentmap: https://run-apparel.github.io/stitchcode/.well-known/ard.json

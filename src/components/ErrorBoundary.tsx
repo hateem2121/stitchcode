@@ -47,9 +47,9 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
                   <AlertTriangle size={18} aria-hidden="true" />
                 </span>
                 <div>
-                  <h2 className="font-display text-[20px] font-black tracking-tight text-ink">
+                  <h1 className="font-display text-[20px] font-black tracking-tight text-ink">
                     Something went wrong in the studio
-                  </h2>
+                  </h1>
                   <p className="mt-1.5 text-[14px] font-medium leading-relaxed text-ink-dim">
                     An unexpected error stopped the QR studio from loading. Your saved builds are
                     safe on this device.

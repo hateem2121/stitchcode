@@ -214,6 +214,7 @@ async function runVectorBatch(
           entryBytes = renderPDF(matrix, exportOpts, {
             widthMm: rowStyle.pdfWidthMm,
             cropMarks: rowStyle.pdfCropMarks,
+            colorSpace: rowStyle.pdfColorSpace,
             compressStream: zlibSync,
           });
         } else {
@@ -221,6 +222,7 @@ async function runVectorBatch(
           entryBytes = renderEPS(matrix, exportOpts, {
             widthMm: rowStyle.pdfWidthMm,
             cropMarks: rowStyle.pdfCropMarks,
+            colorSpace: rowStyle.pdfColorSpace,
           });
         }
       } catch (err) {

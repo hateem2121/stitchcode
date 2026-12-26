@@ -10,6 +10,7 @@ import * as pdfMod from "./pdf";
 import type { BatchZipWorkerRequest, BatchZipWorkerResponse } from "./batchZip.worker";
 import {
   BATCH_MAX_ROWS,
+  autoDetectBatchMapping,
   isSameBatchPreview,
   parseBatchTable,
   resolveRowPayload,
@@ -50,6 +51,37 @@ describe("batch.ts", () => {
     const parsedTsv = parseBatchTable(tsv, true);
     expect(parsedTsv.delimiter).toBe("\t");
     expect(parsedTsv.rows).toHaveLength(2);
+
+    // TSV with empty leading/trailing cells must NOT lose tab delimiters via .trim()
+    const tsvEmptyEdges = "\turl\tcaption\n\thttps://example.com/1\t\nSKU2\thttps://example.com/2\tBUY";
+    const parsedEmptyEdges = parseBatchTable(tsvEmptyEdges, true);
+    expect(parsedEmptyEdges.delimiter).toBe("\t");
+    expect(parsedEmptyEdges.headers).toEqual(["Column 1", "url", "caption"]);
+    expect(parsedEmptyEdges.rows[0]).toEqual(["", "https://example.com/1", ""]);
+
+    // European semicolon-delimited CSV auto-detection
+    const semiCsv = "sku;url;caption\nTEE-1;https://example.com/1;SCAN ME";
+    const parsedSemi = parseBatchTable(semiCsv, true);
+    expect(parsedSemi.delimiter).toBe(";");
+    expect(parsedSemi.rows).toEqual([["TEE-1", "https://example.com/1", "SCAN ME"]]);
+  });
+
+  it("auto-detects batch column mappings for raw and GS1 headers", () => {
+    const rawMap = autoDetectBatchMapping(["SKU_ID", "Destination URL", "CTA Label"], "raw");
+    expect(rawMap.payloadCol).toBe(1);
+    expect(rawMap.filenameCol).toBe(0);
+    expect(rawMap.captionCol).toBe(2);
+
+    const gs1Map = autoDetectBatchMapping(
+      ["EAN_GTIN", "Variant", "Batch_Lot", "Serial", "Exp_Date", "Caption"],
+      "gs1",
+    );
+    expect(gs1Map.gs1GtinCol).toBe(0);
+    expect(gs1Map.gs1CpvCol).toBe(1);
+    expect(gs1Map.gs1LotCol).toBe(2);
+    expect(gs1Map.gs1SerialCol).toBe(3);
+    expect(gs1Map.gs1ExpiryCol).toBe(4);
+    expect(gs1Map.captionCol).toBe(5);
   });
 
   it("handles embedded newlines, empty/whitespace lines, hasHeader=false, and overflow edge cases past BATCH_MAX_ROWS", () => {
@@ -152,6 +184,10 @@ describe("batch.ts", () => {
     expect(sanitizeFilename("   ...   ", 3)).toBe("qr-003");
     expect(sanitizeFilename("SKU\u0000 01/A", 2)).toBe("SKU-01-A");
     expect(sanitizeFilename("CON", 4)).not.toMatch(/^con$/i);
+    expect(sanitizeFilename("COM0", 5)).not.toMatch(/^com0$/i);
+    expect(sanitizeFilename("LPT0", 6)).not.toMatch(/^lpt0$/i);
+    expect(sanitizeFilename("hangtag.svg", 7)).toBe("hangtag");
+    expect(sanitizeFilename("hangtag.pdf", 8)).toBe("hangtag");
 
     const rows = [
       ["tag", "https://example.com/1"],
@@ -159,6 +195,7 @@ describe("batch.ts", () => {
       ["tag-2", "https://example.com/3"],
       ["Tag", "https://example.com/4"],
       ["../../evil", "=CMD|' /C calc'!A0"],
+      ["leading-space", " =HYPERLINK(\"http://evil\")"],
     ];
     const mapping: BatchMapping = {
       mode: "raw",
@@ -172,13 +209,15 @@ describe("batch.ts", () => {
     });
     const names = results.map((r) => r.filename);
     // Every emitted filename must be unique case-insensitively — no silent overwrite!
-    expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(5);
+    expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(6);
     const entries = unzipSync(zip);
-    // 5 SVGs + manifest.csv = 6 entries
-    expect(Object.keys(entries)).toHaveLength(6);
-    // Manifest escapes formula-leading CSV payload cells so Excel cannot execute them
+    // 6 SVGs + manifest.csv = 7 entries
+    expect(Object.keys(entries)).toHaveLength(7);
+    // Manifest starts with UTF-8 BOM (EF BB BF) for Excel and escapes formula-leading CSV cells
+    expect(Array.from(entries["manifest.csv"].subarray(0, 3))).toEqual([0xef, 0xbb, 0xbf]);
     const manifest = strFromU8(entries["manifest.csv"]);
     expect(manifest).toContain(`"'=CMD|' /C calc'!A0"`);
+    expect(manifest).toContain(`"'=HYPERLINK`);
   });
 
   it("isolates invalid/over-capacity rows without aborting valid rows and outputs valid PDF/SVG ZIP", async () => {

@@ -6,8 +6,21 @@ import "@fontsource/jetbrains-mono/latin-700.css";
 import "./index.css";
 import App from "./App.tsx";
 import { applyTheme, getInitialTheme } from "./lib/themes";
+import { registerWebMcpTools } from "./lib/webmcp";
 
 applyTheme(getInitialTheme());
+
+/* Electron macOS hiddenInset window-controls padding & drag region */
+if (
+  typeof navigator !== "undefined" &&
+  /\bElectron\b/i.test(navigator.userAgent) &&
+  /Mac/i.test(navigator.platform || navigator.userAgent)
+) {
+  document.body.classList.add("electron-mac");
+}
+
+/* Progressive-enhancement 2026 WebMCP local agent tools (zero-network) */
+registerWebMcpTools();
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
@@ -15,9 +28,13 @@ ReactDOM.createRoot(document.getElementById("root")!).render(
   </React.StrictMode>,
 );
 
-/* Offline-first: register the service worker in production builds only.
-   The relative path keeps it working on Pages, custom domains and zips. */
-if (import.meta.env.PROD && "serviceWorker" in navigator) {
+/* Offline-first: register the service worker in web production builds only
+   (skip inside Electron's packaged `app:` custom scheme). */
+if (
+  import.meta.env.PROD &&
+  "serviceWorker" in navigator &&
+  window.location.protocol !== "app:"
+) {
   window.addEventListener("load", () => {
     navigator.serviceWorker
       .register("./sw.js", { updateViaCache: "none" })

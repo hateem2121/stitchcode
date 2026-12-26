@@ -18,11 +18,13 @@ export function isVectorBatchFormat(format: BatchFormat): format is VectorBatchF
 
 export const PROGRESS_THROTTLE_MS = 55;
 
-const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\..*)?$/i;
+const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[0-9]|lpt[0-9])(\..*)?$/i;
+const REDUNDANT_EXPORT_EXT = /\.(svg|png|pdf|eps)$/i;
 
-/** Strips path traversal, control characters, Windows reserved names, and unsafe symbols. */
+/** Strips path traversal, control characters, redundant export extensions, Windows reserved names, and unsafe symbols. */
 export function sanitizeFilename(raw: string, fallbackIndex: number): string {
-  const clean = sanitizeText(raw)
+  const stripped = sanitizeText(raw).trim().replace(REDUNDANT_EXPORT_EXT, "");
+  const clean = stripped
     .replace(/\.{2,}/g, "")
     .replace(/[^a-zA-Z0-9._-]+/g, "-")
     .replace(/^[._-]+|[._-]+$/g, "")
@@ -31,9 +33,13 @@ export function sanitizeFilename(raw: string, fallbackIndex: number): string {
   return WINDOWS_RESERVED.test(clean) ? `qr-${clean}` : clean;
 }
 
-/** Escapes a CSV cell and neutralises spreadsheet formula prefixes (`= + - @`). */
+/** Escapes a CSV cell and neutralises spreadsheet formula prefixes (`= + - @`), including after leading whitespace or newlines. */
 export function csvCell(value: string): string {
-  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  const trimmedStart = value.trimStart();
+  const hasLeadingFormula = /^[=+\-@\t\r]/.test(value) || /^[=+\-@]/.test(trimmedStart);
+  const safe = hasLeadingFormula
+    ? `'${trimmedStart.length < value.length && /^[=+\-@]/.test(trimmedStart) ? trimmedStart : value}`
+    : value;
   if (/[",\r\n']/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
   return safe;
 }
@@ -58,6 +64,32 @@ export interface BatchRowResult {
   status: "ok" | "error";
   decoded?: "pass" | "fail" | "error" | "skipped";
   error?: string;
+}
+
+export interface BatchPreviewSnapshot {
+  hasRows: boolean;
+  rowIndex: number;
+  totalRows: number;
+  filename: string;
+  payload: string;
+  captionOverride: string;
+  error: string | null;
+}
+
+export function isSameBatchPreview(
+  a: BatchPreviewSnapshot,
+  b: BatchPreviewSnapshot,
+): boolean {
+  return (
+    a === b ||
+    (a.hasRows === b.hasRows &&
+      a.rowIndex === b.rowIndex &&
+      a.totalRows === b.totalRows &&
+      a.filename === b.filename &&
+      a.payload === b.payload &&
+      a.captionOverride === b.captionOverride &&
+      a.error === b.error)
+  );
 }
 
 export function resolveRowPayload(
@@ -109,5 +141,5 @@ export function buildManifestCsv(results: BatchRowResult[]): string {
       ].join(","),
     ),
   ];
-  return manifestLines.join("\r\n");
+  return `\uFEFF${manifestLines.join("\r\n")}`;
 }

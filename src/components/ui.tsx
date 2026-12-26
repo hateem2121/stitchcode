@@ -11,55 +11,122 @@ import {
   type Ref,
 } from "react";
 import { createPortal } from "react-dom";
-import { motion, AnimatePresence, type HTMLMotionProps } from "motion/react";
+import { m, AnimatePresence, type HTMLMotionProps } from "motion/react";
 import { Select as RadixSelect, Tooltip as RadixTooltip } from "radix-ui";
 import { Check, ChevronDown, Info, TriangleAlert, CircleCheck, X } from "lucide-react";
 import { normalizeHexColor } from "../lib/qr";
 import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
 
 /* ------------------------------------------------------------------ */
-/* Toasts                                                              */
+/* Toasts — wrapped copy, dismiss button, pause-on-hover, alert role   */
 /* ------------------------------------------------------------------ */
 type ToastKind = "success" | "error" | "info";
 interface Toast {
   id: number;
   kind: ToastKind;
   msg: string;
+  action?: { label: string; onClick: () => void };
 }
-const ToastCtx = createContext<(kind: ToastKind, msg: string) => void>(() => {});
+type ToastFn = (kind: ToastKind, msg: string, action?: { label: string; onClick: () => void }) => void;
+const ToastCtx = createContext<ToastFn>(() => {});
 export const useToast = () => useContext(ToastCtx);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
   const idRef = useRef(0);
-  const push = useCallback((kind: ToastKind, msg: string) => {
-    const id = ++idRef.current;
-    setToasts((t) => [...t.slice(-3), { id, kind, msg }]);
-    window.setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 3200);
+  const timersRef = useRef<Map<number, number>>(new Map());
+
+  const dismiss = useCallback((id: number) => {
+    const timer = timersRef.current.get(id);
+    if (timer !== undefined) {
+      window.clearTimeout(timer);
+      timersRef.current.delete(id);
+    }
+    setToasts((t) => t.filter((x) => x.id !== id));
   }, []);
+
+  const scheduleDismiss = useCallback(
+    (id: number, ms: number) => {
+      const existing = timersRef.current.get(id);
+      if (existing !== undefined) window.clearTimeout(existing);
+      timersRef.current.set(
+        id,
+        window.setTimeout(() => {
+          timersRef.current.delete(id);
+          setToasts((t) => t.filter((x) => x.id !== id));
+        }, ms),
+      );
+    },
+    [],
+  );
+
+  const push = useCallback<ToastFn>(
+    (kind, msg, action) => {
+      const id = ++idRef.current;
+      const duration = kind === "error" || msg.length > 56 || action ? 5500 : 3400;
+      setToasts((t) => [...t.slice(-3), { id, kind, msg, action }]);
+      scheduleDismiss(id, duration);
+    },
+    [scheduleDismiss],
+  );
+
+  useEffect(() => {
+    const map = timersRef.current;
+    return () => {
+      for (const timer of map.values()) window.clearTimeout(timer);
+      map.clear();
+    };
+  }, []);
+
   return (
     <ToastCtx value={push}>
       {children}
       <div
         role="status"
         aria-live="polite"
-        className="pointer-events-none fixed bottom-5 left-1/2 z-90 flex w-[min(92vw,420px)] -translate-x-1/2 flex-col gap-2"
+        className="pointer-events-none fixed bottom-5 left-1/2 z-90 flex w-[min(92vw,460px)] -translate-x-1/2 flex-col gap-2"
       >
         <AnimatePresence>
           {toasts.map((t) => (
-            <motion.div
+            <m.div
               key={t.id}
-              initial={{ opacity: 0, y: 16, scale: 0.95 }}
+              role={t.kind === "error" ? "alert" : undefined}
+              initial={{ opacity: 0, y: 16, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8, scale: 0.96 }}
               transition={{ type: "spring", stiffness: 420, damping: 28 }}
-              className="pointer-events-auto flex items-center gap-2.5 rounded-full border-[1.5px] border-ink bg-ink px-4 py-2.5 text-[12.5px] font-bold text-bg shadow-brutal-accent"
+              onMouseEnter={() => {
+                const timer = timersRef.current.get(t.id);
+                if (timer !== undefined) window.clearTimeout(timer);
+              }}
+              onMouseLeave={() => scheduleDismiss(t.id, 2600)}
+              className="pointer-events-auto flex items-start gap-2.5 rounded-[14px] border-[1.5px] border-chrome-border bg-chrome px-4 py-2.5 text-[12.5px] font-bold leading-snug text-chrome-ink shadow-brutal-accent"
             >
-              {t.kind === "success" && <CircleCheck size={15} className="shrink-0 text-ok-inv" />}
-              {t.kind === "error" && <TriangleAlert size={15} className="shrink-0 text-danger-inv" />}
-              {t.kind === "info" && <Info size={15} className="shrink-0 text-info-inv" />}
-              <span className="truncate">{t.msg}</span>
-            </motion.div>
+              {t.kind === "success" && <CircleCheck size={15} className="mt-0.5 shrink-0 text-ok-inv" aria-hidden="true" />}
+              {t.kind === "error" && <TriangleAlert size={15} className="mt-0.5 shrink-0 text-danger-inv" aria-hidden="true" />}
+              {t.kind === "info" && <Info size={15} className="mt-0.5 shrink-0 text-info-inv" aria-hidden="true" />}
+              <span className="min-w-0 flex-1 break-words">{t.msg}</span>
+              {t.action && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    t.action?.onClick();
+                    dismiss(t.id);
+                  }}
+                  className="shrink-0 cursor-pointer rounded-full border border-chrome-border bg-accent px-2.5 py-0.5 font-mono text-[10px] font-extrabold uppercase tracking-[0.08em] text-accent-ink hover:brightness-95"
+                >
+                  {t.action.label}
+                </button>
+              )}
+              <button
+                type="button"
+                aria-label="Dismiss notification"
+                onClick={() => dismiss(t.id)}
+                className="-mr-1 inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full text-chrome-muted transition-colors hover:bg-white/10 hover:text-chrome-ink"
+              >
+                <X size={13} aria-hidden="true" />
+              </button>
+            </m.div>
           ))}
         </AnimatePresence>
       </div>
@@ -179,11 +246,11 @@ export function Pill({
     "inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-[13px] font-extrabold uppercase tracking-[0.08em] border-[1.5px] border-ink transition-colors select-none";
   const variants = {
     primary: "bg-accent text-accent-ink shadow-brutal",
-    dark: "bg-ink text-bg shadow-brutal-accent",
+    dark: "bg-active-bg text-active-ink shadow-brutal-accent",
     ghost: "bg-surface text-ink shadow-brutal-sm",
   }[variant];
   return (
-    <motion.button
+    <m.button
       {...rest}
       ref={ref}
       type={type}
@@ -196,7 +263,7 @@ export function Pill({
       } ${className}`}
     >
       {children}
-    </motion.button>
+    </m.button>
   );
 }
 
@@ -361,7 +428,6 @@ export function Seg<T extends string>({
   onChange: (v: T) => void;
   className?: string;
 } & SegLabelProps) {
-  const gid = useId();
   const btns = useRef<Array<HTMLButtonElement | null>>([]);
 
   /* WAI-ARIA radio pattern: roving focus + arrow-key cycling */
@@ -412,14 +478,13 @@ export function Seg<T extends string>({
                 ? "flex-auto px-2 text-[10.5px]"
                 : "flex-1 px-2 text-[11px]"
             } ${
-              active ? "text-bg" : "text-ink-dim hover:text-ink"
+              active ? "text-active-ink" : "text-ink-dim hover:text-ink"
             }`}
           >
             {active && (
-              <motion.span
-                layoutId={`seg-pill-${gid}`}
-                className="absolute inset-0 rounded-full bg-ink"
-                transition={{ type: "spring", stiffness: 500, damping: 32 }}
+              <span
+                aria-hidden="true"
+                className="absolute inset-0 rounded-full bg-active-bg transition-colors"
               />
             )}
             <span className="relative z-10 flex items-center justify-center gap-1 text-center">{o.label}</span>
@@ -452,11 +517,12 @@ export function SliderRow({
   format?: (v: number) => string;
   tip?: string;
 }) {
+  const sliderId = useId();
   return (
     <div>
       <div className="mb-1.5 flex items-center justify-between gap-2">
         <span className="flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
-          {label}
+          <label htmlFor={sliderId}>{label}</label>
           {tip && <Tip text={tip} label={label} />}
         </span>
         <span className="rounded-[5px] border border-line bg-surface2 px-1.5 py-[1px] font-mono text-[11px] font-bold text-ink">
@@ -464,8 +530,11 @@ export function SliderRow({
         </span>
       </div>
       <input
+        id={sliderId}
+        name={sliderId}
         type="range"
         aria-label={label}
+        aria-valuetext={format ? format(value) : String(value)}
         min={min}
         max={max}
         step={step}
@@ -486,13 +555,16 @@ export function ColorField({
   onChange,
   headerRight,
   disabled = false,
+  placeholder = "#1c1c1a",
 }: {
   label: string;
   value: string;
   onChange: (v: string) => void;
   headerRight?: ReactNode;
   disabled?: boolean;
+  placeholder?: string;
 }) {
+  const inputId = useId();
   const [text, setText] = useState(value);
   // Mirror external value changes during render (no effect round-trip).
   const [prevValue, setPrevValue] = useState(value);
@@ -503,17 +575,19 @@ export function ColorField({
   return (
     <div className={disabled ? "opacity-45" : undefined}>
       <div className="mb-1.5 flex items-center justify-between gap-2">
-        <span className="block text-[12px] font-bold text-ink-dim">{label}</span>
+        <label htmlFor={inputId} className="block text-[12px] font-bold text-ink-dim">{label}</label>
         {headerRight}
       </div>
-      <div className="flex min-h-[44px] items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface px-2 py-1 focus-within:shadow-brutal-sm has-focus-visible:outline-2 has-focus-visible:outline-ink has-focus-visible:outline-offset-2">
+      <div className="flex min-h-[44px] items-center gap-2 rounded-full border-[1.5px] border-ink bg-surface px-2 py-1 focus-within:shadow-brutal-sm has-focus-visible:outline-2 has-focus-visible:outline-accent2 has-focus-visible:outline-offset-2">
         <label
-          className={`relative h-7 w-9 shrink-0 overflow-hidden rounded-full border border-ink has-focus-visible:outline-2 has-focus-visible:outline-ink has-focus-visible:outline-offset-2 ${
+          className={`relative h-7 w-9 shrink-0 overflow-hidden rounded-full border border-ink has-focus-visible:outline-2 has-focus-visible:outline-accent2 has-focus-visible:outline-offset-2 ${
             disabled ? "cursor-not-allowed" : "cursor-pointer"
           }`}
           style={{ background: value }}
         >
           <input
+            id={`${inputId}-picker`}
+            name={`${inputId}-picker`}
             type="color"
             value={normalizeHexColor(value) ?? "#000000"}
             onChange={(e) => onChange(e.target.value)}
@@ -525,6 +599,8 @@ export function ColorField({
           />
         </label>
         <input
+          id={inputId}
+          name={inputId}
           value={text}
           onChange={(e) => {
             setText(e.target.value);
@@ -538,8 +614,8 @@ export function ColorField({
           disabled={disabled}
           spellCheck={false}
           aria-label={`${label} hex value`}
-          placeholder="#1c1c1a"
-          className={`min-h-[34px] w-full rounded-full bg-transparent px-1 py-1 font-mono text-[12.5px] font-bold uppercase text-ink${
+          placeholder={placeholder}
+          className={`min-h-[34px] w-full rounded-full bg-transparent px-1 py-1 font-mono text-[12.5px] font-bold uppercase text-ink placeholder:text-ink-muted${
             disabled ? " cursor-not-allowed" : ""
           }`}
         />
@@ -558,8 +634,8 @@ const CLAMPED_INPUT_STYLES = {
     unit: "ml-1 text-[11px]",
   },
   sm: {
-    wrapper: "rounded-[8px] px-1.5 py-0.5",
-    input: "w-8 text-[11px]",
+    wrapper: "rounded-[8px] px-2 py-0.5 min-h-[26px]",
+    input: "w-10 text-[11px]",
     unit: "ml-0.5 text-[10px]",
   },
 } as const;
@@ -819,14 +895,14 @@ function HelpPopover({ text, label }: { text: string; label?: string }) {
               width: "min(264px, calc(100vw - 24px))",
               transform: pos.placement === "top" ? "translateY(-100%)" : undefined,
             }}
-            className="z-80 rounded-[10px] border-[1.5px] border-ink bg-ink py-2.5 pl-3 pr-9 text-[11.5px] font-semibold leading-snug text-bg shadow-brutal-accent"
+            className="z-80 rounded-[10px] border-[1.5px] border-chrome-border bg-chrome py-2.5 pl-3 pr-9 text-[11.5px] font-semibold leading-snug text-chrome-ink shadow-brutal-accent"
           >
             <p>{text}</p>
             <button
               type="button"
               aria-label="Close help"
               onClick={() => close(true)}
-              className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-bg/80 transition-colors hover:bg-bg/15 hover:text-bg"
+              className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-chrome-muted transition-colors hover:bg-white/15 hover:text-chrome-ink"
             >
               <X size={13} aria-hidden="true" />
             </button>
@@ -856,10 +932,10 @@ export function Tip({
         <RadixTooltip.Portal>
           <RadixTooltip.Content
             sideOffset={6}
-            className="z-80 max-w-[240px] rounded-[8px] border-[1.5px] border-ink bg-ink px-3 py-2 text-[11.5px] font-semibold leading-snug text-bg shadow-brutal-accent"
+            className="z-80 max-w-[240px] rounded-[8px] border-[1.5px] border-chrome-border bg-chrome px-3 py-2 text-[11.5px] font-semibold leading-snug text-chrome-ink shadow-brutal-accent"
           >
             {text}
-            <RadixTooltip.Arrow className="fill-ink" />
+            <RadixTooltip.Arrow className="fill-chrome" />
           </RadixTooltip.Content>
         </RadixTooltip.Portal>
       </RadixTooltip.Root>
@@ -891,7 +967,7 @@ interface FieldControlBindings {
 }
 
 function fieldControlClassName(hasError: boolean, variantClasses: string): string {
-  return `w-full border-[1.5px] bg-surface px-4 text-[13px] font-semibold text-ink placeholder:text-ink-muted/60 shadow-brutal-sm transition-shadow focus:shadow-brutal ${variantClasses} ${
+  return `w-full border-[1.5px] bg-surface px-4 text-[13px] font-semibold text-ink placeholder:text-ink-muted shadow-brutal-sm transition-shadow focus:shadow-brutal ${variantClasses} ${
     hasError ? "border-danger focus:ring-2 focus:ring-danger/25" : "border-ink"
   }`;
 }
@@ -1000,6 +1076,7 @@ export function TextInput({
       {({ id, hasError, ariaProps }) => (
         <input
           id={id}
+          name={id}
           type={type}
           value={value}
           disabled={disabled}
@@ -1047,6 +1124,7 @@ export function TextArea({
       {({ id, hasError, ariaProps }) => (
         <textarea
           id={id}
+          name={id}
           value={value}
           disabled={disabled}
           {...ariaProps}

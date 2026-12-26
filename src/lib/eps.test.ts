@@ -228,4 +228,16 @@ describe("eps.ts (pure-TS vector EPS 3.0)", () => {
       expect(Number(fontMatch![1])).toBeCloseTo(expectedFontPt, 3);
     }
   });
+
+  it("supports DeviceCMYK K-only mode and wraps PostScript state in EPSF-3.0 save/restore", () => {
+    const m = createMatrix("https://stitchcode.run/eps-cmyk", "M");
+    const text = decodeLatin1(
+      renderEPS(m, baseOpts, { widthMm: 50, cropMarks: true, colorSpace: "cmyk" }),
+    );
+    expect(text).toContain("/k { setcmykcolor } bind def\n");
+    expect(text).toContain("0 0 0 1 k\n");
+    expect(text).toContain("0 0 0 1 k 0.25 setlinewidth\n");
+    expect(text).toContain("/scSave save def\n");
+    expect(text).toContain("scSave restore\n");
+  });
 });

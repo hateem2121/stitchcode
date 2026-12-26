@@ -83,6 +83,8 @@ export interface StyleState {
   pdfWidthMm: number;
   /** whether Print Pro vector PDF exports include crop marks & 3 mm bleed */
   pdfCropMarks: boolean;
+  /** vector PDF/EPS color space ("rgb" default; "cmyk" emits crisp K-only black) */
+  pdfColorSpace?: "rgb" | "cmyk";
   exportPx: number;
 }
 
@@ -109,6 +111,7 @@ export const DEFAULT_STYLE: StyleState = {
   dotGain: 0,
   pdfWidthMm: 50,
   pdfCropMarks: true,
+  pdfColorSpace: "rgb",
   exportPx: 1024,
 };
 
@@ -146,9 +149,10 @@ export function resolveLogoRegion(
   scale: number,
   ec: ECLevel,
 ): LogoRegion {
-  const unclampedN = logoRegionModules(matrix.size, scale);
+  const allowFullBleed = mode === "stitch";
+  const unclampedN = logoRegionModules(matrix.size, scale, undefined, allowFullBleed);
   const safeMax = mode === "inlay" ? maxSafeInlayN(matrix, ec) : undefined;
-  const n = mode === "inlay" ? logoRegionModules(matrix.size, scale, safeMax) : unclampedN;
+  const n = mode === "inlay" ? logoRegionModules(matrix.size, scale, safeMax, false) : unclampedN;
   return {
     n,
     clamped: mode === "inlay" && n < unclampedN,

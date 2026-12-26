@@ -65,6 +65,16 @@ describe("sw.template.js cache pruning", () => {
     expect(kept).toEqual(["stitchcode-v1.3.0", "stitchcode-v1.4.0"]);
   });
 
+  it("handles build-hashed cache keys (vX.Y.Z-<hash>) and retains only current + single most recent generation", async () => {
+    const kept = await runSwPrune("v1.4.0-deadbeef", [
+      "stitchcode-v1.3.0",
+      "stitchcode-v1.4.0-00112233",
+      "stitchcode-v1.4.0-aabbccdd",
+      "stitchcode-v1.4.0-deadbeef",
+    ]);
+    expect(kept).toEqual(["stitchcode-v1.4.0-aabbccdd", "stitchcode-v1.4.0-deadbeef"]);
+  });
+
   it("matches precached module/font assets with ignoreVary so Vary: Origin headers never break offline reload", async () => {
     const src = readFileSync(resolve(process.cwd(), "scripts/sw.template.js"), "utf8")
       .replace("__SW_VERSION__", "v1.4.0")

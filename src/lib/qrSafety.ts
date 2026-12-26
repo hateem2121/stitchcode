@@ -65,8 +65,8 @@ function getBlockMap(version: number, ec: ECLevel): BlockMap {
 
   const ecl = ECL[ec];
   const ver = version;
-  const numBlocks = QrTables.NUM_ERROR_CORRECTION_BLOCKS[ecl.ordinal][ver - 1];
-  const eccLen = QrTables.ECC_CODEWORDS_PER_BLOCK[ecl.ordinal][ver - 1];
+  const numBlocks = QrTables.NUM_ERROR_CORRECTION_BLOCKS[ecl.ordinal][ver];
+  const eccLen = QrTables.ECC_CODEWORDS_PER_BLOCK[ecl.ordinal][ver];
   const totalDataCw = QrTables.getNumDataCodewords(ver, ecl);
   const totalCw = totalDataCw + eccLen * numBlocks;
   const size = ver * 4 + 17;

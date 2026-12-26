@@ -28,9 +28,11 @@ describe("payloads.ts", () => {
   });
 
   describe("normalizeUrl", () => {
-    it("should prepend https:// to bare domains", () => {
+    it("should prepend https:// to bare domains including host:port", () => {
       expect(normalizeUrl("example.com")).toBe("https://example.com");
       expect(normalizeUrl("sub.domain.org/path?q=1")).toBe("https://sub.domain.org/path?q=1");
+      expect(normalizeUrl("localhost:3000")).toBe("https://localhost:3000");
+      expect(normalizeUrl("example.com:8080/tag")).toBe("https://example.com:8080/tag");
     });
 
     it("should preserve valid http and https URLs", () => {
@@ -219,6 +221,73 @@ describe("payloads.ts", () => {
       };
       const result = buildPayload("sms", f);
       expect(result).toBe("SMSTO:+15551234567:Meeting at 5");
+    });
+
+    it("should build WiFi payload with WPA3/SAE and strip control chars", () => {
+      const f: FormState = {
+        ...baseForm,
+        wifi: { ssid: "Studio\u0007WiFi", password: "wpa3-pass\u0000", encryption: "SAE", hidden: false },
+      };
+      expect(buildPayload("wifi", f)).toBe("WIFI:T:SAE;S:StudioWiFi;P:wpa3-pass;;");
+    });
+
+    it("should preserve semicolons and commas inside vCard URLs and sanitize extra plus signs in phone", () => {
+      const f: FormState = {
+        ...baseForm,
+        vcard: {
+          ...baseForm.vcard,
+          firstName: "Ada",
+          lastName: "Lovelace",
+          phone: "+44 +20 7946 0000",
+          website: "https://example.com/a;b,c",
+        },
+      };
+      const result = buildPayload("vcard", f);
+      expect(result).toContain("URL:https://example.com/a;b,c");
+      expect(result).toContain("TEL;TYPE=CELL:+442079460000");
+    });
+
+    it("should preserve multiline newlines in Email body as percent-encoded CRLF", () => {
+      const f: FormState = {
+        ...baseForm,
+        email: { to: "hello@studio.co", subject: "Quote", body: "Line 1\nLine 2\r\nLine 3" },
+      };
+      expect(buildPayload("email", f)).toBe(
+        "mailto:hello@studio.co?subject=Quote&body=Line%201%0D%0ALine%202%0D%0ALine%203",
+      );
+    });
+
+    it("should strip control chars in SMS and extra plus signs in Phone", () => {
+      expect(
+        buildPayload("sms", { ...baseForm, sms: { number: "+1+555-1234", message: "Hi\u0000!" } }),
+      ).toBe("SMSTO:+15551234:Hi!");
+      expect(buildPayload("phone", { ...baseForm, phone: "+1 +800 555" })).toBe("tel:+1800555");
+    });
+
+    it("should reject control-char-only text and SSIDs over 32 UTF-8 bytes", () => {
+      expect(validate("text", { ...baseForm, text: "\u0007\u0000" })).toEqual([
+        "Type something to encode",
+      ]);
+      expect(
+        validate("wifi", {
+          ...baseForm,
+          wifi: { ssid: "A".repeat(33), password: "secret", encryption: "WPA", hidden: false },
+        }),
+      ).toEqual(["Network name (SSID) must be 32 bytes or fewer"]);
+    });
+
+    it("should validate GS1 CSET 82 characters on variant, lot, and serial", () => {
+      const res = validateGs1Fields({
+        domain: "id.example.com",
+        gtin: "9506000134352",
+        cpv: "BAD\u00E9",
+        lot: "LOT#1",
+        serial: "SN\\1",
+        expiry: "",
+      });
+      expect(res["gs1.cpv"]).toMatch(/GS1 CSET 82/i);
+      expect(res["gs1.lot"]).toMatch(/GS1 CSET 82/i);
+      expect(res["gs1.serial"]).toMatch(/GS1 CSET 82/i);
     });
 
     it("should build Phone payload", () => {

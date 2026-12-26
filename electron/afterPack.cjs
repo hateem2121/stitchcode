@@ -47,6 +47,7 @@ exports.default = async function afterPack(context) {
     // mac builds; validation without them would brick the app
     [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
     [FuseV1Options.OnlyLoadAppFromAsar]: true,
+    [FuseV1Options.GrantFileProtocolExtraPrivileges]: false,
     resetAdHocDarwinSignature: platform === "darwin",
   });
 };

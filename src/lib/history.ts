@@ -27,7 +27,11 @@ export const HISTORY_LABEL_MAX_LENGTH = 80;
  *  saves, without stringifying a multi-megabyte data URL on every keystroke. */
 export function historySignature(item: Pick<HistoryItem, "payload" | "style">): string {
   const { logo, ...rest } = item.style;
-  const logoSig = logo ? `${logo.length}:${logo.slice(0, 64)}:${logo.slice(-32)}` : "";
+  let logoSig = "";
+  if (logo) {
+    const mid = Math.floor(logo.length / 2);
+    logoSig = `${logo.length}:${logo.slice(0, 64)}:${logo.slice(Math.max(0, mid - 16), mid + 16)}:${logo.slice(-32)}`;
+  }
   return JSON.stringify({ p: item.payload, s: rest, logo: logoSig });
 }
 

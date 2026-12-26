@@ -8,7 +8,7 @@ import {
   SVG_HALFTONE_OVERLAP,
   type QRRenderOptions,
 } from "./qr";
-import { renderPDF, renderPDFCompressed, sanitizePdfText } from "./pdf";
+import { renderNUpPDF, renderPDF, renderPDFCompressed, sanitizePdfText } from "./pdf";
 import { renderEPS } from "./eps";
 
 function decodeLatin1(bytes: Uint8Array): string {
@@ -433,5 +433,47 @@ describe("pdf.ts (pure-TS vector PDF 1.4)", () => {
     // Uncompressed V13 rounded is ~600 KB; FlateDecode PDF should be >4x smaller and EPS >6x smaller
     expect(flatePdf.byteLength).toBeLessThan(rawPdf.byteLength / 4);
     expect(epsBytes.byteLength).toBeLessThan(rawPdf.byteLength / 6);
+  });
+
+  it("emits DeviceCMYK K-only black (0 0 0 1 k) and /BleedBox when colorSpace='cmyk' and cropMarks=true", () => {
+    const m = createMatrix("https://stitchcode.run/cmyk", "H");
+    const bytes = renderPDF(
+      m,
+      { ...baseOpts, fg: "#1c1c1a", bg: "#ffffff", frameStyle: "box", frameText: "CARE — €10™" },
+      { widthMm: 50, cropMarks: true, colorSpace: "cmyk" },
+    );
+    const text = decodeLatin1(bytes);
+    const stream = text.match(/stream\n([\s\S]*?)endstream/)?.[1] ?? "";
+
+    // Page dictionary carries /MediaBox, /BleedBox, and /TrimBox
+    expect(text).toContain("/BleedBox [");
+    expect(text).toContain("/TrimBox [");
+    // Pure/near-black Studio ink emits crisp K-only black (0 0 0 1 k), NOT 4-plate RGB
+    expect(stream).toContain("0 0 0 1 k\n");
+    expect(stream).toContain("0 0 0 0 k\n");
+    expect(stream).toContain("0 0 0 1 K 0.25 w\n");
+    expect(stream).not.toContain(" rg\n");
+    // WinAnsi 0x80-0x9F characters (€ = 0x80, — = 0x97, ™ = 0x99) are preserved as single WinAnsi bytes!
+    expect(stream).toContain("(CARE \x97 \x8010\x99) Tj");
+    assertAllXrefOffsetsExact(bytes);
+  });
+
+  it("generates an A4 N-up gang-sheet imposition PDF with exact repeat count, CMYK K-only, and valid xref", async () => {
+    const m = createMatrix("https://stitchcode.run/hangtag-gang", "Q");
+    const { bytes, cols, rows, count } = await renderNUpPDF(
+      m,
+      { ...baseOpts, frameStyle: "bottom", frameText: "SCAN HANGTAG" },
+      { widthMm: 45, paper: "a4", gapMm: 6, colorSpace: "cmyk" },
+    );
+    expect(cols).toBeGreaterThanOrEqual(3);
+    expect(rows).toBeGreaterThanOrEqual(4);
+    expect(count).toBe(cols * rows);
+    const text = decodeLatin1(bytes);
+    expect(text.startsWith("%PDF-1.4\n")).toBe(true);
+    // A4 = 210 x 297 mm -> ~595.276 x 841.89 pt
+    const mb = text.match(/\/MediaBox \[0 0 ([0-9.]+) ([0-9.]+)\]/);
+    expect(Number(mb![1])).toBeCloseTo((210 * 72) / 25.4, 1);
+    expect(Number(mb![2])).toBeCloseTo((297 * 72) / 25.4, 1);
+    assertAllXrefOffsetsExact(bytes);
   });
 });

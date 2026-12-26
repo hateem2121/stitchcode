@@ -167,6 +167,9 @@ describe("electron/main.cjs protocol registration", () => {
         buildFromTemplate: vi.fn(),
         setApplicationMenu: vi.fn(),
       },
+      nativeTheme: {
+        shouldUseDarkColors: false,
+      },
       net: {
         fetch: netFetchMock,
       },
@@ -184,6 +187,7 @@ describe("electron/main.cjs protocol registration", () => {
       session: {
         defaultSession: {
           setPermissionRequestHandler: vi.fn(),
+          setPermissionCheckHandler: vi.fn(),
           webRequest: {
             onHeadersReceived: vi.fn(),
           },

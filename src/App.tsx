@@ -1,6 +1,18 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { motion, MotionConfig, animate } from "motion/react";
-import { QrCode, WifiOff, ArrowDown, ScanLine, Shuffle, Lock } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { domAnimation, LazyMotion, m, MotionConfig, animate } from "motion/react";
+import {
+  ArrowDown,
+  Check,
+  Lock,
+  Palette,
+  QrCode,
+  Redo2,
+  ScanLine,
+  Shuffle,
+  Trash2,
+  Undo2,
+  WifiOff,
+} from "lucide-react";
 import { sanitizeSvg } from "./lib/sanitizeSvg";
 import {
   THEMES,
@@ -23,14 +35,18 @@ import { ContentForms } from "./components/ContentForms";
 import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
-import { BatchPanel } from "./components/BatchPanel";
-import { isSameBatchPreview, type BatchPreviewSnapshot } from "./lib/batch";
+import { isSameBatchPreview, type BatchPreviewSnapshot } from "./lib/batchShared";
+
+const LazyBatchPanel = lazy(() =>
+  import("./components/BatchPanel").then((mod) => ({ default: mod.BatchPanel })),
+);
 import { SITE_URL } from "./lib/site";
 import { RecentBuilds } from "./components/RecentBuilds";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import { useLogoGrid } from "./lib/useLogoGrid";
 import { usePrefersReducedMotion } from "./lib/usePrefersReducedMotion";
 import {
+  getSubstrate,
   useScanVerification,
   type ScanVerification,
   type SubstrateId,
@@ -39,6 +55,8 @@ import { Anatomy, Checklist, FAQ } from "./components/Sections";
 import {
   openVault,
   unlockVault,
+  lockVault,
+  resetVault,
   setPassphrase,
   removePassphrase,
   isPassphraseProtected,
@@ -79,6 +97,7 @@ export default function App() {
 
   return (
     <ToastProvider>
+      <LazyMotion features={domAnimation}>
       <MotionConfig reducedMotion="user">
       <div className="app-shell relative min-h-screen bg-bg text-ink">
         {/* ambient layers */}
@@ -111,16 +130,26 @@ export default function App() {
         </div>
       </div>
       </MotionConfig>
+      </LazyMotion>
     </ToastProvider>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Header with quick-theme selector                                    */
+/* Header with quick-theme selector & accessible mobile theme popover  */
 /* ------------------------------------------------------------------ */
 function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => void }) {
   const reduced = usePrefersReducedMotion();
+  const headerRef = useRef<HTMLElement | null>(null);
+  const mobileMenuRef = useRef<HTMLDivElement | null>(null);
   const [progress, setProgress] = useState(0);
+  const [mobileThemesOpen, setMobileThemesOpen] = useState(false);
+
+  const activeThemeMeta = useMemo(
+    () => THEMES.find((t) => t.id === theme) ?? THEMES[0],
+    [theme],
+  );
+
   useEffect(() => {
     let raf = 0;
     const onScroll = () => {
@@ -138,12 +167,63 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
       window.removeEventListener("scroll", onScroll);
     };
   }, []);
+
+  /* Measure exact rendered header height into --header-h so MobilePreviewBar
+     sticks flush underneath with zero visual gap on every screen density. */
+  useEffect(() => {
+    const el = headerRef.current;
+    if (!el || typeof window === "undefined") return;
+    const sync = () => {
+      const h = Math.round(el.getBoundingClientRect().height);
+      if (h > 0) {
+        document.documentElement.style.setProperty("--header-h", `${h}px`);
+      }
+    };
+    sync();
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver === "function") {
+      ro = new ResizeObserver(sync);
+      ro.observe(el);
+    }
+    window.addEventListener("resize", sync, { passive: true });
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", sync);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!mobileThemesOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileThemesOpen(false);
+    };
+    const onPointerDown = (e: PointerEvent) => {
+      if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
+        setMobileThemesOpen(false);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      window.removeEventListener("pointerdown", onPointerDown);
+    };
+  }, [mobileThemesOpen]);
+
+  const pickRandomTheme = () => {
+    const others = THEMES.filter((t) => t.id !== theme);
+    onTheme(others[Math.floor(Math.random() * others.length)].id);
+  };
+
   return (
     <>
-      <header className="relative sticky top-0 z-50 border-b-[1.5px] border-ink bg-bg/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-3 sm:gap-3 sm:px-8">
+      <header
+        ref={headerRef}
+        className="relative sticky top-0 z-50 border-b-[1.5px] border-ink bg-bg/90 backdrop-blur-md"
+      >
+        <div className="electron-mac-inset mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-8 sm:py-3">
           <a href="#top" className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-ink text-bg shadow-brutal-accent sm:h-9 sm:w-9">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-active-bg text-active-ink shadow-brutal-accent sm:h-9 sm:w-9">
               <QrCode size={18} />
             </span>
             <span className="min-w-0 leading-none">
@@ -169,21 +249,115 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
           </nav>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
+            <Tele tone="ok" className="hidden min-[380px]:inline-flex lg:hidden">
+              <WifiOff size={10} /> Offline
+            </Tele>
             <Tele tone="ok" className="max-lg:hidden">
               <WifiOff size={11} /> 100% offline
             </Tele>
-            <div className="flex items-center gap-1 rounded-full border-[1.5px] border-ink bg-surface p-0.5 shadow-brutal-sm sm:gap-1.5 sm:p-1">
+
+            {/* Mobile (<640px): single 40x40 touch target opening an accessible 44px theme menu */}
+            <div ref={mobileMenuRef} className="relative sm:hidden">
+              <button
+                type="button"
+                aria-label={`Choose theme (current: ${activeThemeMeta.name})`}
+                aria-expanded={mobileThemesOpen}
+                aria-haspopup="menu"
+                onClick={() => setMobileThemesOpen((o) => !o)}
+                className="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink bg-surface shadow-brutal-sm"
+              >
+                <span
+                  aria-hidden="true"
+                  className="h-6 w-6 rounded-full border-[1.5px] border-ink"
+                  style={{
+                    background: `linear-gradient(135deg, ${activeThemeMeta.bg} 0 50%, ${activeThemeMeta.accent} 50% 100%)`,
+                  }}
+                />
+                <span className="sr-only">Theme</span>
+                <span
+                  aria-hidden="true"
+                  className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-ink bg-active-bg text-active-ink"
+                >
+                  <Palette size={9} />
+                </span>
+              </button>
+
+              {mobileThemesOpen && (
+                <div
+                  role="menu"
+                  aria-label="Color themes"
+                  className="absolute right-0 top-[calc(100%+8px)] z-60 w-56 rounded-[12px] border-[1.5px] border-ink bg-surface p-1.5 shadow-brutal"
+                >
+                  {THEMES.map((t) => {
+                    const active = theme === t.id;
+                    return (
+                      <button
+                        key={t.id}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={active}
+                        onClick={() => {
+                          onTheme(t.id);
+                          setMobileThemesOpen(false);
+                        }}
+                        className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left transition-colors ${
+                          active
+                            ? "bg-active-bg text-active-ink"
+                            : "text-ink hover:bg-surface2"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            className="h-5 w-5 shrink-0 rounded-full border-[1.5px] border-ink"
+                            style={{
+                              background: `linear-gradient(135deg, ${t.bg} 0 50%, ${t.accent} 50% 100%)`,
+                            }}
+                          />
+                          <span className="min-w-0">
+                            <span className="block text-[12px] font-bold leading-tight">{t.name}</span>
+                            <span
+                              className={`block font-mono text-[9.5px] font-semibold ${
+                                active ? "text-active-ink/75" : "text-ink-muted"
+                              }`}
+                            >
+                              {t.tag}
+                            </span>
+                          </span>
+                        </span>
+                        {active && <Check size={14} aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                  <div className="my-1 border-t border-line" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      pickRandomTheme();
+                      setMobileThemesOpen(false);
+                    }}
+                    className="flex min-h-[44px] w-full cursor-pointer items-center gap-2 rounded-[8px] px-2.5 py-2 font-mono text-[11px] font-bold text-ink hover:bg-surface2"
+                  >
+                    <Shuffle size={13} aria-hidden="true" /> Surprise me
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Desktop (>=640px): 28x28px (WCAG 2.2 AA >= 24px) inline theme swatches */}
+            <div className="hidden items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface p-1 shadow-brutal-sm sm:flex">
               {THEMES.map((t) => (
                 <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
-                  <motion.button
+                  <m.button
                     type="button"
                     aria-label={`Switch to ${t.name} theme`}
                     aria-pressed={theme === t.id}
                     onClick={() => onTheme(t.id)}
-                    whileHover={reduced ? undefined : { scale: 1.12 }}
+                    whileHover={reduced ? undefined : { scale: 1.1 }}
                     whileTap={reduced ? undefined : { scale: 0.9 }}
                     transition={{ type: "spring", stiffness: 500, damping: 24 }}
-                    className={`relative h-5 w-5 overflow-hidden rounded-full border-[1.5px] sm:h-6 sm:w-6 ${
+                    className={`relative h-7 w-7 cursor-pointer overflow-hidden rounded-full border-[1.5px] ${
                       theme === t.id ? "border-ink ring-2 ring-accent ring-offset-1 ring-offset-bg" : "border-ink/40"
                     }`}
                     style={{
@@ -195,24 +369,21 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                         <span className="h-1.5 w-1.5 rounded-full" style={{ background: t.ink }} />
                       </span>
                     )}
-                  </motion.button>
+                  </m.button>
                 </Tip>
               ))}
               <Tip text="Surprise me with a theme">
-                <motion.button
+                <m.button
                   type="button"
                   aria-label="Random theme"
-                  onClick={() => {
-                    const others = THEMES.filter((t) => t.id !== theme);
-                    onTheme(others[Math.floor(Math.random() * others.length)].id);
-                  }}
-                  whileHover={reduced ? undefined : { scale: 1.12, rotate: 12 }}
+                  onClick={pickRandomTheme}
+                  whileHover={reduced ? undefined : { scale: 1.1, rotate: 12 }}
                   whileTap={reduced ? undefined : { scale: 0.9, rotate: -12 }}
                   transition={{ type: "spring", stiffness: 500, damping: 24 }}
-                  className="ml-0.5 flex h-5 w-5 items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink sm:h-6 sm:w-6"
+                  className="ml-0.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink"
                 >
-                  <Shuffle size={11} aria-hidden="true" />
-                </motion.button>
+                  <Shuffle size={12} aria-hidden="true" />
+                </m.button>
               </Tip>
             </div>
           </div>
@@ -274,7 +445,7 @@ function StudioStats() {
       <Reveal>
         <div className="grid max-w-xl grid-cols-3 gap-3">
           <Stat n={8} label="ways to share" delay={0.1} />
-          <Stat n={5} label="paper tests" delay={0.2} />
+          <Stat n={5} label="material tests" delay={0.2} />
           <Stat n={0} label="data sent out" delay={0.3} />
         </div>
       </Reveal>
@@ -287,30 +458,38 @@ function CompactIntro({
   onStudioModeChange,
   workspace,
   onWorkspaceChange,
+  canUndo,
+  canRedo,
+  onUndo,
+  onRedo,
 }: {
   studioMode: StudioMode;
   onStudioModeChange: (next: StudioMode) => void;
   workspace: WorkspaceView;
   onWorkspaceChange: (next: WorkspaceView) => void;
+  canUndo: boolean;
+  canRedo: boolean;
+  onUndo: () => void;
+  onRedo: () => void;
 }) {
   const reduced = usePrefersReducedMotion();
   const proMode = studioMode === "pro";
 
   return (
-    <section id="top" className="mx-auto max-w-6xl px-5 pt-5 pb-4 sm:px-8">
-      <div className="flex flex-col justify-between gap-4 border-b-[1.5px] border-line pb-5 lg:flex-row lg:items-end">
-        <div className="min-w-0 space-y-2">
-          <div className="flex flex-wrap items-center gap-2">
+    <section id="top" className="mx-auto max-w-6xl px-5 pt-3.5 pb-3 sm:px-8 sm:pt-5 sm:pb-4">
+      <div className="flex flex-col justify-between gap-3 border-b-[1.5px] border-line pb-3.5 sm:gap-4 sm:pb-4 lg:flex-row lg:items-end">
+        <div className="min-w-0 space-y-1.5 sm:space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
             <Tele tone="accent">QR code studio</Tele>
             <Tele tone="ok">no signup</Tele>
             <Tele tone="ok">works offline</Tele>
           </div>
-          <h1 className="font-display text-[clamp(26px,3.2vw,38px)] font-black leading-[1.08] tracking-[-0.025em] text-ink">
+          <h1 className="font-display text-[clamp(24px,3.2vw,38px)] font-black leading-[1.08] tracking-[-0.025em] text-ink">
             Codes that scan{" "}
             <span className="relative inline-block">
               <span className="relative z-10">first try,</span>
-              <span className="pointer-events-none absolute inset-x-0 bottom-[0.06em] z-0 h-[0.26em] -skew-x-[8deg]">
-                <motion.span
+              <span className="pointer-events-none absolute inset-x-0 bottom-[-0.06em] z-0 h-[0.22em] -skew-x-[8deg]">
+                <m.span
                   initial={{ scaleX: 0 }}
                   animate={{ scaleX: 1 }}
                   transition={{ delay: 0.2, type: "spring", stiffness: 140, damping: 22 }}
@@ -320,15 +499,39 @@ function CompactIntro({
             </span>{" "}
             every time.
           </h1>
-          <p className="max-w-2xl text-[14px] font-semibold leading-snug text-ink-dim">
+          <p className="max-w-2xl text-[13.5px] font-semibold leading-snug text-ink-dim sm:text-[14px]">
             Stitchcode builds your QR codes right on this page — no servers, no waiting.
           </p>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1">
+            <Tip text="Undo last change (⌘Z / Ctrl+Z)">
+              <button
+                type="button"
+                aria-label="Undo last change"
+                disabled={!canUndo}
+                onClick={onUndo}
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink bg-surface text-ink shadow-brutal-sm transition-colors hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Undo2 size={14} aria-hidden="true" />
+              </button>
+            </Tip>
+            <Tip text="Redo change (⇧⌘Z / Ctrl+Y)">
+              <button
+                type="button"
+                aria-label="Redo change"
+                disabled={!canRedo}
+                onClick={onRedo}
+                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink bg-surface text-ink shadow-brutal-sm transition-colors hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <Redo2 size={14} aria-hidden="true" />
+              </button>
+            </Tip>
+          </div>
           <Pill
             variant="ghost"
-            className="px-4! py-2! text-[11.5px]!"
+            className="px-3.5! py-2! text-[11.5px]!"
             onClick={() =>
               document
                 .getElementById("checklist")
@@ -395,7 +598,21 @@ function MobilePreviewBar({
   const reduced = usePrefersReducedMotion();
   const barRef = useRef<HTMLDivElement>(null);
   const [isPreviewVisible, setIsPreviewVisible] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(min-width: 1024px)").matches
+      : false,
+  );
   const effectiveMatrix = hasValidationErrors ? null : matrix;
+
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return;
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const onChange = () => setIsDesktop(mq.matches);
+    onChange();
+    mq.addEventListener?.("change", onChange);
+    return () => mq.removeEventListener?.("change", onChange);
+  }, []);
 
   useEffect(() => {
     if (typeof window === "undefined" || typeof window.IntersectionObserver === "undefined") {
@@ -429,11 +646,12 @@ function MobilePreviewBar({
     }
   }, [isPreviewVisible]);
 
+  /* Skip redundant SVG + DOMPurify work on desktop where this bar is lg:hidden */
   const thumbSvg = useMemo(() => {
-    if (!effectiveMatrix) return "";
+    if (!effectiveMatrix || isDesktop) return "";
     const opts = toRenderOptions(style, logoGrid, logoN);
     return sanitizeSvg(renderSVG(effectiveMatrix, opts, 96));
-  }, [effectiveMatrix, style, logoGrid, logoN]);
+  }, [effectiveMatrix, isDesktop, style, logoGrid, logoN]);
 
   const status = useMemo(() => {
     if (hasValidationErrors || !effectiveMatrix) {
@@ -492,7 +710,7 @@ function MobilePreviewBar({
       aria-hidden={isPreviewVisible || undefined}
       inert={isPreviewVisible}
       data-testid="mobile-preview-bar"
-      className={`sticky top-[61px] z-30 mb-4 flex h-[56px] items-center justify-between gap-2.5 rounded-[12px] border-[1.5px] border-ink bg-surface/95 px-3 shadow-brutal-sm backdrop-blur-md lg:hidden ${
+      className={`sticky top-[var(--header-h,61px)] z-30 mb-4 flex h-[56px] items-center justify-between gap-2.5 rounded-[12px] border-[1.5px] border-ink bg-surface/95 px-3 shadow-brutal-sm backdrop-blur-md lg:hidden ${
         reduced ? "" : "transition-[opacity,transform,visibility] duration-200 ease-out"
       } ${
         isPreviewVisible
@@ -539,7 +757,7 @@ function MobilePreviewBar({
         type="button"
         onClick={jumpToPreview}
         aria-label={actionLabel === "Export" ? "Jump to QR preview and export" : "Jump to live QR proof"}
-        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-ink px-3 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-bg shadow-brutal-accent transition-transform active:scale-95"
+        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-active-bg px-3 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-active-ink shadow-brutal-accent transition-transform active:scale-95"
       >
         {actionLabel} <ArrowDown size={12} aria-hidden="true" />
       </button>
@@ -571,7 +789,9 @@ function Workbench() {
   const [forms, setForms] = useState<FormState>(DEFAULT_FORMS);
   const [style, setStyle] = useState<StyleState>(DEFAULT_STYLE);
   const [substrate, setSubstrate] = useState<SubstrateId>("white");
+  const [batchRawText, setBatchRawText] = useState("");
   const [batchSampleIndex, setBatchSampleIndex] = useState(0);
+  const [autoFixSnapshot, setAutoFixSnapshot] = useState<StyleState | null>(null);
   const [batchPreview, setBatchPreview] = useState<BatchPreviewSnapshot>({
     hasRows: false,
     rowIndex: 0,
@@ -581,6 +801,88 @@ function Workbench() {
     captionOverride: "",
     error: null,
   });
+
+  /* Global Workbench Undo / Redo stack (Cmd/Ctrl+Z & Cmd/Ctrl+Shift+Z) */
+  type Snapshot = { type: QRType; forms: FormState; style: StyleState };
+  const MAX_UNDO = 30;
+  const undoPastRef = useRef<Snapshot[]>([]);
+  const undoFutureRef = useRef<Snapshot[]>([]);
+  const lastCommittedRef = useRef<Snapshot>({ type: "url", forms: DEFAULT_FORMS, style: DEFAULT_STYLE });
+  const applyingUndoRef = useRef(false);
+  const [undoCounts, setUndoCounts] = useState({ past: 0, future: 0 });
+
+  useEffect(() => {
+    if (applyingUndoRef.current) {
+      applyingUndoRef.current = false;
+      lastCommittedRef.current = { type, forms, style };
+      return;
+    }
+    const prev = lastCommittedRef.current;
+    if (prev.type === type && prev.forms === forms && prev.style === style) return;
+    const t = window.setTimeout(() => {
+      const committed = lastCommittedRef.current;
+      if (committed.type === type && committed.forms === forms && committed.style === style) return;
+      undoPastRef.current = [...undoPastRef.current.slice(-(MAX_UNDO - 1)), committed];
+      undoFutureRef.current = [];
+      lastCommittedRef.current = { type, forms, style };
+      setUndoCounts({ past: undoPastRef.current.length, future: 0 });
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, [type, forms, style]);
+
+  const handleUndo = useCallback(() => {
+    const prev = undoPastRef.current.pop();
+    if (!prev) return;
+    undoFutureRef.current.push(lastCommittedRef.current);
+    applyingUndoRef.current = true;
+    setType(prev.type);
+    setForms(prev.forms);
+    setStyle(prev.style);
+    setUndoCounts({ past: undoPastRef.current.length, future: undoFutureRef.current.length });
+    toast("info", "Undid last change");
+  }, [toast]);
+
+  const handleRedo = useCallback(() => {
+    const next = undoFutureRef.current.pop();
+    if (!next) return;
+    undoPastRef.current.push(lastCommittedRef.current);
+    applyingUndoRef.current = true;
+    setType(next.type);
+    setForms(next.forms);
+    setStyle(next.style);
+    setUndoCounts({ past: undoPastRef.current.length, future: undoFutureRef.current.length });
+    toast("info", "Redid change");
+  }, [toast]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === "z" && !e.shiftKey) {
+        if (undoPastRef.current.length > 0) {
+          e.preventDefault();
+          handleUndo();
+        }
+      } else if ((key === "z" && e.shiftKey) || key === "y") {
+        if (undoFutureRef.current.length > 0) {
+          e.preventDefault();
+          handleRedo();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [handleUndo, handleRedo]);
 
   const handleBatchPreviewChange = useCallback((next: BatchPreviewSnapshot) => {
     setBatchPreview((prev) => (isSameBatchPreview(prev, next) ? prev : next));
@@ -648,6 +950,9 @@ function Workbench() {
 
   const [unlockInput, setUnlockInput] = useState("");
   const [passInput, setPassInput] = useState("");
+  const [passConfirmInput, setPassConfirmInput] = useState("");
+  const [confirmWipeVault, setConfirmWipeVault] = useState(false);
+  const [confirmRemovePass, setConfirmRemovePass] = useState(false);
 
   const onSetPassphrase = async () => {
     const pass = passInput.trim();
@@ -655,20 +960,45 @@ function Workbench() {
       toast("error", `Passphrase needs at least ${PASSPHRASE_MIN} characters`);
       return;
     }
+    if (pass !== passConfirmInput.trim()) {
+      toast("error", "Passphrases don't match — type both fields identically");
+      return;
+    }
     const ok = await setPassphrase(pass);
     if (ok) {
       setHasPassphrase(true);
       setPassInput("");
+      setPassConfirmInput("");
       toast("success", "History protected — remember that passphrase, it can't be recovered");
     } else {
       toast("error", "Couldn't set the passphrase — try again");
     }
   };
 
+  const onLockNow = () => {
+    lockVault();
+    setHistory([]);
+    setHistoryLoaded(false);
+    setVaultLocked(true);
+    setConfirmRemovePass(false);
+    toast("info", "History locked — enter your passphrase to view saved builds");
+  };
+
   const onRemovePassphrase = async () => {
     await removePassphrase();
     setHasPassphrase(false);
+    setConfirmRemovePass(false);
     toast("info", "Passphrase removed — history is back to device-only obfuscation");
+  };
+
+  const onResetLockedVault = async () => {
+    await resetVault();
+    setVaultLocked(false);
+    setHasPassphrase(false);
+    setConfirmWipeVault(false);
+    setHistory([]);
+    setHistoryLoaded(true);
+    toast("info", "Locked vault wiped — starting fresh on this device");
   };
   
   const saveTimer = useRef<number | null>(null);
@@ -772,6 +1102,7 @@ function Workbench() {
     substrate,
     inlaySafety,
     inlayClamped,
+    proMode,
     enabled: true,
   });
 
@@ -875,8 +1206,19 @@ function Workbench() {
   };
 
   const clearAll = () => {
+    const previousHistory = history;
     const { items, removedCount, keptCount } = clearUnpinnedHistory(history);
     setHistory(items);
+    const undoAction =
+      removedCount > 0
+        ? {
+            label: "Undo",
+            onClick: () => {
+              setHistory(previousHistory);
+              toast("success", "Cleared history restored");
+            },
+          }
+        : undefined;
     if (keptCount > 0) {
       if (removedCount === 0) {
         toast(
@@ -887,53 +1229,103 @@ function Workbench() {
         toast(
           "info",
           `Cleared ${removedCount} unpinned ${removedCount === 1 ? "build" : "builds"} — ${keptCount} pinned kept`,
+          undoAction,
         );
       }
     } else {
-      toast("info", "History cleared");
+      toast("info", "History cleared", undoAction);
     }
+  };
+
+  const importHistory = (incoming: HistoryItem[]) => {
+    if (incoming.length === 0) return;
+    setHistory((prev) => {
+      const seen = new Set(prev.map((item) => item.id));
+      const merged = [...prev];
+      for (const raw of incoming) {
+        const mergedForms: FormState = {
+          ...DEFAULT_FORMS,
+          ...(raw.forms ?? {}),
+          gs1: { ...DEFAULT_FORMS.gs1, ...(raw.forms?.gs1 ?? {}) },
+        };
+        const mergedStyle: StyleState = { ...DEFAULT_STYLE, ...(raw.style ?? {}) };
+        const id = seen.has(raw.id) ? newHistoryId() : raw.id;
+        seen.add(id);
+        merged.push({
+          ...raw,
+          id,
+          ts: typeof raw.ts === "number" ? raw.ts : Date.now(),
+          forms: mergedForms,
+          style: mergedStyle,
+        });
+      }
+      return sortHistory(merged).slice(0, 40);
+    });
+    toast(
+      "success",
+      `Imported ${incoming.length} ${incoming.length === 1 ? "build" : "builds"} into local history`,
+    );
   };
 
   const filenameBase = `stitchcode-${type}-${summarize(type, forms).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24) || "code"}`;
 
-  /* one-tap rescue: push the picture settings toward the research-backed
-     safe zone (stronger fade + brighter exposure; smaller inlay footprint)
-     Also fixes common scan failures by adjusting contrast, EC level, and margins */
+  /* one-tap rescue: fix only the broken settings (logo sliders only when a logo exists,
+     contrast & polarity against effective background/substrate, quiet zone, dot gain, inlay EC) */
   const autoFix = () => {
+    const before = style;
+    setAutoFixSnapshot(before);
     setStyle((s) => {
-      const fixes: Partial<StyleState> = {
-        logoFade: Math.max(s.logoFade, 0.4),
-        logoBrightness: Math.max(s.logoBrightness, 1.5),
-        logoContrast: Math.max(s.logoContrast, 1.3),
-        logoScale: s.logoMode === "inlay" && s.logoScale > 0.4 ? 0.4 : s.logoScale,
-      };
-      
-      // If using inlay mode without H error correction, switch to H
-      if (s.logoMode === "inlay" && s.ec !== "H") {
-        fixes.ec = "H";
+      const fixes: Partial<StyleState> = {};
+
+      if (s.logo !== null) {
+        fixes.logoFade = Math.max(s.logoFade, 0.4);
+        fixes.logoBrightness = Math.max(s.logoBrightness, 1.5);
+        fixes.logoContrast = Math.max(s.logoContrast, 1.3);
+        if (s.logoMode === "inlay" && s.logoScale > 0.4) {
+          fixes.logoScale = 0.4;
+        }
+        if (s.logoMode === "inlay" && s.ec !== "H") {
+          fixes.ec = "H";
+        }
       }
-      
-      // Ensure minimum margin for scan reliability
+
       if (s.margin < 4) {
         fixes.margin = 4;
       }
-      
-      // Improve foreground/background contrast if it's poor
-      if (contrastRatio(s.fg, s.bg) < 4.5) {
-        // Default to dark on light if contrast is poor
-        fixes.fg = "#1c1c1a";
-        fixes.bg = "#ffffff";
+
+      if (s.dotGain > 0.08) {
+        fixes.dotGain = 0.08;
       }
-      
-      // Ensure polarity is correct (dark on light)
-      if (luminance(s.fg) >= luminance(s.bg)) {
+
+      const effectiveBg = s.transparentBg ? getSubstrate(substrate).color : s.bg;
+      if (contrastRatio(s.fg, effectiveBg) < 4.5 || luminance(s.fg) >= luminance(effectiveBg)) {
         fixes.fg = "#1c1c1a";
-        fixes.bg = "#ffffff";
+        if (s.transparentBg) {
+          if (contrastRatio("#1c1c1a", effectiveBg) < 4.5) {
+            fixes.transparentBg = false;
+            fixes.bg = "#ffffff";
+          }
+        } else {
+          fixes.bg = "#ffffff";
+        }
       }
-      
+
       return { ...s, ...fixes };
     });
-    toast("info", "We nudged the picture settings — checking again…");
+    toast("info", "Applied scan-safe settings — checking again…", {
+      label: "Undo",
+      onClick: () => {
+        setStyle(before);
+        setAutoFixSnapshot(null);
+      },
+    });
+  };
+
+  const undoAutoFix = () => {
+    if (!autoFixSnapshot) return;
+    setStyle(autoFixSnapshot);
+    setAutoFixSnapshot(null);
+    toast("info", "Restored previous settings");
   };
 
   return (
@@ -943,6 +1335,10 @@ function Workbench() {
         onStudioModeChange={switchStudioMode}
         workspace={workspace}
         onWorkspaceChange={setWorkspace}
+        canUndo={undoCounts.past > 0}
+        canRedo={undoCounts.future > 0}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
       />
       <section id="studio" className="mx-auto max-w-6xl scroll-mt-24 px-5 pt-2 pb-12 sm:px-8">
         <div className="space-y-6">
@@ -964,15 +1360,29 @@ function Workbench() {
               actionLabel={isBatchMode ? "Proof" : "Export"}
             />
             {/* on desktop the live proof sits side-by-side with content/batch & style controls */}
-            <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
+            <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-[minmax(0,1fr)_430px]">
               <div className="min-w-0 space-y-6">
                 {isBatchMode ? (
-                  <BatchPanel
-                    style={style}
-                    sampleRowIndex={batchSampleIndex}
-                    onSampleRowIndexChange={setBatchSampleIndex}
-                    onPreviewChange={handleBatchPreviewChange}
-                  />
+                  <Suspense
+                    fallback={
+                      <section
+                        aria-busy="true"
+                        className="rounded-[14px] border-[1.5px] border-ink bg-surface p-6 font-mono text-[12px] font-bold text-ink-muted shadow-brutal-sm"
+                      >
+                        Loading Batch CSV studio…
+                      </section>
+                    }
+                  >
+                    <LazyBatchPanel
+                      style={style}
+                      setStyle={setStyle}
+                      rawText={batchRawText}
+                      onRawTextChange={setBatchRawText}
+                      sampleRowIndex={batchSampleIndex}
+                      onSampleRowIndexChange={setBatchSampleIndex}
+                      onPreviewChange={handleBatchPreviewChange}
+                    />
+                  </Suspense>
                 ) : (
                   <ContentForms
                     type={type}
@@ -1012,6 +1422,8 @@ function Workbench() {
                   inlayClamped={inlayClamped}
                   validationErrors={activeValidationErrors}
                   onAutoFix={autoFix}
+                  canUndoAutoFix={autoFixSnapshot !== null}
+                  onUndoAutoFix={undoAutoFix}
                   proMode={proMode}
                   substrate={substrate}
                   onSubstrateChange={setSubstrate}
@@ -1046,9 +1458,9 @@ function Workbench() {
                 <Tele tone="accent" className="mb-2">
                   Print Pro · included offline
                 </Tele>
-                <h3 className="font-display text-[18px] font-black leading-tight tracking-tight text-ink">
+                <h2 className="font-display text-[18px] font-black leading-tight tracking-tight text-ink">
                   Press-ready apparel, hangtag &amp; batch tools
-                </h3>
+                </h2>
                 <p className="mt-1 max-w-2xl text-[12.5px] font-medium leading-relaxed text-ink-muted">
                   Switch to Print Pro whenever you need B2B prepress controls — everything stays 100%
                   offline in your browser.
@@ -1057,7 +1469,13 @@ function Workbench() {
               <Pill
                 variant="dark"
                 className="shrink-0"
-                onClick={() => switchStudioMode("pro")}
+                onClick={() => {
+                  switchStudioMode("pro");
+                  toast("success", "Print Pro enabled — PDF, EPS, CMYK & Batch CSV unlocked");
+                  document
+                    .getElementById("studio")
+                    ?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth" });
+                }}
               >
                 Switch to Print Pro
               </Pill>
@@ -1081,13 +1499,13 @@ function Workbench() {
         </Reveal>
       )}
 
-      {/* vault locked — unlock prompt replaces history */}
+      {/* vault locked — unlock prompt + wipe recovery escape hatch */}
       {vaultLocked && (
         <Reveal className="mt-10">
           <div className="rounded-[12px] border-[1.5px] border-ink bg-surface p-5 shadow-brutal-sm">
-            <h3 className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink">
+            <h2 className="flex items-center gap-2 font-display text-[17px] font-black tracking-tight text-ink">
               <Lock size={16} className="text-accent2" /> Your saved builds are locked
-            </h3>
+            </h2>
             <p className="mt-1.5 max-w-xl text-[12px] font-medium leading-relaxed text-ink-muted">
               They're encrypted with your passphrase — enter it to see and restore them. You can
               also keep making codes without unlocking.
@@ -1103,21 +1521,64 @@ function Workbench() {
               }}
             >
               <input
+                type="text"
+                name="username"
+                autoComplete="username"
+                defaultValue="stitchcode-local-vault"
+                readOnly
+                tabIndex={-1}
+                aria-hidden="true"
+                className="sr-only"
+              />
+              <input
+                id="vault-unlock-passphrase"
+                name="unlockPassphrase"
                 type="password"
                 value={unlockInput}
                 onChange={(e) => setUnlockInput(e.target.value)}
                 placeholder="Your passphrase"
                 aria-label="History passphrase"
                 autoComplete="current-password"
-                className="h-9 min-w-[220px] flex-1 rounded-full border-[1.5px] border-ink bg-surface2 px-4 text-[13px] font-medium text-ink focus:shadow-brutal-sm"
+                className="h-9 min-w-[220px] flex-1 rounded-full border-[1.5px] border-ink bg-surface2 px-4 text-[13px] font-medium text-ink placeholder:text-ink-muted focus:shadow-brutal-sm"
               />
               <button
                 type="submit"
-                className="flex h-9 items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-ink px-4 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-bg shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
+                className="flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-active-bg px-4 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-active-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
               >
                 <Lock size={12} /> Unlock
               </button>
             </form>
+            <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line/60 pt-3">
+              {confirmWipeVault ? (
+                <>
+                  <span className="text-[11.5px] font-bold text-danger">
+                    Permanently erase all locked history on this device?
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onResetLockedVault}
+                    className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-danger bg-danger px-3 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-white"
+                  >
+                    <Trash2 size={11} aria-hidden="true" /> Yes, wipe &amp; reset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmWipeVault(false)}
+                    className="inline-flex h-8 cursor-pointer items-center rounded-full border border-line bg-surface px-3 font-mono text-[10px] font-bold text-ink"
+                  >
+                    Cancel
+                  </button>
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setConfirmWipeVault(true)}
+                  className="inline-flex min-h-[28px] cursor-pointer items-center gap-1 font-mono text-[10.5px] font-bold text-ink-muted underline decoration-dotted underline-offset-4 hover:text-danger"
+                >
+                  Forgot passphrase? Wipe &amp; reset vault
+                </button>
+              )}
+            </div>
           </div>
         </Reveal>
       )}
@@ -1131,6 +1592,7 @@ function Workbench() {
           onRename={renameItem}
           onRemove={removeItem}
           onClearAll={clearAll}
+          onImportHistory={importHistory}
         />
       )}
 
@@ -1160,13 +1622,41 @@ function Workbench() {
               )}
             </p>
             {hasPassphrase ? (
-              <button
-                type="button"
-                onClick={onRemovePassphrase}
-                className="mt-3 flex h-8 items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface px-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
-              >
-                Remove passphrase
-              </button>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onLockNow}
+                  className="flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-active-bg px-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-active-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
+                >
+                  <Lock size={11} aria-hidden="true" /> Lock now
+                </button>
+                {confirmRemovePass ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={onRemovePassphrase}
+                      className="flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-danger bg-danger px-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-white"
+                    >
+                      Confirm remove
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmRemovePass(false)}
+                      className="flex h-8 cursor-pointer items-center rounded-full border border-line bg-surface px-3 font-mono text-[10.5px] font-bold text-ink"
+                    >
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmRemovePass(true)}
+                    className="flex h-8 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface px-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
+                  >
+                    Remove passphrase
+                  </button>
+                )}
+              </div>
             ) : (
               <form
                 className="mt-3 flex flex-wrap items-center gap-2"
@@ -1176,18 +1666,42 @@ function Workbench() {
                 }}
               >
                 <input
+                  type="text"
+                  name="username"
+                  autoComplete="username"
+                  defaultValue="stitchcode-local-vault"
+                  readOnly
+                  tabIndex={-1}
+                  aria-hidden="true"
+                  className="sr-only"
+                />
+                <input
+                  id="vault-new-passphrase"
+                  name="newPassphrase"
                   type="password"
                   value={passInput}
                   onChange={(e) => setPassInput(e.target.value)}
-                  placeholder={`New passphrase (${PASSPHRASE_MIN}+ characters)`}
+                  placeholder={`New passphrase (${PASSPHRASE_MIN}+ chars)`}
                   aria-label="New history passphrase"
                   autoComplete="new-password"
                   minLength={PASSPHRASE_MIN}
-                  className="h-9 min-w-[240px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink focus:shadow-brutal-sm"
+                  className="h-9 min-w-[200px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink placeholder:text-ink-muted focus:shadow-brutal-sm"
+                />
+                <input
+                  id="vault-confirm-passphrase"
+                  name="confirmPassphrase"
+                  type="password"
+                  value={passConfirmInput}
+                  onChange={(e) => setPassConfirmInput(e.target.value)}
+                  placeholder="Confirm passphrase"
+                  aria-label="Confirm history passphrase"
+                  autoComplete="new-password"
+                  minLength={PASSPHRASE_MIN}
+                  className="h-9 min-w-[180px] flex-1 rounded-full border-[1.5px] border-ink bg-surface px-4 text-[13px] font-medium text-ink placeholder:text-ink-muted focus:shadow-brutal-sm"
                 />
                 <button
                   type="submit"
-                  className="flex h-9 items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-ink px-4 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-bg shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
+                  className="flex h-9 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-active-bg px-4 font-mono text-[10.5px] font-bold uppercase tracking-[0.08em] text-active-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
                 >
                   <Lock size={12} /> Protect
                 </button>
@@ -1202,10 +1716,8 @@ function Workbench() {
 }
 
 /* ------------------------------------------------------------------ */
-/* Footer                                                              */
+/* Footer — semantic chrome tokens (deep obsidian in dark mode!)       */
 /* ------------------------------------------------------------------ */
-const MODULE_STRIP = Array.from({ length: 120 }, (_, i) => ((i * 2654435761) % 97) < 45);
-
 function Footer() {
   const includeAiManifests = !isElectronAppProtocol(
     typeof window !== "undefined" ? window.location.protocol : undefined,
@@ -1215,65 +1727,61 @@ function Footer() {
   const docLinks = footerLinks.filter((link) => link.group === "docs");
 
   return (
-    <footer className="border-t-[1.5px] border-ink bg-ink text-bg">
-      <div aria-hidden className="flex h-3 items-stretch gap-[3px] overflow-hidden border-b border-bg/15 px-3 py-[3px]">
-        {MODULE_STRIP.map((b, i) => (
-          <span key={i} className={`w-[6px] shrink-0 ${b ? "bg-bg/60" : ""}`} />
-        ))}
-      </div>
+    <footer className="border-t-[1.5px] border-chrome-border bg-chrome text-chrome-ink">
+      <div aria-hidden className="footer-module-strip" />
       <div className="mx-auto max-w-6xl px-5 py-8 sm:px-8">
         <div className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-[8px] border-[1.5px] border-bg/40 bg-bg text-ink">
+            <span className="flex h-8 w-8 items-center justify-center rounded-[8px] border-[1.5px] border-chrome-border bg-chrome-ink text-chrome">
               <QrCode size={16} />
             </span>
             <div>
               <span className="block font-display text-[15px] font-black tracking-tight">
                 RUN <span className="text-info-inv">STITCH</span>CODE
               </span>
-              <span className="block font-mono text-micro font-bold uppercase tracking-[0.24em] text-bg/70">
+              <span className="block font-mono text-micro font-bold uppercase tracking-[0.24em] text-chrome-muted">
                 built local-first
               </span>
             </div>
           </div>
-          <p className="max-w-[380px] text-[12.5px] font-semibold leading-relaxed text-bg/70">
+          <p className="max-w-[380px] text-[12.5px] font-semibold leading-relaxed text-chrome-muted">
             Everything is generated right in your browser.
             <span className="text-info-inv"> Nothing you create ever leaves this device.</span>
           </p>
           <div className="flex gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-bg/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-bg/85">
+            <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-chrome-border px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-chrome-ink/90">
               ✓ no trackers
             </span>
-            <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-bg/35 px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-bg/85">
+            <span className="inline-flex items-center gap-1.5 rounded-[5px] border border-chrome-border px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] text-chrome-ink/90">
               ✓ no cloud
             </span>
           </div>
         </div>
         <nav
           aria-label="Publisher and documentation"
-          className="mt-6 flex flex-col items-start justify-between gap-3 border-t border-bg/15 pt-5 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] sm:flex-row sm:items-center"
+          className="mt-6 flex flex-col items-start justify-between gap-3 border-t border-chrome-border pt-4 font-mono text-[11px] font-semibold uppercase tracking-[0.12em] sm:flex-row sm:items-center"
         >
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
             {entityLinks.map((link) => (
               <a
                 key={link.label}
                 href={link.href}
                 target="_blank"
                 rel={link.rel}
-                className="text-bg/80 transition-colors hover:text-info-inv"
+                className="inline-flex min-h-[32px] items-center text-chrome-ink/85 transition-colors hover:text-info-inv"
               >
                 {link.label}
               </a>
             ))}
           </div>
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-1">
             {docLinks.map((link) => (
               <a
                 key={link.label}
                 href={link.href}
                 target="_blank"
                 rel={link.rel}
-                className="text-bg/80 transition-colors hover:text-info-inv"
+                className="inline-flex min-h-[32px] items-center text-chrome-ink/85 transition-colors hover:text-info-inv"
               >
                 {link.label}
               </a>

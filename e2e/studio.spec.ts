@@ -538,4 +538,91 @@ test.describe("StitchCode Studio E2E", () => {
     expect(guards.consoleErrors).toEqual([]);
     expect(guards.pageErrors).toEqual([]);
   });
+
+  test("regression suite: Version 1 Inlay stability, WYSIWYG Swap colours, zero-scroll Print Pro Card 03, CMYK/N-Up PDF, obsidian dark footer, Batch CSV persistence, and ARD manifest", async ({
+    page,
+    request,
+  }) => {
+    const guards = attachTelemetryGuards(page);
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto("/");
+    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+
+    // 1. /.well-known/ard.json serves valid 2026 ARD manifest JSON
+    const ardRes = await request.get("/.well-known/ard.json");
+    expect(ardRes.status()).toBe(200);
+    const ardJson = (await ardRes.json()) as { entries: Array<{ identifier: string; type: string; url: string }> };
+    expect(Array.isArray(ardJson.entries)).toBe(true);
+    expect(ardJson.entries.length).toBeGreaterThanOrEqual(2);
+    expect(ardJson.entries[0].identifier).toMatch(/^urn:air:/);
+
+    // 2. Swap colours renders WYSIWYG dark paper (#1c1c1a) + white ink (#ffffff) inside SVG
+    await page.getByRole("button", { name: /Swap colours/i }).click();
+    const previewHtml = await page
+      .getByRole("img", { name: /Live QR code preview/i })
+      .evaluate((el) => el.innerHTML);
+    expect(previewHtml).toContain('fill="#1c1c1a"');
+    expect(previewHtml).toContain('fill="#ffffff"');
+    await page.getByRole("button", { name: /Swap colours/i }).click();
+
+    // 3. Version 1 ("hi") + uploaded PNG logo + Inlay mode never crashes
+    await page.getByRole("tab", { name: /^Text$/i }).click();
+    await page.getByLabel(/Your message/i).fill("hi");
+    const pngBase64 =
+      "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAADklEQVR4nGNgGAWjAAMAABQAAe4tK4UAAAAASUVORK5CYII=";
+    await page.getByLabel(/Upload picture to merge into QR code/i).setInputFiles({
+      name: "dot.png",
+      mimeType: "image/png",
+      buffer: Buffer.from(pngBase64, "base64"),
+    });
+    await page.getByRole("radio", { name: /Into the code/i }).click();
+    await expect(page.getByRole("img", { name: /Live QR code preview/i })).toBeVisible();
+
+    // 4. Print Pro Card 03 stays generous (>=180px QR stage height at 1280x800) & exports K-Only CMYK + BleedBox + N-Up PDF
+    await page.getByRole("radio", { name: "Print Pro", exact: true }).click();
+    const qrBox = await page.getByRole("img", { name: /Live QR code preview/i }).boundingBox();
+    expect(qrBox?.height ?? 0).toBeGreaterThanOrEqual(180);
+
+    await page.getByRole("checkbox", { name: /K-Only CMYK/i }).check();
+    await page.getByRole("checkbox", { name: /Crop marks \+ 3mm bleed/i }).check();
+    const [cmykPdf] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: /Save PDF/i }).click(),
+    ]);
+    const cmykPath = await cmykPdf.path();
+    const cmykText = readFileSync(cmykPath!).toString("latin1");
+    expect(cmykText).toContain("/BleedBox");
+
+    const [nupPdf] = await Promise.all([
+      page.waitForEvent("download"),
+      page.getByRole("button", { name: /N-up gang sheet/i }).click(),
+    ]);
+    expect(nupPdf.suggestedFilename()).toMatch(/up-a4\.pdf$/i);
+
+    // 5. Batch CSV persists across Batch <-> Single switches
+    await page.getByRole("radio", { name: "Batch CSV", exact: true }).click();
+    await page.getByRole("button", { name: /Load 3-row demo/i }).click();
+    await expect(page.getByTestId("batch-row-indicator")).toContainText("TEE-BLK-S");
+    await page.getByRole("radio", { name: "Single code", exact: true }).click();
+    await page.getByRole("radio", { name: "Batch CSV", exact: true }).click();
+    await expect(page.getByTestId("batch-row-indicator")).toContainText("TEE-BLK-S");
+
+    // 6. Charcoal Dark mode renders obsidian dark footer (not blinding inverted white) with 1-element strip
+    await page.getByRole("button", { name: /Switch to Charcoal & Coral theme/i }).click();
+    const footerMetrics = await page.evaluate(() => {
+      const footer = document.querySelector("footer");
+      const strip = document.querySelector(".footer-module-strip");
+      return {
+        bg: footer ? getComputedStyle(footer).backgroundColor : "",
+        stripChildren: strip ? strip.children.length : -1,
+      };
+    });
+    expect(footerMetrics.stripChildren).toBe(0);
+    expect(footerMetrics.bg).not.toBe("rgb(243, 241, 233)");
+    expect(footerMetrics.bg).not.toBe("rgb(255, 255, 255)");
+
+    expect(guards.outbound).toEqual([]);
+    expect(guards.consoleErrors).toEqual([]);
+    expect(guards.pageErrors).toEqual([]);
+  });
 });
