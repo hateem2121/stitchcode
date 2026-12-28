@@ -8,6 +8,7 @@ import * as decodeMod from "./decode";
 import * as qrMod from "./qr";
 import * as pdfMod from "./pdf";
 import type { BatchZipWorkerRequest, BatchZipWorkerResponse } from "./batchZip.worker";
+import { csvCell } from "./batchShared";
 import {
   BATCH_MAX_ROWS,
   autoDetectBatchMapping,
@@ -1738,5 +1739,43 @@ describe("batch.ts", () => {
         }
       },
     );
+  });
+
+  describe("security & performance hardening", () => {
+    it("strips hundreds of blank whitespace lines in linear time without ReDoS backtracking", () => {
+      const evil = "   \r\n".repeat(200) + "sku,url\nA1,https://example.com/1" + "\n   ".repeat(200);
+      const t0 = performance.now();
+      const parsed = parseBatchTable(evil, true);
+      const elapsed = performance.now() - t0;
+      expect(parsed.rows).toEqual([["A1", "https://example.com/1"]]);
+      expect(elapsed).toBeLessThan(100);
+    });
+
+    it("rejects dangerous URI schemes (javascript:, vbscript:, data:text/html) in batch raw mode", () => {
+      const mapping: BatchMapping = { mode: "raw", payloadCol: 1, filenameCol: 0, captionCol: null };
+      const r1 = resolveRowPayload(["x1", "javascript:alert(1)"], mapping);
+      expect(r1.ok).toBe(false);
+      if (!r1.ok) expect(r1.error).toMatch(/unsafe link/i);
+
+      const r2 = resolveRowPayload(["x2", "vbscript:msgbox(1)"], mapping);
+      expect(r2.ok).toBe(false);
+      if (!r2.ok) expect(r2.error).toMatch(/unsafe link/i);
+
+      const r3 = resolveRowPayload(["x3", "data:text/html,<script>alert(1)</script>"], mapping);
+      expect(r3.ok).toBe(false);
+      if (!r3.ok) expect(r3.error).toMatch(/unsafe link/i);
+
+      const r4 = resolveRowPayload(["x4", "https://example.com/ok"], mapping);
+      expect(r4.ok).toBe(true);
+    });
+
+    it("neutralizes spreadsheet formula prefixes in exported CSV cells", () => {
+      expect(csvCell("=CMD|' /C calc'!A0")).toMatch(/^"'=CMD/);
+      expect(csvCell("+1+1")).toBe(`"'+1+1"`);
+      expect(csvCell("-2+3")).toBe(`"'-2+3"`);
+      expect(csvCell("@SUM(A1:A2)")).toBe(`"'@SUM(A1:A2)"`);
+      expect(csvCell("\t=1+1")).toBe(`"'=1+1"`);
+      expect(csvCell("safe-sku-01")).toBe("safe-sku-01");
+    });
   });
 });

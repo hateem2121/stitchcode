@@ -9,6 +9,11 @@ import { applyTheme, getInitialTheme } from "./lib/themes";
 import { registerWebMcpTools } from "./lib/webmcp";
 
 applyTheme(getInitialTheme());
+if (typeof window !== "undefined") {
+  window.requestAnimationFrame(() => {
+    document.documentElement.classList.add("theme-ready");
+  });
+}
 
 /* Electron macOS hiddenInset window-controls padding & drag region */
 if (

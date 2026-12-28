@@ -90,33 +90,44 @@ self.addEventListener("fetch", (event) => {
   }
   if (reqOrigin !== self.location.origin) return;
 
-  /* Whole-page loads: fresh when possible, cached copy when offline */
+  /* Whole-page loads: fresh when possible, cached copy when offline.
+     Only cache HTML documents under canonical ./index.html so Web Share Target
+     query strings (?url=...) are never stored and non-HTML navigations
+     (/llms.txt, /sitemap.xml, /robots.txt, /.well-known/ard.json) never
+     overwrite the offline app shell. */
   if (request.mode === "navigate") {
+    const isHtmlResponse = (res) => {
+      if (!res || !res.ok) return false;
+      const ct = res.headers && typeof res.headers.get === "function"
+        ? (res.headers.get("content-type") || "")
+        : "";
+      return ct === "" || ct.toLowerCase().includes("text/html");
+    };
     event.respondWith(
       (async () => {
         try {
           const preloaded = await event.preloadResponse;
           if (preloaded) {
-            if (preloaded.ok) {
+            if (isHtmlResponse(preloaded)) {
               const copy = preloaded.clone();
               event.waitUntil(
-                caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {}),
+                caches.open(CACHE).then((cache) => cache.put("./index.html", copy)).catch(() => {}),
               );
             }
             return preloaded;
           }
           const response = await fetch(request);
-          if (response.ok) {
+          if (isHtmlResponse(response)) {
             const copy = response.clone();
             event.waitUntil(
-              caches.open(CACHE).then((cache) => cache.put(request, copy)).catch(() => {}),
+              caches.open(CACHE).then((cache) => cache.put("./index.html", copy)).catch(() => {}),
             );
           }
           return response;
         } catch {
           const hit =
-            (await caches.match(request, { ignoreVary: true })) ||
-            (await caches.match("./index.html", { ignoreVary: true }));
+            (await caches.match("./index.html", { ignoreVary: true })) ||
+            (await caches.match("./", { ignoreVary: true }));
           return (
             hit ||
             new Response("Offline and no cached copy yet — connect once, then reload.", {
@@ -144,7 +155,7 @@ self.addEventListener("fetch", (event) => {
       const response = await fetch(request);
       if (response.ok && response.type === "basic") {
         const copy = response.clone();
-        current.put(request, copy);
+        current.put(request, copy).catch(() => {});
       }
       return response;
     })(),

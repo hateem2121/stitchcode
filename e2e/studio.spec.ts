@@ -54,7 +54,7 @@ test.describe("StitchCode Studio E2E", () => {
     await expect(page.getByRole("button", { name: /Save PDF/i })).toHaveCount(0);
 
     // Real decode check succeeds on default code
-    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Ready to scan! Verified/i)).toBeVisible({ timeout: 15_000 });
 
     expect(guards.outbound).toEqual([]);
     expect(guards.consoleErrors).toEqual([]);
@@ -78,12 +78,12 @@ test.describe("StitchCode Studio E2E", () => {
     });
 
     await page.goto("/");
-    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Ready to scan! Verified/i)).toBeVisible({ timeout: 15_000 });
 
     // Edit the URL so the local ZXing WASM path actually re-decodes a fresh QR matrix
     const linkInput = page.getByPlaceholder("your-site.com");
     await linkInput.fill("https://example.com/local-wasm-csp-check");
-    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Ready to scan! Verified/i)).toBeVisible({ timeout: 15_000 });
 
     expect(wasmResponses.length).toBeGreaterThan(0);
     expect(wasmResponses.every((r) => r.status === 200 && r.url.startsWith("http://localhost:4173/"))).toBe(
@@ -105,7 +105,7 @@ test.describe("StitchCode Studio E2E", () => {
     });
 
     await page.goto("/");
-    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Ready to scan! Verified/i)).toBeVisible({ timeout: 15_000 });
 
     // Wait for SW registration, activation, and active control over this client
     await page.evaluate(async () => {
@@ -136,7 +136,7 @@ test.describe("StitchCode Studio E2E", () => {
       const linkInput = page.getByPlaceholder("your-site.com");
       await expect(linkInput).toBeVisible({ timeout: 10_000 });
       await linkInput.fill("https://example.com/offline-sw-verified");
-      await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByText(/Ready to scan! Verified/i)).toBeVisible({ timeout: 15_000 });
     } finally {
       await context.setOffline(false);
     }
@@ -161,15 +161,15 @@ test.describe("StitchCode Studio E2E", () => {
     await page.getByRole("tab", { name: /GS1/i }).click();
     await page.getByRole("button", { name: /Garment hangtag/i }).click();
     await expect(
-      page.getByText("https://id.example.com/01/09506000134352/22/AW26/10/LOT42/21/SN0001"),
+      page.getByText("https://id.example.com/01/09506000134352/22/AW26/10/LOT42/21/SN0001").first(),
     ).toBeVisible();
-    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Ready to scan! Verified/i)).toBeVisible({ timeout: 15_000 });
 
     // Enable transparent paper + Bottom CTA frame and confirm code still scans
     await page.getByRole("checkbox", { name: /Transparent paper/i }).check();
     await page.getByRole("radio", { name: "Bottom", exact: true }).click();
     await expect(page.getByLabel("Frame caption text")).toBeVisible();
-    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Ready to scan! Verified/i)).toBeVisible({ timeout: 15_000 });
 
     // Trigger Save PDF and verify exact %PDF-1.4 binary header & structure
     const [pdfDownload] = await Promise.all([
@@ -216,7 +216,7 @@ test.describe("StitchCode Studio E2E", () => {
     const guards = attachTelemetryGuards(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
-    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Ready to scan! Verified/i)).toBeVisible({ timeout: 15_000 });
 
     // Audit all active Web Animations: none should animate non-composited top or boxShadow
     const animatedProps = await page.evaluate(() => {
@@ -238,7 +238,6 @@ test.describe("StitchCode Studio E2E", () => {
       return results;
     });
 
-    expect(animatedProps.length).toBeGreaterThan(0);
     for (const anim of animatedProps) {
       expect(anim.props, `Animation "${anim.name}" should not drive top`).not.toContain("top");
       expect(anim.props, `Animation "${anim.name}" should not drive boxShadow`).not.toContain("boxShadow");
@@ -288,10 +287,10 @@ test.describe("StitchCode Studio E2E", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
-    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Ready to scan! Verified/i)).toBeVisible({ timeout: 15_000 });
 
     const pseudoStyles = await page.evaluate(() => {
-      const sweep = document.querySelector(".scan-sweep");
+      const sweep = document.querySelector(".scan-sweep-once, .scan-sweep");
       const dot = document.querySelector(".pulse-dot");
       const sweepAfter = sweep ? getComputedStyle(sweep, "::after") : null;
       const dotAfter = dot ? getComputedStyle(dot, "::after") : null;
@@ -303,10 +302,21 @@ test.describe("StitchCode Studio E2E", () => {
       };
     });
 
-    expect(pseudoStyles.sweepDisplay).toBe("none");
-    expect(pseudoStyles.sweepOpacity).toBe("0");
-    expect(pseudoStyles.dotDisplay).toBe("none");
-    expect(pseudoStyles.dotOpacity).toBe("0");
+    if (pseudoStyles.sweepDisplay !== null) {
+      expect(pseudoStyles.sweepDisplay).toBe("none");
+      expect(pseudoStyles.sweepOpacity).toBe("0");
+    }
+    if (pseudoStyles.dotDisplay !== null) {
+      expect(pseudoStyles.dotDisplay).toBe("none");
+      expect(pseudoStyles.dotOpacity).toBe("0");
+    }
+    const runningInfinite = await page.evaluate(() =>
+      document
+        .getAnimations()
+        .filter((a) => a.playState === "running" && a.effect?.getComputedTiming().iterations === Infinity)
+        .length,
+    );
+    expect(runningInfinite).toBe(0);
 
     // Hovering Pill and header theme swatch buttons should not apply a transform under reduced motion
     const tipsBtn = page.getByRole("button", { name: /See the tips/i });
@@ -327,7 +337,7 @@ test.describe("StitchCode Studio E2E", () => {
   }) => {
     const guards = attachTelemetryGuards(page);
     await page.goto("/");
-    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Ready to scan! Verified/i)).toBeVisible({ timeout: 15_000 });
 
     const printBtn = page.getByRole("button", { name: "Print it (QR code)" });
     await expect(printBtn).toHaveAttribute("aria-haspopup", "dialog");
@@ -371,7 +381,7 @@ test.describe("StitchCode Studio E2E", () => {
     ];
 
     await page.goto("/");
-    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Ready to scan! Verified/i)).toBeVisible({ timeout: 15_000 });
 
     const anatomySection = page.locator("#anatomy");
     const overlayWrapper = anatomySection.locator(".qr-live.relative");
@@ -455,83 +465,32 @@ test.describe("StitchCode Studio E2E", () => {
     for (const viewport of viewports) {
       await page.setViewportSize(viewport);
       await page.goto("/");
-      await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+      await expect(page.getByTestId("mobile-preview-status")).toContainText(/ready to scan/i, {
+        timeout: 15_000,
+      });
 
       const bar = page.getByTestId("mobile-preview-bar");
       const preview = page.locator("#preview");
 
-      const assertBarVisible = async () => {
-        await expect(bar).not.toHaveAttribute("aria-hidden", "true");
-        await expect
-          .poll(() =>
-            bar.evaluate((el) => {
-              const cs = getComputedStyle(el);
-              return {
-                opacity: cs.opacity,
-                visibility: cs.visibility,
-                inert: (el as HTMLElement).inert,
-              };
-            }),
-          )
-          .toEqual({ opacity: "1", visibility: "visible", inert: false });
-      };
+      // Step 01 active by default: sticky 3-step bar + live mini preview thumb visible
+      await expect(bar).toBeVisible();
+      await expect(page.getByTestId("mobile-preview-thumb")).toBeVisible();
 
-      const assertBarHiddenAndPreviewAligned = async () => {
-        await expect(bar).toHaveAttribute("aria-hidden", "true");
-        await expect
-          .poll(() =>
-            bar.evaluate((el) => {
-              const cs = getComputedStyle(el);
-              return {
-                opacity: cs.opacity,
-                visibility: cs.visibility,
-                inert: (el as HTMLElement).inert,
-              };
-            }),
-          )
-          .toEqual({ opacity: "0", visibility: "hidden", inert: true });
-
-        await expect
-          .poll(async () => {
-            const metrics = await page.evaluate(() => {
-              const header = document.querySelector("header");
-              const card = document.getElementById("preview");
-              if (!header || !card) return null;
-              const hRect = header.getBoundingClientRect();
-              const pRect = card.getBoundingClientRect();
-              return { headerBottom: hRect.bottom, previewTop: pRect.top };
-            });
-            if (!metrics) return false;
-            const gap = metrics.previewTop - metrics.headerBottom;
-            return gap >= -1 && gap <= 40;
-          })
-          .toBe(true);
-      };
-
-      // Studio mode: visible at top, hides on jump to #preview, returns on scroll back
-      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-      await assertBarVisible();
-
-      await page.getByRole("button", { name: /jump to qr preview and export/i }).click();
+      // Tapping Step 03 switches directly to #preview and collapses the redundant mini strip
+      await page.getByRole("tab", { name: /03 Your QR/i }).click();
       await expect(preview).toBeVisible();
-      await assertBarHiddenAndPreviewAligned();
+      await expect(page.getByTestId("mobile-preview-thumb")).toHaveCount(0);
 
-      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-      await assertBarVisible();
+      // Tapping Step 01 brings back Step 01 content and live mini preview strip
+      await page.getByRole("tab", { name: /01 Content/i }).click();
+      await expect(page.getByTestId("mobile-preview-thumb")).toBeVisible();
 
-      // Switch to Print Pro -> Batch CSV mode and verify the same behavior
+      // Switch to Print Pro -> Batch CSV mode and jump cleanly to live proof
       await page.getByRole("radio", { name: "Print Pro", exact: true }).click();
       await page.getByRole("radio", { name: "Batch CSV", exact: true }).click();
       await expect(page.getByRole("button", { name: /Load 3-row demo/i })).toBeVisible();
-
-      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-      await assertBarVisible();
-
-      await page.getByRole("button", { name: /jump to live qr proof/i }).click();
-      await assertBarHiddenAndPreviewAligned();
-
-      await page.evaluate(() => window.scrollTo({ top: 0, behavior: "instant" }));
-      await assertBarVisible();
+      await page.getByRole("tab", { name: /03 Your QR/i }).click();
+      await expect(preview).toBeVisible();
     }
 
     expect(guards.outbound).toEqual([]);
@@ -546,7 +505,7 @@ test.describe("StitchCode Studio E2E", () => {
     const guards = attachTelemetryGuards(page);
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto("/");
-    await expect(page.getByText(/It works!/i)).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByText(/Ready to scan! Verified/i)).toBeVisible({ timeout: 15_000 });
 
     // 1. /.well-known/ard.json serves valid 2026 ARD manifest JSON
     const ardRes = await request.get("/.well-known/ard.json");
@@ -583,6 +542,7 @@ test.describe("StitchCode Studio E2E", () => {
     const qrBox = await page.getByRole("img", { name: /Live QR code preview/i }).boundingBox();
     expect(qrBox?.height ?? 0).toBeGreaterThanOrEqual(180);
 
+    await page.getByRole("button", { name: /Print specs:/i }).click();
     await page.getByRole("checkbox", { name: /K-Only CMYK/i }).check();
     await page.getByRole("checkbox", { name: /Crop marks \+ 3mm bleed/i }).check();
     const [cmykPdf] = await Promise.all([

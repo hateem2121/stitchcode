@@ -19,11 +19,15 @@ import {
   Check,
   Eye,
   EyeOff,
+  Eraser,
 } from "lucide-react";
 import type { QRType, FormState, ValidationField, ValidationResult } from "../lib/payloads";
 import {
+  DEFAULT_FORMS,
   QR_TYPE_META,
   buildGs1DigitalLink,
+  detectHomographUrl,
+  getWifiPasswordWarning,
   suggestCleanGs1Domain,
   validateGs1Fields,
 } from "../lib/payloads";
@@ -243,15 +247,74 @@ export function ContentForms({
   const touch = (field: ValidationField) =>
     setTouched((prev) => (prev[field] ? prev : { ...prev, [field]: true }));
 
-  const fieldError = (field: ValidationField): string | undefined =>
-    touched[field] ? validation.fields[field] : undefined;
+  const fieldError = (field: ValidationField): string | undefined => {
+    if (touched[field] && validation.fields[field]) return validation.fields[field];
+    // Highlight active URL/Text inputs immediately when over QR capacity so red border matches Step 03
+    if (validation.form.length > 0 && ((type === "url" && field === "url") || (type === "text" && field === "text"))) {
+      return validation.form[0];
+    }
+    return undefined;
+  };
 
   const visibleFieldErrorCount = (Object.keys(validation.fields) as ValidationField[]).filter(
     (field) => touched[field] && Boolean(validation.fields[field]),
   ).length;
+  const totalErrorCount = validation.errors.length;
   const hasVisibleErrors = visibleFieldErrorCount > 0 || validation.form.length > 0;
+  const homographInfo = type === "url" ? detectHomographUrl(forms.url) : null;
+  const wifiPasswordWarning = type === "wifi" ? getWifiPasswordWarning(forms.wifi) : null;
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) =>
     patch((f) => ({ ...f, [key]: value }));
+
+  const hasClearableContent = (() => {
+    switch (type) {
+      case "url":
+        return forms.url.trim().length > 0;
+      case "text":
+        return forms.text.trim().length > 0;
+      case "wifi":
+        return Boolean(forms.wifi.ssid.trim() || forms.wifi.password.trim());
+      case "vcard":
+        return Object.values(forms.vcard).some((v) => v.trim().length > 0);
+      case "email":
+        return Boolean(forms.email.to.trim() || forms.email.subject.trim() || forms.email.body.trim());
+      case "sms":
+        return Boolean(forms.sms.number.trim() || forms.sms.message.trim());
+      case "phone":
+        return forms.phone.trim().length > 0;
+      case "gs1":
+        return Boolean(forms.gs1.gtin.trim() || forms.gs1.lot.trim() || forms.gs1.serial.trim() || forms.gs1.cpv.trim() || forms.gs1.expiry.trim());
+    }
+  })();
+
+  const clearCurrentFields = () => {
+    const prevForms = forms;
+    setTouched({});
+    patch((f) => {
+      switch (type) {
+        case "url":
+          return { ...f, url: "" };
+        case "text":
+          return { ...f, text: "" };
+        case "wifi":
+          return { ...f, wifi: { ...DEFAULT_FORMS.wifi } };
+        case "vcard":
+          return { ...f, vcard: { ...DEFAULT_FORMS.vcard } };
+        case "email":
+          return { ...f, email: { ...DEFAULT_FORMS.email } };
+        case "sms":
+          return { ...f, sms: { ...DEFAULT_FORMS.sms } };
+        case "phone":
+          return { ...f, phone: "" };
+        case "gs1":
+          return { ...f, gs1: { ...DEFAULT_FORMS.gs1 } };
+      }
+    });
+    toast("info", "Fields cleared", {
+      label: "Undo",
+      onClick: () => patch(() => prevForms),
+    });
+  };
 
   const surprise = () => {
     const prevType = type;
@@ -293,20 +356,29 @@ export function ContentForms({
           <h2 className="font-display text-[17px] font-black tracking-tight text-ink">
             01 · What it says
           </h2>
-          <span className="flex items-center gap-2">
+          <span className="flex flex-wrap items-center gap-2">
+            {hasClearableContent && (
+              <button
+                type="button"
+                onClick={clearCurrentFields}
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-[11.5px] font-bold text-ink-dim transition-colors hover:border-ink hover:text-ink lg:min-h-[30px] lg:text-[11px]"
+              >
+                <Eraser size={13} aria-hidden="true" /> Clear fields
+              </button>
+            )}
             {!proMode && (
               <button
                 type="button"
                 onClick={surprise}
-                className="inline-flex min-h-[28px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-3 py-1 text-[10.5px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-3.5 py-1 text-[11.5px] font-extrabold uppercase tracking-[0.05em] text-ink-dim transition-colors hover:border-ink hover:text-ink lg:min-h-[30px] lg:text-[11px]"
               >
-                <Dice5 size={13} aria-hidden="true" /> Surprise me!
+                <Dice5 size={14} aria-hidden="true" /> Surprise me!
               </button>
             )}
             {hasVisibleErrors ? (
               <Tele tone="danger" className="max-sm:hidden">
-                {visibleFieldErrorCount > 0
-                  ? `${visibleFieldErrorCount} ${visibleFieldErrorCount === 1 ? "field needs" : "fields need"} fixing`
+                {totalErrorCount > 0
+                  ? `${totalErrorCount} ${totalErrorCount === 1 ? "field needs" : "fields need"} fixing`
                   : "fix form errors"}
               </Tele>
             ) : hasAnyError ? (
@@ -315,7 +387,7 @@ export function ContentForms({
               </Tele>
             ) : (
               <Tele tone="ok" className="max-sm:hidden">
-                <ShieldCheck size={11} aria-hidden="true" /> checked as you type
+                <ShieldCheck size={12} aria-hidden="true" /> checked as you type
               </Tele>
             )}
           </span>
@@ -355,7 +427,7 @@ export function ContentForms({
                   key={idea.label}
                   type="button"
                   onClick={() => loadIdea(idea)}
-                  className="group inline-flex min-h-[28px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-2.5 py-1 text-[10.5px] font-extrabold text-ink-dim transition-[transform,color,background-color,border-color,box-shadow] hover:-translate-y-0.5 hover:border-ink hover:text-ink hover:shadow-brutal-sm active:translate-y-0 active:scale-95"
+                  className="group inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-line bg-surface px-3 py-1.5 text-[12px] font-extrabold text-ink-dim transition-[transform,color,background-color,border-color,box-shadow] hover:-translate-y-0.5 hover:border-ink hover:text-ink hover:shadow-brutal-sm active:translate-y-0 active:scale-95 lg:min-h-[30px] lg:px-2.5 lg:py-1 lg:text-[11.5px]"
                 >
                   <Ico size={12} aria-hidden="true" className="text-accent2 transition-transform group-hover:scale-115" />
                   {idea.label}
@@ -382,6 +454,11 @@ export function ContentForms({
                 />
                 {/^http:\/\//i.test(forms.url.trim()) && (
                   <Note tone="warn">Plain HTTP — most phones will flag this as insecure.</Note>
+                )}
+                {homographInfo && (
+                  <Note tone="warn">
+                    Lookalike letters detected ({homographInfo.asciiHost}) — double-check this website address before sharing.
+                  </Note>
                 )}
               </>
             )}
@@ -433,10 +510,17 @@ export function ContentForms({
                       value={forms.wifi.encryption}
                       onChange={(v) => {
                         if (v !== "nopass") touch("wifi.password");
-                        patch((f) => ({ ...f, wifi: { ...f.wifi, encryption: v } }));
+                        patch((f) => ({
+                          ...f,
+                          wifi: {
+                            ...f.wifi,
+                            encryption: v,
+                            password: v === "nopass" ? "" : f.wifi.password,
+                          },
+                        }));
                       }}
                       options={[
-                        { value: "WPA", label: "WPA/WPA2" },
+                        { value: "WPA", label: "WPA2" },
                         { value: "SAE", label: "WPA3" },
                         { value: "WEP", label: "WEP" },
                         { value: "nopass", label: "Open" },
@@ -471,8 +555,9 @@ export function ContentForms({
                         onBlur={() => touch("wifi.password")}
                         placeholder="Enter Wi-Fi password"
                         autoComplete="off"
-                        className={`w-full rounded-full border-[1.5px] bg-surface py-2 pl-4 pr-10 text-[13px] font-semibold text-ink placeholder:text-ink-muted shadow-brutal-sm transition-shadow focus:shadow-brutal ${
-                          forms.wifi.encryption !== "nopass" && fieldError("wifi.password")
+                        dir="auto"
+                        className={`min-h-[44px] w-full rounded-full border-[1.5px] bg-surface py-2 pl-4 pr-11 text-[13px] font-semibold text-ink placeholder:text-ink-muted shadow-brutal-sm transition-shadow focus:shadow-brutal lg:min-h-[40px] ${
+                          forms.wifi.encryption !== "nopass" && (fieldError("wifi.password") || (touched["wifi.ssid"] && validation.fields["wifi.password"]))
                             ? "border-danger focus:ring-2 focus:ring-danger/25"
                             : "border-ink"
                         }`}
@@ -483,14 +568,19 @@ export function ContentForms({
                         aria-label={showWifiPass ? "Hide Wi-Fi password" : "Show Wi-Fi password"}
                         aria-pressed={showWifiPass}
                         onClick={() => setShowWifiPass((s) => !s)}
-                        className="absolute right-2 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-ink-muted hover:text-ink disabled:cursor-not-allowed"
+                        className="absolute right-1 inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-ink-muted hover:text-ink disabled:cursor-not-allowed lg:h-8 lg:w-8"
                       >
-                        {showWifiPass ? <EyeOff size={14} aria-hidden="true" /> : <Eye size={14} aria-hidden="true" />}
+                        {showWifiPass ? <EyeOff size={15} aria-hidden="true" /> : <Eye size={15} aria-hidden="true" />}
                       </button>
                     </div>
-                    {forms.wifi.encryption !== "nopass" && fieldError("wifi.password") && (
-                      <p id={`${wifiPassId}-error`} role="alert" className="mt-1.5 px-1 text-[11.5px] font-bold text-danger">
-                        {fieldError("wifi.password")}
+                    {forms.wifi.encryption !== "nopass" && (fieldError("wifi.password") || (touched["wifi.ssid"] && validation.fields["wifi.password"])) && (
+                      <p id={`${wifiPassId}-error`} role="alert" className="mt-1.5 px-1 text-[12px] font-bold text-danger">
+                        {fieldError("wifi.password") ?? validation.fields["wifi.password"]}
+                      </p>
+                    )}
+                    {wifiPasswordWarning && (
+                      <p role="note" className="mt-1.5 px-1 text-[12px] font-bold text-warn">
+                        {wifiPasswordWarning}
                       </p>
                     )}
                   </div>
@@ -511,7 +601,7 @@ export function ContentForms({
 
             {type === "vcard" && (
               <>
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <TextInput
                     label="First name"
                     value={forms.vcard.firstName}
@@ -546,7 +636,7 @@ export function ContentForms({
                   onChange={(v) => patch((f) => ({ ...f, vcard: { ...f.vcard, title: v } }))}
                   placeholder="Chief Algorithm Officer"
                 />
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <TextInput
                     label="Phone"
                     type="tel"

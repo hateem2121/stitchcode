@@ -281,9 +281,9 @@ export const CAPABILITIES: readonly CapabilityItem[] = [
       "Supports 8 payload types: URL/Link, Text, Wi-Fi, vCard/Contact, Email, SMS, Phone, plus GS1 Digital Link 1.6/1.7 (8th payload tab, Sunrise 2027 ready) with GTIN-8/12/13/14 check-digit validation, strict GS1 calendar validation for expiry dates, canonical /01/<GTIN-14>/22/<CPV>/10/<LOT>/21/<SERIAL>?17=<YYMMDD> URI builder with Batch GS1 CPV and expiry parity, and one-tap Garment hangtag starter.",
     featureListEntry:
       "Eight payload formats: URL, text, Wi-Fi, vCard, email, SMS, phone, and GS1 Digital Link 1.6/1.7 (Sunrise 2027) with strict calendar validation and Batch GS1 CPV and expiry parity",
-    studioSummaryTitle: "GS1 Digital Link 1.6/1.7",
+    studioSummaryTitle: "Retail hangtag barcodes (GS1)",
     studioSummaryDetail:
-      "8th tab for Sunrise 2027 GTINs, CPV, lot/serial, calendar-validated expiry & hangtags",
+      "8th tab for Sunrise 2027 hangtags (GS1 Digital Link 1.6/1.7, CPV, lot/serial & expiry)",
   },
   {
     id: "dot-gain",
@@ -293,8 +293,8 @@ export const CAPABILITIES: readonly CapabilityItem[] = [
       "Adjustable 0–12% dark-module inset compensating for physical ink bleed on screen printing, knitwear, cotton, and flexo presses, verified in real time by round-trip barcode decoding.",
     featureListEntry:
       "ISO/IEC 15415:2024 dot-gain compensation (0 to 12%) for screen printing, knitwear, cotton, and flexo",
-    studioSummaryTitle: "ISO/IEC 15415:2024 dot-gain (0–12%)",
-    studioSummaryDetail: "Dark-module inset tuned for screen print, cotton, knitwear, and flexo presses",
+    studioSummaryTitle: "Ink-spread tuning for fabric",
+    studioSummaryDetail: "ISO/IEC 15415:2024 dot-gain (0–12%) for cotton, knitwear & screen prints",
   },
   {
     id: "cta-frames",
@@ -311,8 +311,8 @@ export const CAPABILITIES: readonly CapabilityItem[] = [
     title: "Production Exports: SVG, PNG, Vector PDF 1.4 & EPS 3.0 (Print Pro)",
     summary: `Export compact merged-path vector SVG with Copy SVG clipboard export, ${MIN_EXPORT_PX}–${MAX_EXPORT_PX} px PNG sizing, crop-marked print proof sheets, exact-millimetre Vector PDF 1.4, and Vector EPS 3.0 (${MIN_PRINT_WIDTH_MM}–${MAX_PRINT_WIDTH_MM} mm trim, optional 3 mm bleed and 8 registration crop marks).`,
     featureListEntry: `Compact vector SVG with Copy SVG, ${MIN_EXPORT_PX}–${MAX_EXPORT_PX} px PNG, print proof sheet, and zero-dependency Vector PDF 1.4 & EPS 3.0 (${MIN_PRINT_WIDTH_MM}–${MAX_PRINT_WIDTH_MM} mm trim, 3 mm bleed, 8 crop marks)`,
-    studioSummaryTitle: "Vector PDF 1.4 & EPS 3.0",
-    studioSummaryDetail: `${MIN_PRINT_WIDTH_MM}–${MAX_PRINT_WIDTH_MM} mm trim, 3 mm bleed, 8 crop marks, Copy SVG & ${MIN_EXPORT_PX}–${MAX_EXPORT_PX} px PNG`,
+    studioSummaryTitle: "Print-shop PDF & EPS files",
+    studioSummaryDetail: `Vector PDF 1.4 & EPS 3.0 (${MIN_PRINT_WIDTH_MM}–${MAX_PRINT_WIDTH_MM} mm trim, 3 mm bleed, 8 crop marks, Copy SVG & ${MIN_EXPORT_PX}–${MAX_EXPORT_PX} px PNG)`,
   },
   {
     id: "batch-zip",

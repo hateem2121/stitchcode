@@ -563,4 +563,38 @@ describe("crypto vault v2", () => {
     expect(wrapKeyAfter).toBeTruthy();
     expect(await vaultGet("history")).toEqual([{ id: "r1", ts: 1, payload: "before-remove" }]);
   });
+
+  it("returns 'unavailable' when IndexedDB fails to open (private browsing / blocked storage)", async () => {
+    __resetVaultForTests();
+    const openSpy = vi.spyOn(indexedDB, "open").mockImplementation(() => {
+      throw new DOMException("Storage disabled", "SecurityError");
+    });
+    try {
+      await expect(openVault()).resolves.toBe("unavailable");
+    } finally {
+      openSpy.mockRestore();
+      __resetVaultForTests();
+    }
+  });
+
+  it("leaves passphrase-protected vault intact when localStorage.setItem fails during removePassphrase()", async () => {
+    await openVault();
+    await vaultSet("history", [{ id: "keep-me", ts: 1, payload: "https://safe.example" }]);
+    await expect(setPassphrase("keep-vault-safe-123")).resolves.toBe(true);
+
+    const setSpy = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("QuotaExceededError", "QuotaExceededError");
+    });
+    try {
+      await expect(removePassphrase()).rejects.toThrow();
+    } finally {
+      setSpy.mockRestore();
+    }
+
+    // Reloading vault must still unlock cleanly with original passphrase and recover history
+    __resetVaultForTests();
+    expect(await openVault()).toBe("locked");
+    expect(await unlockVault("keep-vault-safe-123")).toBe(true);
+    expect(await vaultGet("history")).toEqual([{ id: "keep-me", ts: 1, payload: "https://safe.example" }]);
+  });
 });

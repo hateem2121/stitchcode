@@ -13,16 +13,18 @@ import {
   FileText,
   Gauge,
   Grid2x2,
-  Image as ImageIcon,
   Layers,
   Loader2,
+  PenTool,
   Printer,
   RotateCcw,
   ScanLine,
   Search,
   Share2,
+  SlidersHorizontal,
   Sparkles,
   TriangleAlert,
+  X,
 } from "lucide-react";
 import type { QRMatrix } from "../lib/qr";
 import {
@@ -50,10 +52,16 @@ import {
   type SubstrateId,
 } from "../lib/useScanVerification";
 import { ClampedNumberInput, IndustrialCard, PassFail, Pill, Tele, useToast } from "./ui";
+import { QrDestinationBox } from "./QrDestinationBox";
+import { PrintRulerBar } from "./PrintRulerBar";
+import { useOverlayHistory } from "../lib/useOverlayHistory";
 
-const LazyPrintVerifierModal = lazy(() =>
-  import("./PrintVerifierModal").then((mod) => ({ default: mod.PrintVerifierModal })),
-);
+const loadPrintVerifierModal = () =>
+  import("./PrintVerifierModal").then((mod) => ({ default: mod.PrintVerifierModal }));
+const LazyPrintVerifierModal = lazy(loadPrintVerifierModal);
+const prefetchPrintVerifier = () => {
+  void loadPrintVerifierModal();
+};
 
 const LOUPE_ZOOM = 3.2;
 const LOUPE_SIZE = 132;
@@ -121,6 +129,8 @@ export function PreviewPanel({
   onAutoFix,
   canUndoAutoFix = false,
   onUndoAutoFix,
+  onDismissAutoFix,
+  onGoToStep1,
   validationErrors,
   proMode = false,
   substrate: externalSubstrate,
@@ -145,6 +155,9 @@ export function PreviewPanel({
   onAutoFix?: () => void;
   canUndoAutoFix?: boolean;
   onUndoAutoFix?: () => void;
+  onDismissAutoFix?: () => void;
+  /** jumps focus/tab back to Step 01 when editing or fixing errors */
+  onGoToStep1?: () => void;
   /** shows Print Pro vector PDF/EPS/CMYK/N-Up export controls */
   proMode?: boolean;
   /** controlled substrate selection shared with Workbench */
@@ -164,7 +177,27 @@ export function PreviewPanel({
   const [sheet, setSheet] = useState(false);
   const [verifierOpen, setVerifierOpen] = useState(false);
   const [checksOpen, setChecksOpen] = useState(false);
+  const [proSpecsOpen, setProSpecsOpen] = useState(false);
+  const [transparentMat, setTransparentMat] = useState<"light" | "dark">("light");
   const [busyExport, setBusyExport] = useState<null | "png" | "pdf" | "eps" | "nup">(null);
+  const verifyBtnRef = useRef<HTMLButtonElement>(null);
+  const lastSvgDownloadRef = useRef(0);
+
+  const handleVerifierOpenChange = (nextOpen: boolean) => {
+    setVerifierOpen(nextOpen);
+    if (!nextOpen) {
+      window.requestAnimationFrame(() => {
+        verifyBtnRef.current?.focus();
+      });
+    }
+  };
+
+  useOverlayHistory(sheet && Boolean(effectiveMatrix), () => setSheet(false), "print-sheet");
+  useOverlayHistory(
+    verifierOpen && Boolean(effectiveMatrix),
+    () => handleVerifierOpenChange(false),
+    "print-verifier",
+  );
 
   const localVerification = useScanVerification({
     payload,
@@ -186,15 +219,20 @@ export function PreviewPanel({
     passed,
     totalChecks,
     totalPassed,
-    verified,
     verifying,
     isoGrade,
+    minSafePrintCm,
+    minReadablePngPx,
+    pngTooSmall,
+    transparentWarning,
+    effectiveVerdict,
+    printRuler,
   } = verification;
 
   const hasStaticFailure = effectiveMatrix !== null && passed < checks.length;
   const hasDecodeFailure = effectiveMatrix !== null && decode?.status === "fail";
-  const anyFailure = hasStaticFailure || hasDecodeFailure;
-  const showChecksExpanded = checksOpen || anyFailure;
+  const anyFailure = effectiveMatrix !== null && (effectiveVerdict === "risk" || effectiveVerdict === "caution" || hasStaticFailure || hasDecodeFailure);
+  const showChecksExpanded = checksOpen || effectiveVerdict === "risk" || hasDecodeFailure;
 
   /* print-shop loupe: magnify the squares under the cursor or via tap-to-zoom toggle */
   const [loupeOn, setLoupeOn] = useState(false);
@@ -487,11 +525,14 @@ export function PreviewPanel({
 
   const onDownloadSvg = () => {
     if (!effectiveMatrix) return;
+    const now = Date.now();
+    if (now - lastSvgDownloadRef.current < 400) return;
+    lastSvgDownloadRef.current = now;
     const blob = new Blob([renderSVG(effectiveMatrix, exportOpts(), safeExportPx)], {
       type: "image/svg+xml",
     });
     downloadBlob(blob, `${filenameBase}.svg`);
-    toast("success", "SVG saved — compact vector paths, sharp at any size");
+    toast("success", "SVG saved — crisp vector drawing, sharp at any print size");
   };
 
   const onDownloadPdf = async () => {
@@ -566,7 +607,7 @@ export function PreviewPanel({
       await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
       toast("success", "Image copied to clipboard");
     } catch {
-      toast("error", "Clipboard blocked — use Save image instead");
+      toast("error", "Clipboard blocked — use Save PNG instead");
     }
   };
 
@@ -593,37 +634,50 @@ export function PreviewPanel({
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         await navigator.share({ files: [file], title: "My QR code" });
         toast("success", "Shared!");
-      } else {
-        await navigator.clipboard.write([new ClipboardItem({ "image/png": blob })]);
-        toast("success", "Sharing isn't here — copied to clipboard instead");
+        return;
       }
+      if (/^https?:\/\//i.test(payload)) {
+        await navigator.share({ title: "My QR link", url: payload });
+        toast("success", "Link shared!");
+        return;
+      }
+      downloadBlob(blob, `${filenameBase}.png`);
+      toast("info", "File sharing isn't supported here — saved PNG instead");
     } catch (err) {
       if (err instanceof DOMException && err.name === "AbortError") return;
-      toast("error", "Sharing failed — use Save image instead");
+      toast("error", "Sharing failed — use Save PNG instead");
     }
   };
 
-  const headerDotClass = hasValidationErrors || hasDecodeFailure
+  const headerDotClass = hasValidationErrors || effectiveVerdict === "risk"
     ? "bg-danger"
-    : anyFailure || verifying
+    : effectiveVerdict === "caution" || verifying
       ? "bg-warn"
       : "bg-ok";
 
-  const cardStripe = hasValidationErrors || hasDecodeFailure
+  const cardStripe = hasValidationErrors || effectiveVerdict === "risk"
     ? "var(--t-danger)"
-    : anyFailure
+    : effectiveVerdict === "caution" || verifying
       ? "var(--t-warn)"
       : "var(--t-ok)";
 
   const srVerdictText = hasValidationErrors
-    ? "Fix form errors to export your QR code."
+    ? "Fix errors in Step 01 to export your QR code."
     : !effectiveMatrix
-      ? "Fill in the form to generate your QR code."
-      : verified
-        ? `Ready to scan: ${totalPassed} of ${totalChecks} checks passed, ISO grade ${isoGrade?.letter ?? "A"}.`
+      ? "Fill in Step 01 to generate your QR code."
+      : effectiveVerdict === "ready"
+        ? `Ready to scan: ${totalPassed} of ${totalChecks} checks passed, print grade ${isoGrade?.letter ?? "A"}.`
         : verifying
-          ? "Verifying QR code scan reliability."
-          : `${totalPassed} of ${totalChecks} scan checks passed. Open scan checks for details.`;
+          ? "Checking QR code scan reliability."
+          : effectiveVerdict === "risk"
+            ? `Scan risk detected: ${totalPassed} of ${totalChecks} checks passed. Use Fix it for me or review scan checks.`
+            : `${totalPassed} of ${totalChecks} scan checks passed. Check notes before printing.`;
+
+  const stageBgClass = showCheckerboard
+    ? transparentMat === "dark"
+      ? "bg-checkerboard-dark"
+      : "bg-checkerboard-light"
+    : sub.cls;
 
   return (
     <div className="space-y-4 lg:sticky lg:top-[76px] lg:z-40">
@@ -631,10 +685,10 @@ export function PreviewPanel({
         id="preview"
         tabIndex={-1}
         aria-labelledby="preview-heading"
-        className="flex flex-col scroll-mt-[76px] focus:outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent2 lg:max-h-[calc(100dvh-92px)] lg:scroll-mt-24"
+        className="flex flex-col scroll-mt-[76px] focus:outline-hidden focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent2 lg:scroll-mt-24"
         stripe={cardStripe}
       >
-        {/* Scoped concise screen-reader live region (replaces chatty full-list aria-live) */}
+        {/* Scoped concise screen-reader live region */}
         <span className="sr-only" aria-live="polite" aria-atomic="true">
           {srVerdictText}
         </span>
@@ -642,37 +696,42 @@ export function PreviewPanel({
         {/* Pinned honest status header */}
         <div className="flex shrink-0 items-center justify-between gap-2 border-b-[1.5px] border-line bg-surface2/60 px-4 py-2.5 sm:px-5">
           <div className="flex items-center gap-2">
-            <span className={`pulse-dot h-2.5 w-2.5 rounded-full ${headerDotClass}`} aria-hidden="true" />
+            <span
+              className={`h-2.5 w-2.5 rounded-full ${headerDotClass} ${verifying ? "pulse-dot" : ""}`}
+              aria-hidden="true"
+            />
             <h2 id="preview-heading" className="font-display text-[15px] font-black tracking-tight text-ink">
               03 · Your QR code
             </h2>
           </div>
           {hasValidationErrors ? (
-            <Tele tone="danger">fix errors to export</Tele>
-          ) : effectiveMatrix && verified ? (
+            <Tele tone="danger">fix step 01</Tele>
+          ) : effectiveMatrix && effectiveVerdict === "ready" ? (
             <button
               type="button"
               onClick={() => setChecksOpen((o) => !o)}
               aria-expanded={showChecksExpanded}
-              className="cursor-pointer rounded-[6px] transition-opacity hover:opacity-85"
+              className="min-h-[32px] cursor-pointer rounded-[6px] transition-opacity hover:opacity-85"
             >
               <Tele tone="ok">✓ ready to scan</Tele>
             </button>
           ) : effectiveMatrix && verifying ? (
-            <Tele tone="warn">verifying…</Tele>
+            <Tele tone="warn">checking…</Tele>
           ) : effectiveMatrix ? (
             <button
               type="button"
               onClick={() => setChecksOpen((o) => !o)}
               aria-expanded={showChecksExpanded}
-              className="cursor-pointer rounded-[6px] transition-opacity hover:opacity-85"
+              className="min-h-[32px] cursor-pointer rounded-[6px] transition-opacity hover:opacity-85"
             >
-              <Tele tone={hasDecodeFailure ? "danger" : "warn"}>check the notes below</Tele>
+              <Tele tone={effectiveVerdict === "risk" ? "danger" : "warn"}>
+                {effectiveVerdict === "risk" ? "scan risk" : "check notes"}
+              </Tele>
             </button>
           ) : null}
         </div>
 
-        {/* Batch sample-row switcher strip with direct row jump + test-export */}
+        {/* Batch sample-row switcher strip supporting all rows up to 500 */}
         {batchContext && (
           <div
             data-testid="batch-row-switcher"
@@ -690,13 +749,13 @@ export function PreviewPanel({
                         (batchContext.rowIndex - 1 + batchContext.totalRows) % batchContext.totalRows,
                       )
                     }
-                    className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink/40 bg-surface text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                    className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink/40 bg-surface text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40 lg:h-8 lg:w-8"
                   >
                     <ChevronLeft size={14} aria-hidden="true" />
                   </button>
                   <span
                     data-testid="batch-row-indicator"
-                    className="min-w-0 truncate font-mono text-[11px] font-bold text-ink"
+                    className="min-w-0 truncate font-mono text-[12px] font-bold text-ink"
                     title={`Row ${batchContext.rowIndex + 1} of ${batchContext.totalRows} · ${batchContext.filename}`}
                   >
                     Row {batchContext.rowIndex + 1} of {batchContext.totalRows} · {batchContext.filename}
@@ -708,7 +767,7 @@ export function PreviewPanel({
                     onClick={() =>
                       batchContext.onSelectRow((batchContext.rowIndex + 1) % batchContext.totalRows)
                     }
-                    className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink/40 bg-surface text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+                    className="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink/40 bg-surface text-ink transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40 lg:h-8 lg:w-8"
                   >
                     <ChevronRight size={14} aria-hidden="true" />
                   </button>
@@ -719,9 +778,9 @@ export function PreviewPanel({
                       aria-label="Jump to batch row"
                       value={batchContext.rowIndex}
                       onChange={(e) => batchContext.onSelectRow(Number(e.target.value))}
-                      className="h-7 cursor-pointer rounded-full border border-line bg-surface px-2 font-mono text-[10px] font-bold text-ink"
+                      className="h-11 cursor-pointer rounded-full border border-line bg-surface px-2.5 font-mono text-[11.5px] font-bold text-ink lg:h-8"
                     >
-                      {Array.from({ length: Math.min(batchContext.totalRows, 100) }, (_, i) => (
+                      {Array.from({ length: batchContext.totalRows }, (_, i) => (
                         <option key={i} value={i}>
                           Row {i + 1}
                         </option>
@@ -731,7 +790,7 @@ export function PreviewPanel({
                   {batchContext.captionOverride && (
                     <span
                       data-testid="batch-row-caption"
-                      className="max-w-[110px] shrink-0 truncate font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink-muted"
+                      className="max-w-[110px] shrink-0 truncate font-mono text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted"
                       title={batchContext.captionOverride}
                     >
                       {batchContext.captionOverride}
@@ -742,9 +801,9 @@ export function PreviewPanel({
                       type="button"
                       onClick={onDownloadSvg}
                       title="Test-export this sample row as SVG"
-                      className="inline-flex h-7 cursor-pointer items-center gap-1 rounded-full border border-ink/40 bg-surface px-2 font-mono text-[10px] font-bold text-ink hover:border-ink"
+                      className="inline-flex h-11 cursor-pointer items-center gap-1 rounded-full border border-ink/40 bg-surface px-3 font-mono text-[11px] font-bold text-ink hover:border-ink lg:h-8"
                     >
-                      <Download size={11} aria-hidden="true" /> Test
+                      <Download size={12} aria-hidden="true" /> Test
                     </button>
                   )}
                 </div>
@@ -752,7 +811,7 @@ export function PreviewPanel({
             ) : (
               <span
                 data-testid="batch-row-indicator"
-                className="truncate font-mono text-[10.5px] font-bold text-ink-muted"
+                className="truncate font-mono text-[11.5px] font-bold text-ink-muted"
               >
                 Sample preview · Load or paste a CSV to preview rows
               </span>
@@ -760,57 +819,73 @@ export function PreviewPanel({
           </div>
         )}
 
-        {/* Generous middle body — fits without scrolling on standard laptops, falls back cleanly on short screens */}
+        {/* Streamlined unclipped body — no hidden scroll trap slicing warnings or badges */}
         <div
           ref={scrollBodyRef}
           data-testid="preview-scroll-body"
-          className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-2.5"
+          className="pb-2.5"
         >
-          {/* Single-row Material / Substrate Selector */}
-          <div className="flex flex-wrap items-center justify-between gap-1.5 px-4 pt-2 sm:flex-nowrap sm:px-5">
-            <span className="flex shrink-0 items-center gap-1 text-[10px] font-bold uppercase tracking-[0.08em] text-ink-muted">
-              <Layers size={11} aria-hidden="true" /> Surface
-            </span>
-            <div className="flex flex-wrap items-center gap-1 sm:flex-nowrap">
-              {SUBSTRATES.map((s) => (
-                <button
-                  key={s.id}
-                  type="button"
-                  aria-pressed={substrate === s.id}
-                  onClick={() => setSubstrate(s.id)}
-                  className={`flex min-h-[26px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-[1.5px] py-0.5 pl-1 pr-1.5 text-[9.5px] font-extrabold transition-[color,background-color,border-color,box-shadow] ${
-                    substrate === s.id
-                      ? "border-ink bg-active-bg text-active-ink shadow-brutal-accent"
-                      : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
-                  }`}
-                >
-                  <span className={`h-3 w-3 shrink-0 rounded-full border border-ink/40 ${s.cls}`} />
-                  {s.label}
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {/* Generous WYSIWYG QR Stage on real substrate */}
-          <div
-            className={`scan-sweep relative mx-4 mt-2 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-3.5 pb-2.5 pt-2 sm:mx-5 ${
-              showCheckerboard ? "bg-checkerboard" : sub.cls
-            }`}
-          >
-            <div className="relative z-2 mb-1.5 flex w-full items-center justify-between gap-1.5">
-              <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[5px] border border-ink/25 bg-surface/92 px-1.5 py-[2px] font-mono text-[9.5px] font-bold uppercase tracking-[0.08em] text-ink-dim">
-                {showCheckerboard
-                  ? "transparent · paper"
-                  : style.transparentBg
-                    ? `direct · ${sub.label.toLowerCase()}`
-                    : `on ${sub.label.toLowerCase()} · ${sub.finish}`}
+          {/* Material / Substrate Selector — only shown when a valid QR code exists */}
+          {effectiveMatrix && (
+            <div className="flex flex-wrap items-center justify-between gap-1.5 px-4 pt-2.5 sm:px-5">
+              <span className="flex shrink-0 items-center gap-1 text-[11px] font-bold uppercase tracking-[0.08em] text-ink-muted">
+                <Layers size={12} aria-hidden="true" /> Surface
               </span>
-              <div className="flex shrink-0 items-center gap-1.5">
-                {effectiveMatrix && !loupeOn && finePointer && !lens && (
-                  <span className="hidden whitespace-nowrap rounded bg-surface/88 px-1.5 py-0.5 font-mono text-[9px] font-bold uppercase tracking-[0.06em] text-ink-dim sm:inline">
-                    hover to magnify
-                  </span>
+              <div className="flex flex-wrap items-center gap-1">
+                {SUBSTRATES.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    aria-pressed={substrate === s.id}
+                    onClick={() => setSubstrate(s.id)}
+                    className={`flex min-h-[44px] cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-[1.5px] py-1 pl-2 pr-2.5 text-[11.5px] font-extrabold transition-[color,background-color,border-color,box-shadow] lg:min-h-[28px] lg:py-0.5 lg:pl-1.5 lg:pr-2 lg:text-[11px] ${
+                      substrate === s.id
+                        ? "border-ink bg-active-bg text-active-ink shadow-brutal-accent"
+                        : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
+                    }`}
+                  >
+                    <span className={`h-3 w-3 shrink-0 rounded-full border border-ink/40 ${s.cls}`} />
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Generous WYSIWYG QR Stage with Light-Paper Safety Mat for Dark Mode Transparent */}
+          <div
+            data-testid="qr-stage"
+            className={`relative mx-4 mt-2 flex flex-col items-center justify-center overflow-hidden rounded-[12px] border-[1.5px] border-ink px-3.5 pb-3 pt-2 sm:mx-5 ${stageBgClass}`}
+          >
+            {effectiveVerdict === "ready" && decode?.status === "pass" && (
+              <span
+                aria-hidden="true"
+                key={`sweep-${payload.length}-${style.fg}-${style.bg}`}
+                className="scan-sweep-once pointer-events-none absolute inset-0 z-1"
+              />
+            )}
+            <div className="relative z-2 mb-1.5 flex w-full flex-wrap items-center justify-between gap-1.5">
+              <div className="flex items-center gap-1.5">
+                <span className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-[5px] border border-ink/25 bg-surface/92 px-2 py-[2px] font-mono text-[11px] font-bold uppercase tracking-[0.06em] text-ink-dim">
+                  {showCheckerboard
+                    ? transparentMat === "dark"
+                      ? "see-through · dark surface"
+                      : "see-through · light mat"
+                    : style.transparentBg
+                      ? `direct · ${sub.label.toLowerCase()}`
+                      : `on ${sub.label.toLowerCase()} · ${sub.finish}`}
+                </span>
+                {showCheckerboard && (
+                  <button
+                    type="button"
+                    onClick={() => setTransparentMat((m) => (m === "light" ? "dark" : "light"))}
+                    className="inline-flex min-h-[44px] cursor-pointer items-center rounded-full border border-ink/40 bg-surface/95 px-2.5 py-0.5 font-mono text-[11px] font-bold text-ink hover:border-ink lg:min-h-[26px]"
+                  >
+                    {transparentMat === "light" ? "Preview dark shirt" : "Preview light mat"}
+                  </button>
                 )}
+              </div>
+              <div className="flex shrink-0 items-center gap-1.5">
                 {effectiveMatrix && (
                   <button
                     ref={magnifyBtnRef}
@@ -818,13 +893,13 @@ export function PreviewPanel({
                     aria-pressed={loupeOn}
                     aria-label="Magnify QR code"
                     onClick={onToggleLoupe}
-                    className={`inline-flex min-h-[26px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-[1.5px] px-2.5 py-0.5 font-mono text-[10px] font-bold transition-colors ${
+                    className={`inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1 whitespace-nowrap rounded-full border-[1.5px] px-3 py-1 font-mono text-[11.5px] font-bold transition-colors lg:min-h-[28px] lg:px-2.5 lg:py-0.5 lg:text-[11px] ${
                       loupeOn
                         ? "border-ink bg-active-bg text-active-ink shadow-brutal-accent"
                         : "border-ink bg-surface/95 text-ink hover:bg-active-bg hover:text-active-ink"
                     }`}
                   >
-                    <Search size={11} aria-hidden="true" />
+                    <Search size={12} aria-hidden="true" />
                     Magnify
                   </button>
                 )}
@@ -832,7 +907,7 @@ export function PreviewPanel({
             </div>
 
             {effectiveMatrix ? (
-              <div className="relative w-full max-w-[204px]">
+              <div className="relative w-full max-w-[188px]">
                 <div
                   ref={scopeRef}
                   role="img"
@@ -859,7 +934,11 @@ export function PreviewPanel({
                     <div
                       data-testid="qr-loupe-lens"
                       className={`pointer-events-none fixed left-0 top-0 z-60 h-[132px] w-[132px] overflow-hidden rounded-full border-[2px] border-ink shadow-brutal ${
-                        showCheckerboard ? "bg-checkerboard" : ""
+                        showCheckerboard
+                          ? transparentMat === "dark"
+                            ? "bg-checkerboard-dark"
+                            : "bg-checkerboard-light"
+                          : ""
                       }`}
                       style={
                         showCheckerboard
@@ -880,7 +959,6 @@ export function PreviewPanel({
                         }}
                         dangerouslySetInnerHTML={{ __html: printed }}
                       />
-                      {/* Dual-contrast crosshair visible on BOTH dark and light modules */}
                       <span className="absolute left-1/2 top-1/2 h-[18px] w-[3px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/90" />
                       <span className="absolute left-1/2 top-1/2 h-[3px] w-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/90" />
                       <span className="absolute left-1/2 top-1/2 h-[14px] w-[1.5px] -translate-x-1/2 -translate-y-1/2 bg-accent" />
@@ -890,28 +968,37 @@ export function PreviewPanel({
                   )}
               </div>
             ) : (
-              <div className="flex aspect-square w-full max-w-[220px] flex-col items-center justify-center gap-3 rounded-[10px] border-[1.5px] border-dashed border-ink/30 bg-surface/80 px-5 text-center backdrop-blur-[1px]">
+              <div className="flex aspect-square w-full max-w-[220px] flex-col items-center justify-center gap-3 rounded-[10px] border-[1.5px] border-dashed border-ink/30 bg-surface/90 px-5 text-center backdrop-blur-[1px]">
                 <span className="flex h-10 w-10 items-center justify-center rounded-[10px] border border-line bg-surface2/80 text-accent2">
                   <ScanLine size={20} aria-hidden="true" />
                 </span>
                 {hasValidationErrors ? (
-                  <div className="flex flex-col items-center gap-1.5" role="alert">
+                  <div className="flex flex-col items-center gap-2" role="alert">
                     <p className="text-[13px] font-extrabold leading-snug text-ink">
                       {batchContext?.hasRows
-                        ? `Fix row ${batchContext.rowIndex + 1} (${batchContext.filename}) to generate this code.`
-                        : "Fix the highlighted fields above to generate your code."}
+                        ? `Fix row ${batchContext.rowIndex + 1} (${batchContext.filename}) to build this code.`
+                        : "Fix the error in Step 01 to build your code."}
                     </p>
                     {validationErrors!.slice(0, 2).map((e) => (
-                      <p key={e} className="text-[11.5px] font-bold text-danger">
+                      <p key={e} className="text-[12px] font-bold text-danger">
                         {e}
                       </p>
                     ))}
+                    {onGoToStep1 && !batchContext && (
+                      <button
+                        type="button"
+                        onClick={onGoToStep1}
+                        className="mt-1 inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-active-bg px-4 py-1.5 text-[12px] font-extrabold text-active-ink shadow-brutal-sm lg:min-h-[34px]"
+                      >
+                        Go to Step 01 →
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <p className="px-2 text-[13px] font-bold text-ink-dim">
                     {payload
-                      ? "That's too much to fit! Shorten what you're sharing, or turn the Safety level down a little."
-                      : "Fill in the form and your code appears here instantly."}
+                      ? "Too much text to fit! Shorten what you're sharing, or lower Safety level in Step 02."
+                      : "Fill in Step 01 and your QR code appears here right away."}
                   </p>
                 )}
               </div>
@@ -920,46 +1007,81 @@ export function PreviewPanel({
             {effectiveMatrix && loupeOn && (
               <span
                 id={loupeHintId}
-                className="mt-1.5 rounded bg-surface/90 px-2 py-0.5 font-mono text-micro font-bold uppercase tracking-[0.12em] text-ink-dim"
+                className="mt-1.5 rounded bg-surface/90 px-2 py-0.5 font-mono text-[11px] font-bold uppercase tracking-[0.1em] text-ink-dim"
               >
                 arrows, tap, or drag · Esc to close
               </span>
             )}
           </div>
 
-          {/* Compact Live Verdict + ISO 15415 Grade + Collapsible Scan Checks (replaces bloated 2x2 grid) */}
+          {/* Explicit Transparent Paper Dark-Surface Safety Warning */}
+          {effectiveMatrix && transparentWarning && (
+            <div
+              role="note"
+              data-testid="transparent-bg-warning"
+              className="mx-4 mt-2 flex items-start gap-2 rounded-[10px] border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] font-bold leading-snug text-warn sm:mx-5"
+            >
+              <TriangleAlert size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
+              <span>{transparentWarning}</span>
+            </div>
+          )}
+
+          {/* Action-First Destination Box (Concept A): visible URL + Example badge + Open Link + Copy Link */}
+          {effectiveMatrix && !batchContext && (
+            <QrDestinationBox payload={payload} onEditStep1={onGoToStep1} />
+          )}
+
+          {/* Real-Size Print Ruler Bar (Concept B): Card 2.5cm / Hangtag 3.5cm / Poster 8.0cm */}
           {effectiveMatrix && (
-            <div className="mx-4 mt-2.5 overflow-hidden rounded-[12px] border-[1.5px] border-line sm:mx-5">
-              {/* Compact telemetry + live decode row */}
-              <div className="flex items-center justify-between gap-2 border-b border-line bg-surface2/55 px-3.5 py-2">
+            <PrintRulerBar
+              minSafePrintCm={minSafePrintCm}
+              presets={printRuler}
+              activeWidthMm={proMode ? safePdfWidthMm : Math.round(printCmW * 10)}
+              proMode={proMode}
+              onSelectWidthMm={setStyle ? (mm) => setStyle((s) => ({ ...s, pdfWidthMm: mm })) : undefined}
+            />
+          )}
+
+          {/* Unified Honest Single Verdict + Fix-It Card (Zero contradictory PASS + ISO F!) */}
+          {effectiveMatrix && (
+            <div
+              data-testid="unified-verdict-card"
+              className="mx-4 mt-2.5 overflow-hidden rounded-[12px] border-[1.5px] border-line sm:mx-5"
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-line bg-surface2/55 px-3.5 py-2.5">
                 <div className="flex min-w-0 items-center gap-2">
-                  {decode?.status === "testing" ? (
-                    <span className="pulse-dot h-2 w-2 shrink-0 rounded-full bg-warn" aria-hidden="true" />
+                  {verifying ? (
+                    <span className="pulse-dot h-2.5 w-2.5 shrink-0 rounded-full bg-warn" aria-hidden="true" />
+                  ) : effectiveVerdict === "caution" ? (
+                    <span className="inline-flex items-center rounded-full border border-warn/60 bg-warn/15 px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-[0.08em] text-warn">
+                      note
+                    </span>
                   ) : (
-                    <PassFail pass={decode?.status === "pass"}>
-                      {decode?.status === "pass" ? "pass" : decode?.status === "error" ? "n/a" : "risk"}
+                    <PassFail pass={effectiveVerdict === "ready"}>
+                      {effectiveVerdict === "ready" ? "pass" : "risk"}
                     </PassFail>
                   )}
                   <div className="min-w-0">
-                    <p className="text-[11.5px] font-bold leading-snug text-ink">
-                      {decode?.status === "testing"
-                        ? "Scanning your code…"
-                        : decode?.status === "pass"
-                          ? `It works! Verified${decode.ms ? ` (${decode.ms}ms)` : ""}`
-                          : decode?.status === "error"
-                            ? "Scan test unavailable in this browser"
-                            : "It won't scan — try Fix it for me below"}
+                    <p className="text-[12px] font-extrabold leading-snug text-ink">
+                      {verifying
+                        ? "Scanning your code locally…"
+                        : effectiveVerdict === "ready"
+                          ? `Ready to scan! Verified${decode?.ms ? ` (${decode.ms}ms)` : ""}`
+                          : effectiveVerdict === "caution"
+                            ? "Scans, with notes to check below"
+                            : pngTooSmall
+                              ? `PNG too small (${safeExportPx} px) — raise size to ${Math.ceil(minReadablePngPx / 64) * 64} px+`
+                              : "Scan risk — tap Fix it for me below"}
                     </p>
-                    <p className="font-mono text-[10px] font-semibold text-ink-muted">
+                    <p className="font-mono text-[11px] font-semibold text-ink-muted">
                       {activeDimLabel}
-                      {isoGrade ? ` · ${isoGrade.xDimMm.toFixed(2)} mm/dot` : ""}
                     </p>
                   </div>
                 </div>
                 {isoGrade && (
                   <span
-                    title={`ISO/IEC 15415:2024 print grade ${isoGrade.letter} (${isoGrade.score.toFixed(1)}/4.0)`}
-                    className={`inline-flex shrink-0 items-center gap-1 rounded-[6px] border px-2 py-0.5 font-mono text-[10px] font-extrabold uppercase tracking-[0.06em] ${
+                    title={`Print quality grade ${isoGrade.letter} (${isoGrade.score.toFixed(1)}/4.0)`}
+                    className={`inline-flex shrink-0 items-center gap-1 rounded-[6px] border px-2 py-0.5 font-mono text-[11px] font-extrabold uppercase tracking-[0.05em] ${
                       isoGrade.letter === "A" || isoGrade.letter === "B"
                         ? "border-ok/50 bg-ok/10 text-ok"
                         : isoGrade.letter === "C"
@@ -967,58 +1089,70 @@ export function PreviewPanel({
                           : "border-danger/50 bg-danger/10 text-danger"
                     }`}
                   >
-                    ISO {isoGrade.letter}
+                    {proMode ? `ISO ${isoGrade.letter}` : `Grade ${isoGrade.letter}`}
                   </span>
                 )}
               </div>
 
-              {/* Actionable Fix + Undo bar whenever ANY static or decode check fails */}
+              {/* Actionable Fix + Undo/Dismiss bar whenever any scan risk or active auto-fix exists */}
               {(anyFailure || canUndoAutoFix) && (onAutoFix || onUndoAutoFix) && (
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line-soft bg-warn/10 px-3.5 py-2">
-                  <span className="text-[11px] font-bold leading-snug text-ink">
+                  <span className="text-[12px] font-bold leading-snug text-ink">
                     {anyFailure
-                      ? "Scan risk detected — auto-tune contrast, border & logo?"
-                      : "Auto-fix applied — you can undo if needed."}
+                      ? pngTooSmall
+                        ? "Raise PNG resolution or auto-tune settings for reliable scanning."
+                        : "Scan risk found — auto-tune contrast, border & logo?"
+                      : "Auto-fix applied — undo anytime."}
                   </span>
                   <div className="flex items-center gap-1.5">
                     {canUndoAutoFix && onUndoAutoFix && (
                       <button
                         type="button"
                         onClick={onUndoAutoFix}
-                        className="inline-flex min-h-[28px] cursor-pointer items-center gap-1 rounded-full border border-ink bg-surface px-2.5 py-1 font-mono text-[10px] font-bold uppercase text-ink hover:bg-surface2"
+                        className="inline-flex min-h-[40px] cursor-pointer items-center gap-1 rounded-full border border-ink bg-surface px-3 py-1 font-mono text-[11px] font-bold uppercase text-ink hover:bg-surface2 lg:min-h-[30px]"
                       >
-                        <RotateCcw size={11} aria-hidden="true" /> Undo
+                        <RotateCcw size={12} aria-hidden="true" /> Undo
+                      </button>
+                    )}
+                    {!anyFailure && canUndoAutoFix && onDismissAutoFix && (
+                      <button
+                        type="button"
+                        aria-label="Dismiss auto-fix notice"
+                        onClick={onDismissAutoFix}
+                        className="inline-flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border border-line bg-surface text-ink-dim hover:border-ink hover:text-ink lg:h-7 lg:w-7"
+                      >
+                        <X size={13} aria-hidden="true" />
                       </button>
                     )}
                     {anyFailure && onAutoFix && (
                       <button
                         type="button"
                         onClick={onAutoFix}
-                        className="inline-flex min-h-[28px] cursor-pointer items-center gap-1 rounded-full border-[1.5px] border-ink bg-accent px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.06em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95"
+                        className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-accent px-3.5 py-1 text-[11.5px] font-extrabold uppercase tracking-[0.05em] text-accent-ink shadow-brutal-sm transition-transform hover:scale-[1.03] active:scale-95 lg:min-h-[30px]"
                       >
-                        <Sparkles size={11} aria-hidden="true" /> Fix it for me
+                        <Sparkles size={12} aria-hidden="true" /> Fix it for me
                       </button>
                     )}
                   </div>
                 </div>
               )}
 
-              {/* Expandable Scan checks & ISO 15415 drawer (untruncated messages!) */}
+              {/* Expandable Scan checks & print quality drawer */}
               <button
                 type="button"
                 aria-expanded={showChecksExpanded}
                 onClick={() => setChecksOpen((o) => !o)}
-                className="flex min-h-[34px] w-full cursor-pointer items-center justify-between gap-2 bg-surface px-3.5 py-1.5 text-left transition-colors hover:bg-surface2/50"
+                className="flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 bg-surface px-3.5 py-2 text-left transition-colors hover:bg-surface2/50 lg:min-h-[36px]"
               >
-                <span className="flex items-center gap-1.5 font-mono text-[10px] font-extrabold uppercase tracking-[0.1em] text-ink-muted">
-                  <Gauge size={12} aria-hidden="true" /> Scan checks
+                <span className="flex items-center gap-1.5 font-mono text-[11px] font-extrabold uppercase tracking-[0.08em] text-ink-muted">
+                  <Gauge size={13} aria-hidden="true" /> Scan checks
                 </span>
                 <span className="flex items-center gap-2">
                   <span
-                    className={`font-mono text-[11px] font-bold ${
-                      totalPassed === totalChecks
+                    className={`font-mono text-[11.5px] font-bold ${
+                      effectiveVerdict === "ready"
                         ? "text-ok"
-                        : totalPassed >= totalChecks / 2
+                        : effectiveVerdict === "caution" || verifying
                           ? "text-warn"
                           : "text-danger"
                     }`}
@@ -1045,7 +1179,7 @@ export function PreviewPanel({
                     ))}
                   </span>
                   <ChevronDown
-                    size={13}
+                    size={14}
                     aria-hidden="true"
                     className={`text-ink-muted transition-transform ${showChecksExpanded ? "rotate-180" : ""}`}
                   />
@@ -1062,7 +1196,7 @@ export function PreviewPanel({
                         </span>
                         <div className="min-w-0 flex-1">
                           <p className="text-[12px] font-bold text-ink">{c.label}</p>
-                          <p className="break-words text-[11px] font-medium leading-snug text-ink-muted">
+                          <p className="break-words text-[12px] font-medium leading-snug text-ink-muted">
                             {c.detail}
                           </p>
                         </div>
@@ -1070,24 +1204,24 @@ export function PreviewPanel({
                     ))}
                   </ul>
                   {isoGrade && (
-                    <div className="border-t border-line-soft bg-surface2/40 px-3.5 py-2">
-                      <p className="mb-1.5 font-mono text-[9.5px] font-extrabold uppercase tracking-[0.12em] text-ink-muted">
-                        ISO/IEC 15415:2024 Breakdown · Score {isoGrade.score.toFixed(1)}/4.0
+                    <div className="border-t border-line-soft bg-surface2/40 px-3.5 py-2.5">
+                      <p className="mb-1.5 font-mono text-[11px] font-extrabold uppercase tracking-[0.08em] text-ink-muted">
+                        {proMode ? "ISO/IEC 15415:2024 Breakdown" : "Print Quality Breakdown"} · {isoGrade.score.toFixed(1)}/4.0
                       </p>
                       <div className="grid grid-cols-3 gap-1.5">
                         {isoGrade.metrics.map((m) => (
                           <div
                             key={m.code}
                             title={`${m.label}: ${m.note}`}
-                            className="rounded-[7px] border border-line-soft bg-surface px-2 py-1"
+                            className="rounded-[7px] border border-line-soft bg-surface px-2 py-1.5"
                           >
-                            <div className="flex items-center justify-between font-mono text-[9.5px] font-bold">
+                            <div className="flex items-center justify-between font-mono text-[11px] font-bold">
                               <span className="text-ink-muted">{m.code}</span>
                               <span className={m.grade >= 3 ? "text-ok" : m.grade >= 2 ? "text-warn" : "text-danger"}>
                                 {m.letter}
                               </span>
                             </div>
-                            <p className="truncate font-mono text-[9.5px] font-semibold text-ink">
+                            <p className="truncate font-mono text-[11px] font-semibold text-ink">
                               {m.value}
                             </p>
                           </div>
@@ -1103,9 +1237,9 @@ export function PreviewPanel({
           {style.margin < 4 && (
             <p
               role="note"
-              className="mx-4 mt-2 rounded-[10px] border border-warn/45 bg-warn/10 px-3 py-1.5 text-[11px] font-bold leading-snug text-warn sm:mx-5"
+              className="mx-4 mt-2 rounded-[10px] border border-warn/45 bg-warn/10 px-3 py-2 text-[12px] font-bold leading-snug text-warn sm:mx-5"
             >
-              Preview shows {style.margin} {style.margin === 1 ? "square" : "squares"} — saved files always keep at least a 4-square blank border for scan safety.
+              Preview shows {style.margin} {style.margin === 1 ? "square" : "squares"} — saved files always add at least a 4-square blank border for scan safety.
             </p>
           )}
         </div>
@@ -1117,15 +1251,19 @@ export function PreviewPanel({
             className="shrink-0 border-t-[1.5px] border-ink bg-surface px-4 py-2.5 sm:px-5"
           >
             <div
-              className={`flex items-center gap-2 rounded-[10px] border px-3 py-2 font-mono text-[11px] font-bold ${
+              className={`flex items-center gap-2 rounded-[10px] border px-3 py-2 font-mono text-[11.5px] font-bold ${
                 hasValidationErrors
                   ? "border-danger/40 bg-danger/10 text-danger"
-                  : effectiveMatrix && verified
-                    ? "border-ok/35 bg-ok/10 text-ok"
-                    : "border-warn/40 bg-warn/10 text-warn"
+                  : verifying
+                    ? "border-line bg-surface2/70 text-ink-dim"
+                    : effectiveMatrix && effectiveVerdict === "ready"
+                      ? "border-ok/35 bg-ok/10 text-ok"
+                      : "border-warn/40 bg-warn/10 text-warn"
               }`}
             >
-              {effectiveMatrix && verified && !hasValidationErrors ? (
+              {verifying ? (
+                <Loader2 size={14} className="shrink-0 animate-spin" aria-hidden="true" />
+              ) : effectiveMatrix && effectiveVerdict === "ready" && !hasValidationErrors ? (
                 <CircleCheck size={14} className="shrink-0" aria-hidden="true" />
               ) : (
                 <TriangleAlert size={14} className="shrink-0" aria-hidden="true" />
@@ -1133,30 +1271,47 @@ export function PreviewPanel({
               <span className="leading-snug">
                 {hasValidationErrors
                   ? `Row ${batchContext.rowIndex + 1} has an error · Fix CSV or column mapping before building ZIP`
-                  : effectiveMatrix && verified
-                    ? `All ${totalChecks} scan checks passed · Previewing live batch style`
-                    : `${totalPassed}/${totalChecks} scan checks passed · Review notes before building ZIP`}
+                  : verifying
+                    ? "Checking batch style…"
+                    : effectiveMatrix && effectiveVerdict === "ready"
+                      ? `All ${totalChecks} scan checks passed · Previewing live batch style`
+                      : `${totalPassed}/${totalChecks} scan checks passed · Review notes before building ZIP`}
               </span>
             </div>
           </div>
         ) : (
           <div
             data-testid="preview-export-dock"
-            className="shrink-0 border-t-[1.5px] border-ink bg-surface px-4 py-2.5 sm:px-5"
+            className="flex shrink-0 flex-col border-t-[1.5px] border-ink bg-surface px-4 py-3 sm:px-5"
           >
+            {/* Single Share QR button: top full-width 48px on phones (order-first), neat compact row on desktop (lg:order-last) */}
+            {canShare && effectiveMatrix && (
+              <div className="order-first mb-2.5 lg:order-last lg:mb-0 lg:mt-2">
+                <Pill
+                  variant="primary"
+                  onClick={onShare}
+                  disabled={!effectiveMatrix}
+                  aria-label="Share QR code"
+                  className="min-h-[48px] w-full px-4! py-2.5! text-[13px]! lg:min-h-[34px] lg:bg-surface! lg:text-ink! lg:py-1! lg:text-[11px]! lg:shadow-brutal-sm!"
+                >
+                  <Share2 size={15} aria-hidden="true" /> Share QR Code
+                </Pill>
+              </div>
+            )}
+
             {proMode ? (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {/* Press-ready Primary Row: Save PDF + Save EPS + N-Up Gang Sheet */}
                 <div className="grid grid-cols-[1fr_1fr_auto] gap-1.5">
                   <Pill
                     onClick={onDownloadPdf}
                     disabled={!effectiveMatrix || busyExport !== null}
-                    className="w-full whitespace-nowrap px-3! py-2! text-[11.5px]!"
+                    className="min-h-[44px] w-full whitespace-nowrap px-3! py-2! text-[12px]! lg:min-h-[38px]"
                   >
                     {busyExport === "pdf" ? (
-                      <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                      <Loader2 size={14} className="animate-spin" aria-hidden="true" />
                     ) : (
-                      <FileText size={13} aria-hidden="true" />
+                      <FileText size={14} aria-hidden="true" />
                     )}{" "}
                     Save PDF
                   </Pill>
@@ -1164,9 +1319,9 @@ export function PreviewPanel({
                     variant="dark"
                     onClick={onDownloadEps}
                     disabled={!effectiveMatrix || busyExport !== null}
-                    className="w-full whitespace-nowrap px-3! py-2! text-[11.5px]!"
+                    className="min-h-[44px] w-full whitespace-nowrap px-3! py-2! text-[12px]! lg:min-h-[38px]"
                   >
-                    <FileText size={13} aria-hidden="true" /> Save EPS
+                    <FileText size={14} aria-hidden="true" /> Save EPS
                   </Pill>
                   <Pill
                     variant="ghost"
@@ -1174,104 +1329,124 @@ export function PreviewPanel({
                     disabled={!effectiveMatrix || busyExport !== null}
                     title="Export A4 N-up gang-sheet PDF imposition"
                     aria-label="Export A4 N-up gang sheet PDF"
-                    className="whitespace-nowrap px-2.5! py-2! text-[10.5px]!"
+                    className="min-h-[44px] whitespace-nowrap px-3! py-2! text-[11.5px]! lg:min-h-[38px]"
                   >
                     {busyExport === "nup" ? (
-                      <Loader2 size={13} className="animate-spin" aria-hidden="true" />
+                      <Loader2 size={14} className="animate-spin" aria-hidden="true" />
                     ) : (
-                      <Grid2x2 size={13} aria-hidden="true" />
+                      <Grid2x2 size={14} aria-hidden="true" />
                     )}{" "}
                     N-Up
                   </Pill>
                 </div>
 
-                {/* Compact Prepress Controls Strip: mm presets + custom mm + Crop + CMYK K-only */}
+                {/* Collapsible Prepress Specs Drawer (keeps laptops & phones crisp & unclipped) */}
                 {setStyle && (
-                  <div className="rounded-[10px] border border-line bg-surface2/55 px-2.5 py-2">
-                    <div className="flex flex-wrap items-center gap-1">
-                      {[25, 35, 50, 75, 100].map((mm) => (
-                        <button
-                          key={mm}
-                          type="button"
-                          onClick={() => setStyle((s) => ({ ...s, pdfWidthMm: mm }))}
-                          aria-pressed={safePdfWidthMm === mm}
-                          className={`min-h-[26px] cursor-pointer rounded-full border-[1.5px] px-2 py-0.5 font-mono text-[10px] font-bold transition-colors ${
-                            safePdfWidthMm === mm
-                              ? "border-ink bg-active-bg text-active-ink"
-                              : "border-line bg-surface text-ink-muted hover:border-ink hover:text-ink"
-                          }`}
-                        >
-                          {mm}mm
-                        </button>
-                      ))}
-                      <ClampedNumberInput
-                        value={safePdfWidthMm}
-                        min={MIN_PRINT_WIDTH_MM}
-                        max={MAX_PRINT_WIDTH_MM}
-                        onCommit={(pdfWidthMm) => setStyle((s) => ({ ...s, pdfWidthMm }))}
-                        unit="mm"
-                        ariaLabel="Custom print width in millimeters"
-                        size="sm"
-                        className="ml-auto"
+                  <div className="rounded-[10px] border border-line bg-surface2/55">
+                    <button
+                      type="button"
+                      aria-expanded={proSpecsOpen}
+                      onClick={() => setProSpecsOpen((o) => !o)}
+                      className="flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 px-3 py-1.5 text-left lg:min-h-[34px]"
+                    >
+                      <span className="flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.06em] text-ink">
+                        <SlidersHorizontal size={12} aria-hidden="true" />
+                        Print specs: {safePdfWidthMm}mm · {style.pdfCropMarks ? "Crop" : "No crop"} · {isCmyk ? "CMYK" : "RGB"}
+                      </span>
+                      <ChevronDown
+                        size={14}
+                        aria-hidden="true"
+                        className={`shrink-0 text-ink-muted transition-transform ${proSpecsOpen ? "rotate-180" : ""}`}
                       />
-                    </div>
-                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
-                      <label className="flex min-h-[26px] cursor-pointer items-center gap-1.5 text-[10.5px] font-bold text-ink-dim">
-                        <input
-                          type="checkbox"
-                          checked={style.pdfCropMarks}
-                          onChange={(e) =>
-                            setStyle((s) => ({ ...s, pdfCropMarks: e.target.checked }))
-                          }
-                          className="h-4 w-4 accent-accent"
-                        />
-                        Crop marks + 3mm bleed
-                      </label>
-                      <label className="flex min-h-[26px] cursor-pointer items-center gap-1.5 text-[10.5px] font-bold text-ink-dim">
-                        <input
-                          type="checkbox"
-                          checked={isCmyk}
-                          onChange={(e) =>
-                            setStyle((s) => ({
-                              ...s,
-                              pdfColorSpace: e.target.checked ? "cmyk" : "rgb",
-                            }))
-                          }
-                          className="h-4 w-4 accent-accent"
-                        />
-                        K-Only CMYK
-                      </label>
-                    </div>
+                    </button>
+                    {proSpecsOpen && (
+                      <div className="border-t border-line-soft px-3 py-2.5">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {[25, 35, 50, 75, 100].map((mm) => (
+                            <button
+                              key={mm}
+                              type="button"
+                              onClick={() => setStyle((s) => ({ ...s, pdfWidthMm: mm }))}
+                              aria-pressed={safePdfWidthMm === mm}
+                              className={`min-h-[44px] cursor-pointer rounded-full border-[1.5px] px-3 py-1 font-mono text-[11.5px] font-bold transition-colors lg:min-h-[30px] lg:px-2.5 lg:py-0.5 lg:text-[11px] ${
+                                safePdfWidthMm === mm
+                                  ? "border-ink bg-active-bg text-active-ink"
+                                  : "border-line bg-surface text-ink-muted hover:border-ink hover:text-ink"
+                              }`}
+                            >
+                              {mm}mm
+                            </button>
+                          ))}
+                          <ClampedNumberInput
+                            value={safePdfWidthMm}
+                            min={MIN_PRINT_WIDTH_MM}
+                            max={MAX_PRINT_WIDTH_MM}
+                            onCommit={(pdfWidthMm) => setStyle((s) => ({ ...s, pdfWidthMm }))}
+                            unit="mm"
+                            ariaLabel="Custom print width in millimeters"
+                            size="sm"
+                            className="ml-auto"
+                          />
+                        </div>
+                        <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
+                          <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-[12px] font-bold text-ink-dim lg:min-h-[32px]">
+                            <input
+                              type="checkbox"
+                              checked={style.pdfCropMarks}
+                              onChange={(e) =>
+                                setStyle((s) => ({ ...s, pdfCropMarks: e.target.checked }))
+                              }
+                              className="h-5 w-5 accent-accent"
+                            />
+                            Crop marks + 3mm bleed
+                          </label>
+                          <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-[12px] font-bold text-ink-dim lg:min-h-[32px]">
+                            <input
+                              type="checkbox"
+                              checked={isCmyk}
+                              onChange={(e) =>
+                                setStyle((s) => ({
+                                  ...s,
+                                  pdfColorSpace: e.target.checked ? "cmyk" : "rgb",
+                                }))
+                              }
+                              className="h-5 w-5 accent-accent"
+                            />
+                            K-Only CMYK
+                          </label>
+                        </div>
+                      </div>
+                    )}
                   </div>
                 )}
 
-                {/* Secondary Web & Proof Strip (single-line, zero 2-line wrapping) */}
-                <div className="flex flex-wrap items-center gap-1.5">
+                {/* Balanced 2-row Web & Proof Grid (zero orphan wrapping!) */}
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
                   <button
                     type="button"
                     onClick={onDownloadPng}
                     disabled={!effectiveMatrix || busyExport !== null}
-                    className="inline-flex min-h-[30px] flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-full border-[1.5px] border-ink/40 bg-surface px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-[0.04em] text-ink transition-colors hover:border-ink hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full border-[1.5px] border-ink/40 bg-surface px-2.5 py-1 text-[11.5px] font-extrabold uppercase tracking-[0.04em] text-ink transition-colors hover:border-ink hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[34px]"
                   >
-                    <Download size={12} aria-hidden="true" /> Save image
+                    <Download size={13} aria-hidden="true" /> Save PNG
                   </button>
                   <button
                     type="button"
                     onClick={onDownloadSvg}
                     disabled={!effectiveMatrix}
-                    className="inline-flex min-h-[30px] flex-1 cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-full border-[1.5px] border-ink/40 bg-surface px-2.5 py-1 text-[10.5px] font-extrabold uppercase tracking-[0.04em] text-ink transition-colors hover:border-ink hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full border-[1.5px] border-ink/40 bg-surface px-2.5 py-1 text-[11.5px] font-extrabold uppercase tracking-[0.04em] text-ink transition-colors hover:border-ink hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[34px]"
                   >
-                    <ImageIcon size={12} aria-hidden="true" /> Save SVG
+                    <PenTool size={13} aria-hidden="true" /> Save SVG
                   </button>
                   <button
                     type="button"
                     onClick={onCopy}
                     disabled={!effectiveMatrix}
-                    title="Copy to clipboard"
+                    title="Copy PNG to clipboard"
                     aria-label="Copy PNG to clipboard"
-                    className="inline-flex min-h-[30px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface px-2 py-1 text-[10px] font-bold text-ink-dim transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface px-2.5 py-1 text-[11.5px] font-bold text-ink-dim transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[34px]"
                   >
-                    <Copy size={11} aria-hidden="true" /> PNG
+                    <Copy size={12} aria-hidden="true" /> Copy PNG
                   </button>
                   <button
                     type="button"
@@ -1279,20 +1454,20 @@ export function PreviewPanel({
                     disabled={!effectiveMatrix}
                     title="Copy SVG markup to clipboard"
                     aria-label="Copy SVG to clipboard"
-                    className="inline-flex min-h-[30px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface px-2 py-1 text-[10px] font-bold text-ink-dim transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                    className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface px-2.5 py-1 text-[11.5px] font-bold text-ink-dim transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[34px]"
                   >
-                    <Copy size={11} aria-hidden="true" /> SVG
+                    <Copy size={12} aria-hidden="true" /> Copy SVG
                   </button>
                   <RadixDialog.Root open={sheet && Boolean(effectiveMatrix)} onOpenChange={setSheet}>
                     <RadixDialog.Trigger asChild>
                       <button
                         type="button"
                         disabled={!effectiveMatrix}
-                        title="Open a ready-to-print sheet"
-                        aria-label="Print it (QR code)"
-                        className="inline-flex min-h-[30px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface px-2 py-1 text-[10px] font-bold text-ink-dim transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                        title="Open a ready-to-print proof sheet"
+                        aria-label="Proof sheet (print QR code)"
+                        className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface px-2.5 py-1 text-[11.5px] font-bold text-ink-dim transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[34px]"
                       >
-                        <Printer size={11} aria-hidden="true" /> Proof
+                        <Printer size={12} aria-hidden="true" /> Proof
                       </button>
                     </RadixDialog.Trigger>
                     {effectiveMatrix && (
@@ -1309,52 +1484,65 @@ export function PreviewPanel({
                     )}
                   </RadixDialog.Root>
                   <button
+                    ref={verifyBtnRef}
                     type="button"
+                    onMouseEnter={prefetchPrintVerifier}
+                    onFocus={prefetchPrintVerifier}
                     onClick={() => setVerifierOpen(true)}
                     disabled={!effectiveMatrix}
                     title="Verify a printed photo locally"
-                    aria-label="Verify printed QR photo"
-                    className="inline-flex min-h-[30px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface px-2 py-1 text-[10px] font-bold text-ink-dim transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-40"
+                    aria-label="Test Photo (verify printed QR)"
+                    className="inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-1 whitespace-nowrap rounded-full border border-line bg-surface px-2.5 py-1 text-[11.5px] font-bold text-ink-dim transition-colors hover:border-ink hover:text-ink disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[34px]"
                   >
-                    <Camera size={11} aria-hidden="true" /> Verify
+                    <Camera size={12} aria-hidden="true" /> Test Photo
                   </button>
                 </div>
               </div>
             ) : (
-              <div className="space-y-2">
-                {/* Studio Primary Row */}
+              <div className="space-y-2.5">
+                {/* Studio Primary Row: 2 unmistakable Save buttons with plain 1-line hints */}
                 <div className="grid grid-cols-2 gap-2">
                   <Pill
                     onClick={onDownloadPng}
                     disabled={!effectiveMatrix || busyExport !== null}
-                    className="w-full whitespace-nowrap px-3! py-2! text-[12px]!"
+                    className="min-h-[50px] w-full flex-col! gap-0.5! rounded-[14px]! px-3! py-2!"
                   >
-                    {busyExport === "png" ? (
-                      <Loader2 size={14} className="animate-spin" aria-hidden="true" />
-                    ) : (
-                      <Download size={14} aria-hidden="true" />
-                    )}{" "}
-                    Save image
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-black leading-none">
+                      {busyExport === "png" ? (
+                        <Loader2 size={14} className="animate-spin" aria-hidden="true" />
+                      ) : (
+                        <Download size={14} aria-hidden="true" />
+                      )}{" "}
+                      Save PNG
+                    </span>
+                    <span className="font-mono text-[11px] font-bold normal-case tracking-normal">
+                      Phones &amp; sharing
+                    </span>
                   </Pill>
                   <Pill
                     variant="dark"
                     onClick={onDownloadSvg}
                     disabled={!effectiveMatrix}
-                    className="w-full whitespace-nowrap px-3! py-2! text-[12px]!"
+                    className="min-h-[50px] w-full flex-col! gap-0.5! rounded-[14px]! px-3! py-2!"
                   >
-                    <ImageIcon size={14} aria-hidden="true" /> Save SVG
+                    <span className="inline-flex items-center gap-1.5 text-[12.5px] font-black leading-none">
+                      <PenTool size={14} aria-hidden="true" /> Save SVG
+                    </span>
+                    <span className="font-mono text-[11px] font-bold normal-case tracking-normal">
+                      Sharp printing
+                    </span>
                   </Pill>
                 </div>
 
-                {/* Studio Utility Row: crisp single-line pills (zero 2-line wrapping) */}
-                <div className="flex flex-wrap items-center gap-1.5">
+                {/* Balanced 2x2 Utility Grid (zero unlabeled orphan camera button!) */}
+                <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
                   <Pill
                     variant="ghost"
                     onClick={onCopy}
                     disabled={!effectiveMatrix}
-                    title="Copy to clipboard"
+                    title="Copy PNG picture to clipboard"
                     aria-label="Copy PNG to clipboard"
-                    className="min-h-[32px] flex-1 whitespace-nowrap px-2! py-1! text-[10.5px]!"
+                    className="min-h-[44px] w-full whitespace-nowrap px-2! py-1! text-[11.5px]! lg:min-h-[34px] lg:text-[11px]!"
                   >
                     <Copy size={12} aria-hidden="true" /> Copy PNG
                   </Pill>
@@ -1362,9 +1550,9 @@ export function PreviewPanel({
                     variant="ghost"
                     onClick={onCopySvg}
                     disabled={!effectiveMatrix}
-                    title="Copy SVG markup to clipboard"
+                    title="Copy SVG drawing to clipboard"
                     aria-label="Copy SVG to clipboard"
-                    className="min-h-[32px] flex-1 whitespace-nowrap px-2! py-1! text-[10.5px]!"
+                    className="min-h-[44px] w-full whitespace-nowrap px-2! py-1! text-[11.5px]! lg:min-h-[34px] lg:text-[11px]!"
                   >
                     <Copy size={12} aria-hidden="true" /> Copy SVG
                   </Pill>
@@ -1375,7 +1563,7 @@ export function PreviewPanel({
                         disabled={!effectiveMatrix}
                         title="Open a ready-to-print sheet"
                         aria-label="Print it (QR code)"
-                        className="min-h-[32px] flex-1 whitespace-nowrap px-2! py-1! text-[10.5px]!"
+                        className="min-h-[44px] w-full whitespace-nowrap px-2! py-1! text-[11.5px]! lg:min-h-[34px] lg:text-[11px]!"
                       >
                         <Printer size={12} aria-hidden="true" /> Print it
                       </Pill>
@@ -1392,45 +1580,46 @@ export function PreviewPanel({
                       />
                     )}
                   </RadixDialog.Root>
-                  <button
-                    type="button"
+                  <Pill
+                    ref={verifyBtnRef}
+                    variant="ghost"
+                    onMouseEnter={prefetchPrintVerifier}
+                    onFocus={prefetchPrintVerifier}
                     onClick={() => setVerifierOpen(true)}
                     disabled={!effectiveMatrix}
-                    title="Verify a printed QR photo locally"
-                    aria-label="Verify printed QR photo"
-                    className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink bg-surface text-ink shadow-brutal-sm transition-colors hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40"
+                    title="Check a photo of your printed QR code"
+                    aria-label="Test Photo (verify printed QR)"
+                    className="min-h-[44px] w-full whitespace-nowrap px-2! py-1! text-[11.5px]! lg:min-h-[34px] lg:text-[11px]!"
                   >
-                    <Camera size={13} aria-hidden="true" />
-                  </button>
-                  {canShare && (
-                    <Pill
-                      variant="ghost"
-                      onClick={onShare}
-                      disabled={!effectiveMatrix}
-                      title="Send to a friend"
-                      aria-label="Share QR code"
-                      className="min-h-[32px] shrink-0 whitespace-nowrap px-2.5! py-1! text-[10.5px]!"
-                    >
-                      <Share2 size={12} aria-hidden="true" /> Share
-                    </Pill>
-                  )}
+                    <Camera size={12} aria-hidden="true" /> Test Photo
+                  </Pill>
                 </div>
               </div>
             )}
 
             {/* Honest synced physical size footer */}
             {effectiveMatrix && (
-              <p className="mt-2 flex items-center justify-between text-[10.5px] font-semibold text-ink-muted">
+              <p className="mt-2.5 flex flex-wrap items-center justify-between gap-1 text-[11.5px] font-semibold text-ink-muted">
                 <span>
-                  {proMode ? "Press trim: " : "Prints about "}
+                  {proMode ? "Press trim: " : "Prints around "}
                   <span className="font-bold text-ink-dim">
                     {proMode
                       ? `${safePdfWidthMm} × ${pdfHeightMm} mm`
                       : `${printCmW.toFixed(1)} cm`}
                   </span>
                 </span>
-                <span className={activeWidthCm < 2 ? "font-bold text-danger" : "font-bold text-ok"}>
-                  {activeWidthCm < 2 ? "too small — make it bigger" : "big enough to scan ✓"}
+                <span
+                  className={
+                    activeWidthCm < minSafePrintCm || effectiveVerdict === "risk"
+                      ? "font-bold text-danger"
+                      : "font-bold text-ok"
+                  }
+                >
+                  {effectiveVerdict === "risk"
+                    ? "fix scan risk first"
+                    : activeWidthCm < minSafePrintCm
+                      ? `print ≥ ${minSafePrintCm.toFixed(1)} cm wide`
+                      : "safe print size ✓"}
                 </span>
               </p>
             )}
@@ -1439,10 +1628,24 @@ export function PreviewPanel({
       </IndustrialCard>
 
       {verifierOpen && effectiveMatrix && (
-        <Suspense fallback={null}>
+        <Suspense
+          fallback={
+            <div
+              role="status"
+              aria-live="polite"
+              className="fixed inset-0 z-100 flex items-center justify-center backdrop-blur-[2px]"
+              style={{ background: "var(--t-backdrop)" }}
+            >
+              <div className="flex items-center gap-3 rounded-[14px] border-[1.5px] border-ink bg-surface px-5 py-4 font-mono text-[12px] font-bold text-ink shadow-brutal">
+                <Loader2 size={16} className="animate-spin text-accent2" aria-hidden="true" />
+                Opening Offline Print Verifier…
+              </div>
+            </div>
+          }
+        >
           <LazyPrintVerifierModal
             open={verifierOpen}
-            onOpenChange={setVerifierOpen}
+            onOpenChange={handleVerifierOpenChange}
             expectedPayload={payload}
           />
         </Suspense>
@@ -1559,7 +1762,7 @@ function PrintSheet({
         </div>
 
         <div className="print-paper mx-auto w-full max-w-[620px] border-[1.5px] border-ink bg-white text-neutral-900 shadow-brutal-accent">
-          <div className="p-10">
+          <div className="p-5 sm:p-10 print:p-10">
             <div className="flex items-start justify-between gap-4">
               <div>
                 <p className="font-display text-[20px] font-black leading-none tracking-tight">

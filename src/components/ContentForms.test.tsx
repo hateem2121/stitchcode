@@ -60,7 +60,7 @@ describe("ContentForms component", () => {
     const radios = screen.getAllByRole("radio");
     expect(radios).toHaveLength(4);
 
-    const wpa = screen.getByRole("radio", { name: "WPA/WPA2" });
+    const wpa = screen.getByRole("radio", { name: "WPA2" });
     const wpa3 = screen.getByRole("radio", { name: "WPA3" });
     const wep = screen.getByRole("radio", { name: "WEP" });
     const open = screen.getByRole("radio", { name: "Open" });
@@ -104,7 +104,7 @@ describe("ContentForms component", () => {
     expect(open).toHaveAttribute("aria-checked", "true");
     expect(passwordInput).toBeDisabled();
 
-    const wpa = screen.getByRole("radio", { name: "WPA/WPA2" });
+    const wpa = screen.getByRole("radio", { name: "WPA2" });
     fireEvent.click(wpa);
     expect(wpa).toHaveAttribute("aria-checked", "true");
     expect(passwordInput).toBeEnabled();
@@ -114,7 +114,7 @@ describe("ContentForms component", () => {
     render(<StatefulWifiForm />);
 
     const group = screen.getByRole("radiogroup");
-    const wpa = screen.getByRole("radio", { name: "WPA/WPA2" });
+    const wpa = screen.getByRole("radio", { name: "WPA2" });
     const wpa3 = screen.getByRole("radio", { name: "WPA3" });
     const wep = screen.getByRole("radio", { name: "WEP" });
     const open = screen.getByRole("radio", { name: "Open" });

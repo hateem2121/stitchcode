@@ -14,14 +14,15 @@ import {
   validateGs1Fields,
   summarize,
   DEFAULT_FORMS,
+  DEFAULT_STARTER_URL,
   type FormState,
 } from "./payloads";
-import { SITE_URL } from "./site";
 
 describe("payloads.ts", () => {
   describe("DEFAULT_FORMS", () => {
-    it("uses the canonical SITE_URL instead of legacy qrsmith.studio", () => {
-      expect(DEFAULT_FORMS.url).toBe(SITE_URL);
+    it("uses the live GitHub starter URL instead of broken 404 or legacy qrsmith.studio", () => {
+      expect(DEFAULT_FORMS.url).toBe(DEFAULT_STARTER_URL);
+      expect(DEFAULT_FORMS.url).toBe("https://github.com/RUN-APPAREL/stitchcode");
       expect(DEFAULT_FORMS.url).not.toContain("qrsmith.studio");
       expect(DEFAULT_FORMS.gs1.domain).toBe("id.example.com");
     });

@@ -4,8 +4,8 @@
 #   2. serve it fast and small (unprivileged nginx, digest-pinned)
 # ------------------------------------------------------------------
 
-# Step 1 — the oven (build-time only; tag-pinned is acceptable here)
-FROM node:26-alpine AS bake
+# Step 1 — the oven (build-time only; digest-pinned for reproducible builds)
+FROM node:26-alpine@sha256:5f34ae846dc28d3666d2929d94301a3cf79ca946c36f467525ee869dfb171e33 AS bake
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci

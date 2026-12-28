@@ -361,11 +361,10 @@ async function unsealBlobCt(key: CryptoKey, ct: unknown): Promise<Uint8Array<Arr
   throw new Error("Invalid ciphertext payload");
 }
 
-export type VaultStatus = "ready" | "locked";
+export type VaultStatus = "ready" | "locked" | "unavailable";
 
-/* session cache — the DEK material, derived/imported once per session */
+/* session cache — non-extractable CryptoKey only (zero raw DEK bytes retained in RAM) */
 let sessionDek: CryptoKey | null = null;
-let sessionDekRaw: Uint8Array<ArrayBuffer> | null = null;
 let vaultState: VaultStatus = "ready";
 let wrapMode: WrapMeta["mode"] = "device";
 let openPromise: Promise<VaultStatus> | null = null;
@@ -374,6 +373,11 @@ let passphraseOpInFlight = false;
 /** True when the vault is protected by a passphrase (either tier of lock). */
 export function isPassphraseProtected(): boolean {
   return wrapMode === "passphrase";
+}
+
+/** True when IndexedDB / browser storage is blocked (e.g. strict Private Mode). */
+export function isVaultUnavailable(): boolean {
+  return vaultState === "unavailable";
 }
 
 function getDeviceWrapKey(): Uint8Array<ArrayBuffer> {
@@ -391,19 +395,28 @@ function getDeviceWrapKey(): Uint8Array<ArrayBuffer> {
 }
 
 async function cacheDek(raw: Uint8Array<ArrayBuffer>): Promise<void> {
-  sessionDekRaw = raw;
-  sessionDek = await aesKey(raw);
+  try {
+    sessionDek = await aesKey(raw);
+  } finally {
+    raw.fill(0);
+  }
 }
 
 async function createDeviceVault(): Promise<void> {
   const dek = crypto.getRandomValues(new Uint8Array(DEK_LEN));
-  const wrapKey = await aesKey(getDeviceWrapKey());
-  const wrappedDek = await seal(wrapKey, dek);
-  const meta: MetaRecord = { v: 2, wrap: { mode: "device", wrappedDek } };
-  await idbPut(META_KEY, meta);
-  await cacheDek(dek);
-  wrapMode = "device";
-  vaultState = "ready";
+  const deviceKey = getDeviceWrapKey();
+  try {
+    const wrapKey = await aesKey(deviceKey);
+    const wrappedDek = await seal(wrapKey, dek);
+    const meta: MetaRecord = { v: 2, wrap: { mode: "device", wrappedDek } };
+    await idbPut(META_KEY, meta);
+    await cacheDek(dek);
+    wrapMode = "device";
+    vaultState = "ready";
+  } finally {
+    dek.fill(0);
+    deviceKey.fill(0);
+  }
 }
 
 /* --------------------------- legacy migration --------------------------- */
@@ -527,7 +540,13 @@ export function openVault(): Promise<VaultStatus> {
       wrapMode = meta.wrap.mode;
       if (meta.wrap.mode === "device") {
         try {
-          const wrapKey = await aesKey(getDeviceWrapKey());
+          const deviceKey = getDeviceWrapKey();
+          let wrapKey: CryptoKey;
+          try {
+            wrapKey = await aesKey(deviceKey);
+          } finally {
+            deviceKey.fill(0);
+          }
           await cacheDek(await unseal(wrapKey, meta.wrap.wrappedDek));
           vaultState = "ready";
         } catch {
@@ -540,9 +559,8 @@ export function openVault(): Promise<VaultStatus> {
       vaultState = sessionDek ? "ready" : "locked";
       return vaultState;
     } catch {
-      vaultState = "ready"; /* degrade: vault unusable but app functional */
+      vaultState = "unavailable"; /* private-browsing or blocked IndexedDB */
       sessionDek = null;
-      sessionDekRaw = null;
       return vaultState;
     }
   })();
@@ -550,12 +568,8 @@ export function openVault(): Promise<VaultStatus> {
   return run;
 }
 
-/** Immediately lock a passphrase-protected vault and wipe session key bytes from memory. */
+/** Immediately lock a passphrase-protected vault and wipe session key reference from memory. */
 export function lockVault(): void {
-  if (sessionDekRaw) {
-    sessionDekRaw.fill(0);
-    sessionDekRaw = null;
-  }
   sessionDek = null;
   if (wrapMode === "passphrase") {
     vaultState = "locked";
@@ -565,13 +579,13 @@ export function lockVault(): void {
 
 /** Wipe all vault records and start fresh on device tier (recovery escape hatch when locked). */
 export async function resetVault(): Promise<void> {
-  if (sessionDekRaw) {
-    sessionDekRaw.fill(0);
-    sessionDekRaw = null;
-  }
   sessionDek = null;
   openPromise = null;
-  localStorage.removeItem(DEVICE_WRAP_KEY_LS);
+  try {
+    localStorage.removeItem(DEVICE_WRAP_KEY_LS);
+  } catch {
+    /* ignore storage block */
+  }
   try {
     const db = await openDb();
     await new Promise<void>((resolve, reject) => {
@@ -637,11 +651,10 @@ export async function unlockVault(pass: string): Promise<boolean> {
  */
 export async function setPassphrase(pass: string): Promise<boolean> {
   if (pass.length < PASSPHRASE_MIN) return false;
-  if (!sessionDek || !sessionDekRaw) throw new Error("Vault locked");
+  if (!sessionDek) throw new Error("Vault locked");
   if (passphraseOpInFlight) return false;
   passphraseOpInFlight = true;
   const oldDek = sessionDek;
-  const oldDekRaw = sessionDekRaw;
   const newDekRaw = crypto.getRandomValues(new Uint8Array(DEK_LEN));
 
   try {
@@ -671,27 +684,22 @@ export async function setPassphrase(pass: string): Promise<boolean> {
 
     await idbPutBatch(updates);
 
-    oldDekRaw.fill(0);
     sessionDek = newDek;
-    sessionDekRaw = newDekRaw;
     localStorage.removeItem(DEVICE_WRAP_KEY_LS);
     wrapMode = "passphrase";
     return true;
-  } catch (err) {
-    newDekRaw.fill(0);
-    throw err;
   } finally {
+    newDekRaw.fill(0);
     passphraseOpInFlight = false;
   }
 }
 
 /** Drop passphrase protection: rotate DEK, re-encrypt records, and wrap under a fresh device key. */
 export async function removePassphrase(): Promise<void> {
-  if (!sessionDek || !sessionDekRaw) throw new Error("Vault locked");
+  if (!sessionDek) throw new Error("Vault locked");
   if (passphraseOpInFlight) return;
   passphraseOpInFlight = true;
   const oldDek = sessionDek;
-  const oldDekRaw = sessionDekRaw;
   const newDekRaw = crypto.getRandomValues(new Uint8Array(DEK_LEN));
   const freshDeviceKey = crypto.getRandomValues(new Uint8Array(32));
 
@@ -712,19 +720,68 @@ export async function removePassphrase(): Promise<void> {
     }
     updates.push([META_KEY, meta]);
 
-    await idbPutBatch(updates);
+    /* Write the new device wrap key to localStorage BEFORE committing re-encrypted
+       IndexedDB records so a quota/storage error can never strand the vault with
+       an unrecoverable key; roll localStorage back if the IDB transaction fails. */
+    const prevDeviceWrapKey = localStorage.getItem(DEVICE_WRAP_KEY_LS);
     localStorage.setItem(DEVICE_WRAP_KEY_LS, bytesToB64(freshDeviceKey));
+    try {
+      await idbPutBatch(updates);
+    } catch (idbErr) {
+      try {
+        if (prevDeviceWrapKey === null) localStorage.removeItem(DEVICE_WRAP_KEY_LS);
+        else localStorage.setItem(DEVICE_WRAP_KEY_LS, prevDeviceWrapKey);
+      } catch {
+        /* best-effort rollback */
+      }
+      throw idbErr;
+    }
 
-    oldDekRaw.fill(0);
     sessionDek = newDek;
-    sessionDekRaw = newDekRaw;
     wrapMode = "device";
-  } catch (err) {
-    newDekRaw.fill(0);
-    throw err;
   } finally {
+    newDekRaw.fill(0);
+    freshDeviceKey.fill(0);
     passphraseOpInFlight = false;
   }
+}
+
+/** Encrypt a JSON backup string using PBKDF2-SHA256 (600k) + AES-256-GCM. */
+export async function encryptBackupJson(plainJson: string, passphrase: string): Promise<string> {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const kek = await passphraseToKek(passphrase, salt);
+  const ct = await seal(kek, new TextEncoder().encode(plainJson));
+  return JSON.stringify(
+    {
+      v: 1,
+      encrypted: true,
+      kdf: "PBKDF2-SHA256-600k",
+      salt: bytesToB64(salt),
+      ct,
+    },
+    null,
+    2,
+  );
+}
+
+/** Decrypt a passphrase-encrypted StitchCode JSON backup envelope. */
+export async function decryptBackupJson(envelopeJson: string, passphrase: string): Promise<string> {
+  const parsed = JSON.parse(envelopeJson) as {
+    encrypted?: unknown;
+    salt?: unknown;
+    ct?: unknown;
+  };
+  if (
+    !parsed ||
+    parsed.encrypted !== true ||
+    typeof parsed.salt !== "string" ||
+    typeof parsed.ct !== "string"
+  ) {
+    throw new Error("Invalid encrypted backup envelope");
+  }
+  const kek = await passphraseToKek(passphrase, b64ToBytes(parsed.salt));
+  const plain = await unseal(kek, parsed.ct);
+  return new TextDecoder().decode(plain);
 }
 
 /* test-only: reset SESSION state (a page reload keeps localStorage — tests
@@ -736,7 +793,6 @@ export function __resetVaultForTests(): void {
   }
   dbPromise = null;
   sessionDek = null;
-  sessionDekRaw = null;
   vaultState = "ready";
   wrapMode = "device";
   openPromise = null;

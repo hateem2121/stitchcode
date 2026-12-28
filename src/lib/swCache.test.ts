@@ -171,4 +171,94 @@ describe("sw.template.js cache pruning", () => {
     });
     expect(await responded).toBe(currentHit);
   });
+
+  it("caches share-target query navigations under canonical ./index.html and ignores cache.put rejections", async () => {
+    const src = readFileSync(resolve(process.cwd(), "scripts/sw.template.js"), "utf8")
+      .replace("__SW_VERSION__", "v1.4.0")
+      .replace("__PRECACHE_ASSETS__", JSON.stringify(["./", "./index.html"]));
+
+    const putKeys: unknown[] = [];
+    const listeners = new Map<string, (e: unknown) => void>();
+    const selfMock = {
+      location: { origin: "http://localhost:4173" },
+      registration: { navigationPreload: null },
+      clients: { claim: async () => {} },
+      skipWaiting: () => {},
+      addEventListener: (type: string, fn: (e: unknown) => void) => listeners.set(type, fn),
+    };
+    const netResponse = {
+      ok: true,
+      status: 200,
+      headers: new Headers({ "Content-Type": "text/html; charset=utf-8" }),
+      clone: () => ({ ok: true, status: 200 }),
+    };
+    const txtResponse = {
+      ok: true,
+      status: 200,
+      headers: new Headers({ "Content-Type": "text/plain; charset=utf-8" }),
+      clone: () => ({ ok: true, status: 200 }),
+    };
+    const cachesMock = {
+      keys: async () => [],
+      delete: async () => true,
+      open: async () => ({
+        add: async () => {},
+        put: async (k: unknown) => {
+          putKeys.push(k);
+          throw new Error("QuotaExceededError");
+        },
+        match: async () => undefined,
+      }),
+      match: async () => undefined,
+    };
+    const fetchMock = async (req: { url: string }) =>
+      req.url.endsWith("/llms.txt") ? txtResponse : netResponse;
+
+    const run = new Function("self", "caches", "fetch", src);
+    run(selfMock, cachesMock, fetchMock);
+    const onFetch = listeners.get("fetch")!;
+
+    let responded: Promise<unknown> | undefined;
+    const waited: Promise<unknown>[] = [];
+    onFetch({
+      request: {
+        method: "GET",
+        mode: "navigate",
+        url: "http://localhost:4173/?url=https%3A%2F%2Fsecret.example%2Ftoken",
+      },
+      preloadResponse: Promise.resolve(undefined),
+      waitUntil: (p: Promise<unknown>) => {
+        waited.push(p);
+      },
+      respondWith: (p: Promise<unknown>) => {
+        responded = p;
+      },
+    });
+    const res = await responded;
+    await Promise.all(waited);
+    expect(res).toBe(netResponse);
+    // Stored strictly under canonical ./index.html — never the query string URL
+    expect(putKeys).toEqual(["./index.html"]);
+
+    // Non-HTML navigation (/llms.txt) must NEVER overwrite ./index.html in Cache Storage
+    putKeys.length = 0;
+    let txtResponded: Promise<unknown> | undefined;
+    onFetch({
+      request: {
+        method: "GET",
+        mode: "navigate",
+        url: "http://localhost:4173/llms.txt",
+      },
+      preloadResponse: Promise.resolve(undefined),
+      waitUntil: (p: Promise<unknown>) => {
+        waited.push(p);
+      },
+      respondWith: (p: Promise<unknown>) => {
+        txtResponded = p;
+      },
+    });
+    expect(await txtResponded).toBe(txtResponse);
+    await Promise.all(waited);
+    expect(putKeys).toEqual([]);
+  });
 });

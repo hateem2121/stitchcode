@@ -1,14 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { domAnimation, LazyMotion, m, MotionConfig, animate } from "motion/react";
+import { DropdownMenu as RadixDropdownMenu } from "radix-ui";
 import {
   ArrowDown,
   Check,
   Lock,
+  Moon,
   Palette,
   QrCode,
   Redo2,
   ScanLine,
   Shuffle,
+  Sun,
   Trash2,
   Undo2,
   WifiOff,
@@ -36,9 +39,20 @@ import { StylePanel } from "./components/StylePanel";
 import { DEFAULT_STYLE, toRenderOptions, type StyleState } from "./lib/style";
 import { PreviewPanel } from "./components/PreviewPanel";
 import { isSameBatchPreview, type BatchPreviewSnapshot } from "./lib/batchShared";
+import { clearDraftSession, loadDraftSession, saveDraftSession } from "./lib/draftSession";
+import { consumeShareTargetParams, subscribeLaunchQueueFiles } from "./lib/pwaLaunch";
 
 const LazyBatchPanel = lazy(() =>
   import("./components/BatchPanel").then((mod) => ({ default: mod.BatchPanel })),
+);
+const LazyChecklist = lazy(() =>
+  import("./components/Sections").then((mod) => ({ default: mod.Checklist })),
+);
+const LazyAnatomy = lazy(() =>
+  import("./components/Sections").then((mod) => ({ default: mod.Anatomy })),
+);
+const LazyFAQ = lazy(() =>
+  import("./components/Sections").then((mod) => ({ default: mod.FAQ })),
 );
 import { SITE_URL } from "./lib/site";
 import { RecentBuilds } from "./components/RecentBuilds";
@@ -51,7 +65,6 @@ import {
   type ScanVerification,
   type SubstrateId,
 } from "./lib/useScanVerification";
-import { Anatomy, Checklist, FAQ } from "./components/Sections";
 import {
   openVault,
   unlockVault,
@@ -96,42 +109,48 @@ export default function App() {
   };
 
   return (
-    <ToastProvider>
-      <LazyMotion features={domAnimation}>
+    <LazyMotion features={domAnimation}>
       <MotionConfig reducedMotion="user">
-      <div className="app-shell relative min-h-screen bg-bg text-ink">
-        {/* ambient layers */}
-        <div className="bg-blueprint pointer-events-none fixed inset-0 z-0" aria-hidden />
-        <div className="bg-noise pointer-events-none fixed inset-0 z-0 opacity-60" aria-hidden />
-        <div
-          className="pointer-events-none fixed -top-40 left-1/2 z-0 h-[560px] w-[900px] -translate-x-1/2 rounded-full opacity-[0.16] blur-[110px]"
-          style={{ background: "var(--t-accent)" }}
-          aria-hidden
-        />
+        <ToastProvider>
+          <div className="app-shell relative min-h-screen bg-bg text-ink">
+            {/* ambient layers */}
+            <div className="bg-blueprint pointer-events-none fixed inset-0 z-0" aria-hidden />
+            <div className="bg-noise pointer-events-none fixed inset-0 z-0 opacity-60" aria-hidden />
+            <div
+              className="pointer-events-none fixed -top-40 left-1/2 z-0 h-[560px] w-[900px] -translate-x-1/2 rounded-full opacity-[0.16] blur-[110px]"
+              style={{ background: "var(--t-accent)" }}
+              aria-hidden
+            />
 
-        <div className="relative z-10">
-          <a
-            href="#main-content"
-            className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-100 focus:inline-flex focus:min-h-[32px] focus:items-center focus:rounded-full focus:border-[1.5px] focus:border-ink focus:bg-ink focus:px-3.5 focus:py-1.5 focus:font-mono focus:text-[11px] focus:font-bold focus:tracking-wide focus:text-bg focus:shadow-brutal-accent focus:outline-hidden"
-          >
-            Skip to main content
-          </a>
-          <Header theme={theme} onTheme={switchTheme} />
-          <main id="main-content" tabIndex={-1} className="focus:outline-hidden">
-            <ErrorBoundary>
-              <Workbench />
-            </ErrorBoundary>
-            <StudioStats />
-            <Checklist />
-            <Anatomy />
-            <FAQ />
-          </main>
-          <Footer />
-        </div>
-      </div>
+            <div className="relative z-10">
+              <a
+                href="#main-content"
+                className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-100 focus:inline-flex focus:min-h-[36px] focus:items-center focus:rounded-full focus:border-[1.5px] focus:border-ink focus:bg-ink focus:px-3.5 focus:py-1.5 focus:font-mono focus:text-[12px] focus:font-bold focus:tracking-wide focus:text-bg focus:shadow-brutal-accent focus:outline-hidden"
+              >
+                Skip to main content
+              </a>
+              <Header theme={theme} onTheme={switchTheme} />
+              <main id="main-content" tabIndex={-1} className="focus:outline-hidden">
+                <ErrorBoundary>
+                  <Workbench />
+                </ErrorBoundary>
+                <StudioStats />
+                <Suspense fallback={<div id="checklist" className="min-h-[320px]" aria-hidden="true" />}>
+                  <LazyChecklist />
+                </Suspense>
+                <Suspense fallback={<div id="anatomy" className="min-h-[420px]" aria-hidden="true" />}>
+                  <LazyAnatomy />
+                </Suspense>
+                <Suspense fallback={<div id="faq" className="min-h-[280px]" aria-hidden="true" />}>
+                  <LazyFAQ />
+                </Suspense>
+              </main>
+              <Footer />
+            </div>
+          </div>
+        </ToastProvider>
       </MotionConfig>
-      </LazyMotion>
-    </ToastProvider>
+    </LazyMotion>
   );
 }
 
@@ -141,7 +160,6 @@ export default function App() {
 function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => void }) {
   const reduced = usePrefersReducedMotion();
   const headerRef = useRef<HTMLElement | null>(null);
-  const mobileMenuRef = useRef<HTMLDivElement | null>(null);
   const [progress, setProgress] = useState(0);
   const [mobileThemesOpen, setMobileThemesOpen] = useState(false);
 
@@ -168,16 +186,19 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
     };
   }, []);
 
-  /* Measure exact rendered header height into --header-h so MobilePreviewBar
-     sticks flush underneath with zero visual gap on every screen density. */
+  /* Measure rendered header height inside rAF (avoids synchronous startup forced reflow) */
   useEffect(() => {
     const el = headerRef.current;
     if (!el || typeof window === "undefined") return;
+    let raf = 0;
     const sync = () => {
-      const h = Math.round(el.getBoundingClientRect().height);
-      if (h > 0) {
-        document.documentElement.style.setProperty("--header-h", `${h}px`);
-      }
+      cancelAnimationFrame(raf);
+      raf = requestAnimationFrame(() => {
+        const h = Math.round(el.getBoundingClientRect().height);
+        if (h > 0) {
+          document.documentElement.style.setProperty("--header-h", `${h}px`);
+        }
+      });
     };
     sync();
     let ro: ResizeObserver | null = null;
@@ -187,26 +208,27 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
     }
     window.addEventListener("resize", sync, { passive: true });
     return () => {
+      cancelAnimationFrame(raf);
       ro?.disconnect();
       window.removeEventListener("resize", sync);
     };
   }, []);
 
+  /* Auto-close mobile theme menu when viewport grows to desktop (>= 640px) or hash changes */
   useEffect(() => {
-    if (!mobileThemesOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setMobileThemesOpen(false);
+    if (!mobileThemesOpen || typeof window === "undefined") return;
+    const closeMenu = () => setMobileThemesOpen(false);
+    const mq = typeof window.matchMedia === "function" ? window.matchMedia("(min-width: 640px)") : null;
+    const onMq = (e: MediaQueryListEvent) => {
+      if (e.matches) closeMenu();
     };
-    const onPointerDown = (e: PointerEvent) => {
-      if (mobileMenuRef.current && !mobileMenuRef.current.contains(e.target as Node)) {
-        setMobileThemesOpen(false);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    window.addEventListener("pointerdown", onPointerDown);
+    mq?.addEventListener?.("change", onMq);
+    window.addEventListener("popstate", closeMenu);
+    window.addEventListener("hashchange", closeMenu);
     return () => {
-      window.removeEventListener("keydown", onKey);
-      window.removeEventListener("pointerdown", onPointerDown);
+      mq?.removeEventListener?.("change", onMq);
+      window.removeEventListener("popstate", closeMenu);
+      window.removeEventListener("hashchange", closeMenu);
     };
   }, [mobileThemesOpen]);
 
@@ -222,26 +244,27 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
         className="relative sticky top-0 z-50 border-b-[1.5px] border-ink bg-bg/90 backdrop-blur-md"
       >
         <div className="electron-mac-inset mx-auto flex max-w-6xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-8 sm:py-3">
-          <a href="#top" className="flex min-w-0 items-center gap-2 sm:gap-2.5">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-active-bg text-active-ink shadow-brutal-accent sm:h-9 sm:w-9">
+          <a href="#top" className="flex min-w-0 shrink-0 items-center gap-2 sm:gap-2.5">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] border-[1.5px] border-ink bg-active-bg text-active-ink shadow-brutal-accent">
               <QrCode size={18} />
             </span>
             <span className="min-w-0 leading-none">
-              <span className="block truncate font-display text-[14px] font-black tracking-tight sm:text-[16px]">
+              <span className="block whitespace-nowrap font-display text-[15px] font-black tracking-tight sm:text-[16px]">
                 RUN <span className="text-accent2">STITCH</span>CODE
               </span>
-              <span className="block truncate font-mono text-micro font-bold uppercase tracking-[0.22em] text-ink-muted sm:tracking-[0.28em]">
+              <span className="block truncate font-mono text-[11px] font-bold uppercase tracking-[0.16em] text-ink-muted sm:tracking-[0.22em]">
                 qr code studio
               </span>
             </span>
           </a>
 
-          <nav aria-label="Primary" className="hidden shrink-0 items-center gap-1 md:flex lg:gap-1.5">
+          {/* Primary inline nav appears only at lg (1024px+) so 768–1023px tablets never collide with the brand mark */}
+          <nav aria-label="Primary" className="hidden shrink-0 items-center gap-1 lg:flex lg:gap-1.5">
             {PRIMARY_NAV_LINKS.map(({ label, href }) => (
               <a
                 key={href}
                 href={href}
-                className="inline-flex min-h-[36px] items-center rounded-md px-2 py-2 text-[11.5px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:text-accent2 lg:px-3 lg:text-[12px] lg:tracking-[0.08em]"
+                className="inline-flex min-h-[36px] items-center rounded-md px-3 py-2 text-[12px] font-extrabold uppercase tracking-[0.08em] text-ink-dim transition-colors hover:text-accent2"
               >
                 {label}
               </a>
@@ -249,104 +272,100 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
           </nav>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            <Tele tone="ok" className="hidden min-[380px]:inline-flex lg:hidden">
-              <WifiOff size={10} /> Offline
+            <Tele tone="ok" className="hidden min-[380px]:inline-flex xl:hidden">
+              <WifiOff size={11} /> Offline
             </Tele>
-            <Tele tone="ok" className="max-lg:hidden">
+            <Tele tone="ok" className="max-xl:hidden">
               <WifiOff size={11} /> 100% offline
             </Tele>
 
-            {/* Mobile (<640px): single 40x40 touch target opening an accessible 44px theme menu */}
-            <div ref={mobileMenuRef} className="relative sm:hidden">
-              <button
-                type="button"
-                aria-label={`Choose theme (current: ${activeThemeMeta.name})`}
-                aria-expanded={mobileThemesOpen}
-                aria-haspopup="menu"
-                onClick={() => setMobileThemesOpen((o) => !o)}
-                className="relative flex h-10 w-10 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink bg-surface shadow-brutal-sm"
-              >
-                <span
-                  aria-hidden="true"
-                  className="h-6 w-6 rounded-full border-[1.5px] border-ink"
-                  style={{
-                    background: `linear-gradient(135deg, ${activeThemeMeta.bg} 0 50%, ${activeThemeMeta.accent} 50% 100%)`,
-                  }}
-                />
-                <span className="sr-only">Theme</span>
-                <span
-                  aria-hidden="true"
-                  className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-ink bg-active-bg text-active-ink"
-                >
-                  <Palette size={9} />
-                </span>
-              </button>
-
-              {mobileThemesOpen && (
-                <div
-                  role="menu"
-                  aria-label="Color themes"
-                  className="absolute right-0 top-[calc(100%+8px)] z-60 w-56 rounded-[12px] border-[1.5px] border-ink bg-surface p-1.5 shadow-brutal"
-                >
-                  {THEMES.map((t) => {
-                    const active = theme === t.id;
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        role="menuitemradio"
-                        aria-checked={active}
-                        onClick={() => {
-                          onTheme(t.id);
-                          setMobileThemesOpen(false);
-                        }}
-                        className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left transition-colors ${
-                          active
-                            ? "bg-active-bg text-active-ink"
-                            : "text-ink hover:bg-surface2"
-                        }`}
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <span
-                            aria-hidden="true"
-                            className="h-5 w-5 shrink-0 rounded-full border-[1.5px] border-ink"
-                            style={{
-                              background: `linear-gradient(135deg, ${t.bg} 0 50%, ${t.accent} 50% 100%)`,
-                            }}
-                          />
-                          <span className="min-w-0">
-                            <span className="block text-[12px] font-bold leading-tight">{t.name}</span>
-                            <span
-                              className={`block font-mono text-[9.5px] font-semibold ${
-                                active ? "text-active-ink/75" : "text-ink-muted"
-                              }`}
-                            >
-                              {t.tag}
-                            </span>
-                          </span>
-                        </span>
-                        {active && <Check size={14} aria-hidden="true" />}
-                      </button>
-                    );
-                  })}
-                  <div className="my-1 border-t border-line" />
+            {/* Mobile (<640px): 44x44 accessible Radix DropdownMenu (full Arrow/Tab/Escape focus handling) */}
+            <div className="sm:hidden">
+              <RadixDropdownMenu.Root open={mobileThemesOpen} onOpenChange={setMobileThemesOpen}>
+                <RadixDropdownMenu.Trigger asChild>
                   <button
                     type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      pickRandomTheme();
-                      setMobileThemesOpen(false);
-                    }}
-                    className="flex min-h-[44px] w-full cursor-pointer items-center gap-2 rounded-[8px] px-2.5 py-2 font-mono text-[11px] font-bold text-ink hover:bg-surface2"
+                    aria-label={`Choose theme (current: ${activeThemeMeta.name})`}
+                    className="relative flex h-11 w-11 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink bg-surface shadow-brutal-sm"
                   >
-                    <Shuffle size={13} aria-hidden="true" /> Surprise me
+                    <span
+                      aria-hidden="true"
+                      className="h-6 w-6 rounded-full border-[1.5px] border-ink"
+                      style={{
+                        background: `linear-gradient(135deg, ${activeThemeMeta.bg} 0 50%, ${activeThemeMeta.accent} 50% 100%)`,
+                      }}
+                    />
+                    <span className="sr-only">Theme</span>
+                    <span
+                      aria-hidden="true"
+                      className="absolute -right-0.5 -bottom-0.5 flex h-4 w-4 items-center justify-center rounded-full border border-ink bg-active-bg text-active-ink"
+                    >
+                      <Palette size={9} />
+                    </span>
                   </button>
-                </div>
-              )}
+                </RadixDropdownMenu.Trigger>
+                <RadixDropdownMenu.Portal>
+                  <RadixDropdownMenu.Content
+                    align="end"
+                    sideOffset={8}
+                    aria-label="Color themes"
+                    className="z-70 w-60 rounded-[12px] border-[1.5px] border-ink bg-surface p-1.5 shadow-brutal focus-visible:outline-hidden"
+                  >
+                    <RadixDropdownMenu.RadioGroup
+                      value={theme}
+                      onValueChange={(v) => onTheme(v as ThemeId)}
+                    >
+                      {THEMES.map((t) => {
+                        const active = theme === t.id;
+                        return (
+                          <RadixDropdownMenu.RadioItem
+                            key={t.id}
+                            value={t.id}
+                            className={`flex min-h-[44px] w-full cursor-pointer items-center justify-between gap-2 rounded-[8px] px-2.5 py-2 text-left outline-hidden transition-colors data-[highlighted]:bg-surface2 ${
+                              active ? "bg-active-bg text-active-ink data-[highlighted]:bg-active-bg" : "text-ink"
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <span
+                                aria-hidden="true"
+                                className="h-5 w-5 shrink-0 rounded-full border-[1.5px] border-ink"
+                                style={{
+                                  background: `linear-gradient(135deg, ${t.bg} 0 50%, ${t.accent} 50% 100%)`,
+                                }}
+                              />
+                              <span className="min-w-0">
+                                <span className="block text-[12.5px] font-bold leading-tight">{t.name}</span>
+                                <span
+                                  className={`block font-mono text-[11px] font-semibold ${
+                                    active ? "text-active-ink/80" : "text-ink-muted"
+                                  }`}
+                                >
+                                  {t.tag}
+                                </span>
+                              </span>
+                            </span>
+                            {active && <Check size={14} aria-hidden="true" />}
+                          </RadixDropdownMenu.RadioItem>
+                        );
+                      })}
+                    </RadixDropdownMenu.RadioGroup>
+                    <RadixDropdownMenu.Separator className="my-1 border-t border-line" />
+                    <RadixDropdownMenu.Item
+                      onSelect={pickRandomTheme}
+                      className="flex min-h-[44px] w-full cursor-pointer items-center gap-2 rounded-[8px] px-2.5 py-2 font-mono text-[12px] font-bold text-ink outline-hidden data-[highlighted]:bg-surface2"
+                    >
+                      <Shuffle size={14} aria-hidden="true" /> Surprise me
+                    </RadixDropdownMenu.Item>
+                  </RadixDropdownMenu.Content>
+                </RadixDropdownMenu.Portal>
+              </RadixDropdownMenu.Root>
             </div>
 
-            {/* Desktop (>=640px): 28x28px (WCAG 2.2 AA >= 24px) inline theme swatches */}
-            <div className="hidden items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface p-1 shadow-brutal-sm sm:flex">
+            {/* Desktop (>=640px): clearly labeled Theme switcher + quick Light/Dark toggle */}
+            <div className="hidden items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface py-1 pl-2.5 pr-1 shadow-brutal-sm sm:flex">
+              <span className="font-mono text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted">
+                Theme
+              </span>
               {THEMES.map((t) => (
                 <Tip key={t.id} text={`${t.name} · ${t.tag}`}>
                   <m.button
@@ -372,6 +391,17 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                   </m.button>
                 </Tip>
               ))}
+              <Tip text={theme === "charcoal" ? "Switch to light mode" : "Switch to dark mode"}>
+                <button
+                  type="button"
+                  aria-label="Dark mode"
+                  aria-pressed={theme === "charcoal"}
+                  onClick={() => onTheme(theme === "charcoal" ? "alpine" : "charcoal")}
+                  className="ml-0.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink"
+                >
+                  {theme === "charcoal" ? <Sun size={13} aria-hidden="true" /> : <Moon size={13} aria-hidden="true" />}
+                </button>
+              </Tip>
               <Tip text="Surprise me with a theme">
                 <m.button
                   type="button"
@@ -380,7 +410,7 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
                   whileHover={reduced ? undefined : { scale: 1.1, rotate: 12 }}
                   whileTap={reduced ? undefined : { scale: 0.9, rotate: -12 }}
                   transition={{ type: "spring", stiffness: 500, damping: 24 }}
-                  className="ml-0.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink"
+                  className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink/40 text-ink-dim hover:border-ink hover:text-ink"
                 >
                   <Shuffle size={12} aria-hidden="true" />
                 </m.button>
@@ -394,13 +424,13 @@ function Header({ theme, onTheme }: { theme: ThemeId; onTheme: (t: ThemeId) => v
           style={{ transform: `scaleX(${progress})` }}
         />
       </header>
-      <nav aria-label="Primary mobile" className="border-b border-ink/15 bg-bg/85 md:hidden">
+      <nav aria-label="Primary mobile" className="border-b border-ink/15 bg-bg/85 lg:hidden">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-1 overflow-x-auto px-3 py-1 sm:px-8">
           {PRIMARY_NAV_LINKS.map(({ label, href }) => (
             <a
               key={href}
               href={href}
-              className="inline-flex min-h-[36px] shrink-0 items-center rounded-md px-2 py-1.5 text-[11px] font-extrabold uppercase tracking-[0.05em] text-ink-dim transition-colors hover:text-accent2"
+              className="inline-flex min-h-[44px] shrink-0 items-center rounded-md px-2.5 py-1.5 text-[12px] font-extrabold uppercase tracking-[0.05em] text-ink-dim transition-colors hover:text-accent2"
             >
               {label}
             </a>
@@ -443,8 +473,8 @@ function StudioStats() {
   return (
     <section aria-label="Studio highlights" className="mx-auto max-w-6xl px-5 pb-6 sm:px-8">
       <Reveal>
-        <div className="grid max-w-xl grid-cols-3 gap-3">
-          <Stat n={8} label="ways to share" delay={0.1} />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Stat n={8} label="ways to share (7 + GS1)" delay={0.1} />
           <Stat n={5} label="material tests" delay={0.2} />
           <Stat n={0} label="data sent out" delay={0.3} />
         </div>
@@ -484,7 +514,7 @@ function CompactIntro({
             <Tele tone="ok">no signup</Tele>
             <Tele tone="ok">works offline</Tele>
           </div>
-          <h1 className="font-display text-[clamp(24px,3.2vw,38px)] font-black leading-[1.08] tracking-[-0.025em] text-ink">
+          <h1 className="text-balance font-display text-[clamp(24px,3.2vw,38px)] font-black leading-[1.08] tracking-[-0.025em] text-ink">
             Codes that scan{" "}
             <span className="relative inline-block">
               <span className="relative z-10">first try,</span>
@@ -505,33 +535,37 @@ function CompactIntro({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1">
+          <div className="flex items-center gap-1.5">
             <Tip text="Undo last change (⌘Z / Ctrl+Z)">
               <button
                 type="button"
                 aria-label="Undo last change"
+                aria-keyshortcuts="Meta+Z Control+Z"
                 disabled={!canUndo}
                 onClick={onUndo}
-                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink bg-surface text-ink shadow-brutal-sm transition-colors hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface px-3 text-ink shadow-brutal-sm transition-colors hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[36px] lg:min-w-[36px]"
               >
                 <Undo2 size={14} aria-hidden="true" />
+                <span className="hidden text-[11.5px] font-extrabold sm:inline">Undo</span>
               </button>
             </Tip>
             <Tip text="Redo change (⇧⌘Z / Ctrl+Y)">
               <button
                 type="button"
                 aria-label="Redo change"
+                aria-keyshortcuts="Meta+Shift+Z Control+Y"
                 disabled={!canRedo}
                 onClick={onRedo}
-                className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full border-[1.5px] border-ink bg-surface text-ink shadow-brutal-sm transition-colors hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40"
+                className="flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-full border-[1.5px] border-ink bg-surface px-3 text-ink shadow-brutal-sm transition-colors hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40 lg:min-h-[36px] lg:min-w-[36px]"
               >
                 <Redo2 size={14} aria-hidden="true" />
+                <span className="hidden text-[11.5px] font-extrabold sm:inline">Redo</span>
               </button>
             </Tip>
           </div>
           <Pill
             variant="ghost"
-            className="px-3.5! py-2! text-[11.5px]!"
+            className="min-h-[44px] px-3.5! py-2! text-[12px]! lg:min-h-[36px]"
             onClick={() =>
               document
                 .getElementById("checklist")
@@ -576,28 +610,34 @@ function CompactIntro({
   );
 }
 
+type MobileStep = "content" | "style" | "preview";
+
 function MobilePreviewBar({
   matrix,
   style,
   logoGrid,
   logoN,
   hasValidationErrors,
+  isEmptyUntouched,
   verification,
+  activeStep,
+  onSelectStep,
   title = "Live QR preview",
-  actionLabel = "Export",
+  actionLabel = "See my QR",
 }: {
   matrix: QRMatrix | null;
   style: StyleState;
   logoGrid: Uint8Array | null;
   logoN: number;
   hasValidationErrors: boolean;
+  isEmptyUntouched?: boolean;
   verification: ScanVerification;
+  activeStep: MobileStep;
+  onSelectStep: (step: MobileStep) => void;
   title?: string;
   actionLabel?: string;
 }) {
-  const reduced = usePrefersReducedMotion();
-  const barRef = useRef<HTMLDivElement>(null);
-  const [isPreviewVisible, setIsPreviewVisible] = useState(false);
+  const [compactKeyboard, setCompactKeyboard] = useState(false);
   const [isDesktop, setIsDesktop] = useState(() =>
     typeof window !== "undefined" && typeof window.matchMedia === "function"
       ? window.matchMedia("(min-width: 1024px)").matches
@@ -614,72 +654,71 @@ function MobilePreviewBar({
     return () => mq.removeEventListener?.("change", onChange);
   }, []);
 
+  /* Collapse secondary live strip when a virtual phone keyboard compresses viewport < 480px */
   useEffect(() => {
-    if (typeof window === "undefined" || typeof window.IntersectionObserver === "undefined") {
-      return;
-    }
-    const target = document.getElementById("preview");
-    if (!target) return;
-
-    const observer = new window.IntersectionObserver(
-      (entries) => {
-        const latest = entries[entries.length - 1];
-        if (latest) {
-          setIsPreviewVisible(latest.isIntersecting);
-        }
-      },
-      { rootMargin: "-61px 0px 0px 0px", threshold: 0 },
-    );
-
-    observer.observe(target);
-    return () => observer.disconnect();
+    if (typeof window === "undefined") return;
+    const check = () => {
+      const h = window.visualViewport?.height ?? window.innerHeight;
+      const focused = document.activeElement;
+      const typing =
+        focused instanceof HTMLElement &&
+        (focused.tagName === "INPUT" || focused.tagName === "TEXTAREA");
+      setCompactKeyboard(h < 480 && typing);
+    };
+    check();
+    window.visualViewport?.addEventListener("resize", check);
+    window.addEventListener("resize", check);
+    document.addEventListener("focusin", check);
+    document.addEventListener("focusout", check);
+    return () => {
+      window.visualViewport?.removeEventListener("resize", check);
+      window.removeEventListener("resize", check);
+      document.removeEventListener("focusin", check);
+      document.removeEventListener("focusout", check);
+    };
   }, []);
-
-  useEffect(() => {
-    if (
-      isPreviewVisible &&
-      barRef.current &&
-      document.activeElement instanceof HTMLElement &&
-      barRef.current.contains(document.activeElement)
-    ) {
-      document.activeElement.blur();
-    }
-  }, [isPreviewVisible]);
 
   /* Skip redundant SVG + DOMPurify work on desktop where this bar is lg:hidden */
   const thumbSvg = useMemo(() => {
-    if (!effectiveMatrix || isDesktop) return "";
+    if (!effectiveMatrix || isDesktop || activeStep === "preview") return "";
     const opts = toRenderOptions(style, logoGrid, logoN);
     return sanitizeSvg(renderSVG(effectiveMatrix, opts, 96));
-  }, [effectiveMatrix, isDesktop, style, logoGrid, logoN]);
+  }, [effectiveMatrix, isDesktop, activeStep, style, logoGrid, logoN]);
 
   const status = useMemo(() => {
+    if (isEmptyUntouched) {
+      return {
+        textClass: "text-ink-muted",
+        dotClass: "bg-ink-muted",
+        label: "ready when you type",
+      };
+    }
     if (hasValidationErrors || !effectiveMatrix) {
       return {
         textClass: "text-danger",
         dotClass: "bg-danger",
-        label: "fix errors",
+        label: "fix step 01",
       };
     }
-    if (verification.passed < verification.checks.length) {
-      return {
-        textClass: "text-warn",
-        dotClass: "bg-warn",
-        label: "check notes",
-      };
-    }
-    if (verification.decode?.status === "testing") {
+    if (verification.verifying) {
       return {
         textClass: "text-warn",
         dotClass: "bg-warn pulse-dot",
-        label: "checking...",
+        label: "checking…",
       };
     }
-    if (verification.verified) {
+    if (verification.effectiveVerdict === "ready") {
       return {
         textClass: "text-ok",
         dotClass: "bg-ok",
         label: "ready to scan",
+      };
+    }
+    if (verification.effectiveVerdict === "risk") {
+      return {
+        textClass: "text-danger",
+        dotClass: "bg-danger",
+        label: "scan risk",
       };
     }
     return {
@@ -688,79 +727,129 @@ function MobilePreviewBar({
       label: "check notes",
     };
   }, [
+    isEmptyUntouched,
     hasValidationErrors,
     effectiveMatrix,
-    verification.passed,
-    verification.checks.length,
-    verification.decode?.status,
-    verification.verified,
+    verification.verifying,
+    verification.effectiveVerdict,
   ]);
 
   const jumpToPreview = () => {
-    const previewEl = document.getElementById("preview");
-    previewEl?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "start" });
-    previewEl?.focus?.({ preventScroll: true });
+    onSelectStep("preview");
+    window.requestAnimationFrame(() => {
+      document.getElementById("preview")?.focus?.({ preventScroll: true });
+    });
   };
 
   return (
     <div
-      ref={barRef}
       role="region"
-      aria-label="Live QR preview bar"
-      aria-hidden={isPreviewVisible || undefined}
-      inert={isPreviewVisible}
+      aria-label="Mobile studio steps and live QR preview"
       data-testid="mobile-preview-bar"
-      className={`sticky top-[var(--header-h,61px)] z-30 mb-4 flex h-[56px] items-center justify-between gap-2.5 rounded-[12px] border-[1.5px] border-ink bg-surface/95 px-3 shadow-brutal-sm backdrop-blur-md lg:hidden ${
-        reduced ? "" : "transition-[opacity,transform,visibility] duration-200 ease-out"
-      } ${
-        isPreviewVisible
-          ? "pointer-events-none invisible -translate-y-2 opacity-0"
-          : "visible translate-y-0 opacity-100"
-      }`}
+      className="sticky top-[var(--header-h,61px)] z-30 mb-4 space-y-2 lg:hidden"
     >
-      <div className="flex min-w-0 items-center gap-2.5">
-        <div
-          data-testid="mobile-preview-thumb"
-          className={`flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[6px] border border-ink p-0.5 ${
-            style.transparentBg ? "bg-checkerboard" : "bg-white"
-          }`}
-          style={effectiveMatrix && !style.transparentBg ? { background: style.bg } : undefined}
-        >
-          {effectiveMatrix && thumbSvg ? (
-            <div
-              className="qr-live h-full w-full"
-              aria-hidden="true"
-              dangerouslySetInnerHTML={{ __html: thumbSvg }}
-            />
-          ) : (
-            <ScanLine size={16} className="text-danger" aria-hidden="true" />
-          )}
-        </div>
-        <div className="min-w-0">
-          <span className="block truncate font-display text-[12px] font-black leading-tight text-ink">
-            {title}
-          </span>
-          <span
-            data-testid="mobile-preview-status"
-            className={`mt-0.5 flex items-center gap-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.08em] ${status.textClass}`}
-          >
-            <span
-              className={`h-1.5 w-1.5 shrink-0 rounded-full ${status.dotClass}`}
-              aria-hidden="true"
-            />
-            <span className="truncate">{status.label}</span>
-          </span>
-        </div>
+      {/* Sticky 3-step phone switcher — jumps straight to full Step 03 with 0px scroll! */}
+      <div
+        role="tablist"
+        aria-label="Studio steps"
+        onKeyDown={(e) => {
+          const order: MobileStep[] = ["content", "style", "preview"];
+          const idx = order.indexOf(activeStep);
+          let nextIdx = -1;
+          if (e.key === "ArrowRight") nextIdx = (idx + 1) % order.length;
+          else if (e.key === "ArrowLeft") nextIdx = (idx - 1 + order.length) % order.length;
+          else if (e.key === "Home") nextIdx = 0;
+          else if (e.key === "End") nextIdx = order.length - 1;
+          if (nextIdx !== -1) {
+            e.preventDefault();
+            onSelectStep(order[nextIdx]);
+          }
+        }}
+        className="grid grid-cols-3 gap-1 rounded-[12px] border-[1.5px] border-ink bg-surface/95 p-1 shadow-brutal-sm backdrop-blur-md"
+      >
+        {(
+          [
+            { id: "content", label: "01 Content", panelId: "step-panel-content" },
+            { id: "style", label: "02 Style", panelId: "step-panel-style" },
+            { id: "preview", label: "03 Your QR", panelId: "preview" },
+          ] as const
+        ).map((tab) => {
+          const selected = activeStep === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={selected}
+              aria-controls={tab.panelId}
+              tabIndex={selected ? 0 : -1}
+              onClick={() => onSelectStep(tab.id)}
+              className={`flex min-h-[44px] cursor-pointer items-center justify-center gap-1.5 rounded-[9px] px-2 text-[12px] font-extrabold transition-colors ${
+                selected
+                  ? "bg-active-bg text-active-ink shadow-brutal-accent"
+                  : "text-ink-dim hover:bg-surface2 hover:text-ink"
+              }`}
+            >
+              <span>{tab.label}</span>
+              {tab.id === "preview" && (
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 shrink-0 rounded-full ${status.dotClass}`}
+                />
+              )}
+            </button>
+          );
+        })}
       </div>
 
-      <button
-        type="button"
-        onClick={jumpToPreview}
-        aria-label={actionLabel === "Export" ? "Jump to QR preview and export" : "Jump to live QR proof"}
-        className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-active-bg px-3 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-active-ink shadow-brutal-accent transition-transform active:scale-95"
-      >
-        {actionLabel} <ArrowDown size={12} aria-hidden="true" />
-      </button>
+      {/* Compact live preview strip (hidden while already viewing Step 03 or while virtual phone keyboard is open) */}
+      {activeStep !== "preview" && !compactKeyboard && (
+        <div className="flex min-h-[56px] items-center justify-between gap-2.5 rounded-[12px] border-[1.5px] border-ink bg-surface/95 px-3 py-1.5 shadow-brutal-sm backdrop-blur-md">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <div
+              data-testid="mobile-preview-thumb"
+              className={`flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[6px] border border-ink p-0.5 ${
+                style.transparentBg ? "bg-checkerboard-light" : "bg-white"
+              }`}
+              style={effectiveMatrix && !style.transparentBg ? { background: style.bg } : undefined}
+            >
+              {effectiveMatrix && thumbSvg ? (
+                <div
+                  className="qr-live h-full w-full"
+                  aria-hidden="true"
+                  dangerouslySetInnerHTML={{ __html: thumbSvg }}
+                />
+              ) : (
+                <ScanLine size={16} className={isEmptyUntouched ? "text-ink-muted" : "text-danger"} aria-hidden="true" />
+              )}
+            </div>
+            <div className="min-w-0">
+              <span className="block truncate font-display text-[12.5px] font-black leading-tight text-ink">
+                {title}
+              </span>
+              <span
+                data-testid="mobile-preview-status"
+                className={`mt-0.5 flex items-center gap-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.06em] ${status.textClass}`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${status.dotClass}`}
+                  aria-hidden="true"
+                />
+                <span className="truncate">{status.label}</span>
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={jumpToPreview}
+            aria-label={`${actionLabel} (Step 03 Your QR code)`}
+            className="inline-flex min-h-[44px] shrink-0 cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] border-ink bg-active-bg px-3.5 font-mono text-[11px] font-bold uppercase tracking-[0.06em] text-active-ink shadow-brutal-accent transition-transform active:scale-95"
+          >
+            {actionLabel} <ArrowDown size={12} aria-hidden="true" />
+          </button>
+        </div>
+      )}
     </div>
   );
 }
@@ -783,13 +872,27 @@ function getInitialStudioMode(): StudioMode {
 function Workbench() {
   const toast = useToast();
   const reduced = usePrefersReducedMotion();
+  const initialLaunch = useMemo(() => {
+    const shared = consumeShareTargetParams(undefined, false);
+    const draft = loadDraftSession();
+    return { shared, draft };
+  }, []);
   const [studioMode, setStudioMode] = useState<StudioMode>(getInitialStudioMode);
   const [workspace, setWorkspace] = useState<WorkspaceView>("single");
-  const [type, setType] = useState<QRType>("url");
-  const [forms, setForms] = useState<FormState>(DEFAULT_FORMS);
-  const [style, setStyle] = useState<StyleState>(DEFAULT_STYLE);
-  const [substrate, setSubstrate] = useState<SubstrateId>("white");
-  const [batchRawText, setBatchRawText] = useState("");
+  const [mobileStep, setMobileStep] = useState<MobileStep>("content");
+  const [type, setType] = useState<QRType>(
+    () => initialLaunch.shared?.type ?? initialLaunch.draft?.type ?? "url",
+  );
+  const [forms, setForms] = useState<FormState>(() => {
+    const base = initialLaunch.draft?.forms ?? DEFAULT_FORMS;
+    if (initialLaunch.shared) {
+      return { ...base, [initialLaunch.shared.type]: initialLaunch.shared.value };
+    }
+    return base;
+  });
+  const [style, setStyleState] = useState<StyleState>(() => initialLaunch.draft?.style ?? DEFAULT_STYLE);
+  const [substrate, setSubstrate] = useState<SubstrateId>(() => initialLaunch.draft?.substrate ?? "white");
+  const [batchRawText, setBatchRawText] = useState(() => initialLaunch.draft?.batchRawText ?? "");
   const [batchSampleIndex, setBatchSampleIndex] = useState(0);
   const [autoFixSnapshot, setAutoFixSnapshot] = useState<StyleState | null>(null);
   const [batchPreview, setBatchPreview] = useState<BatchPreviewSnapshot>({
@@ -802,14 +905,31 @@ function Workbench() {
     error: null,
   });
 
-  /* Global Workbench Undo / Redo stack (Cmd/Ctrl+Z & Cmd/Ctrl+Shift+Z) */
+  /* Wrap setStyle so any manual style edit or Reset clears the stale yellow Auto-Fix banner */
+  const setStyle = useCallback(
+    (updater: StyleState | ((prev: StyleState) => StyleState)) => {
+      setAutoFixSnapshot(null);
+      setStyleState(updater);
+    },
+    [],
+  );
+
+  /* Global Workbench Undo / Redo stack (Cmd/Ctrl+Z & Cmd/Ctrl+Shift+Z).
+     Flushes any pending <350ms keystroke immediately before Undo so Undo never skips 2 steps. */
   type Snapshot = { type: QRType; forms: FormState; style: StyleState };
   const MAX_UNDO = 30;
   const undoPastRef = useRef<Snapshot[]>([]);
   const undoFutureRef = useRef<Snapshot[]>([]);
-  const lastCommittedRef = useRef<Snapshot>({ type: "url", forms: DEFAULT_FORMS, style: DEFAULT_STYLE });
+  const undoTimerRef = useRef<number | null>(null);
+  const lastCommittedRef = useRef<Snapshot>({ type, forms, style });
+  const latestLiveRef = useRef<Snapshot>({ type, forms, style });
   const applyingUndoRef = useRef(false);
+  const [committedSnap, setCommittedSnap] = useState<Snapshot>(() => ({ type, forms, style }));
   const [undoCounts, setUndoCounts] = useState({ past: 0, future: 0 });
+
+  useEffect(() => {
+    latestLiveRef.current = { type, forms, style };
+  }, [type, forms, style]);
 
   useEffect(() => {
     if (applyingUndoRef.current) {
@@ -819,40 +939,127 @@ function Workbench() {
     }
     const prev = lastCommittedRef.current;
     if (prev.type === type && prev.forms === forms && prev.style === style) return;
+    undoFutureRef.current = [];
     const t = window.setTimeout(() => {
+      undoTimerRef.current = null;
       const committed = lastCommittedRef.current;
       if (committed.type === type && committed.forms === forms && committed.style === style) return;
       undoPastRef.current = [...undoPastRef.current.slice(-(MAX_UNDO - 1)), committed];
       undoFutureRef.current = [];
       lastCommittedRef.current = { type, forms, style };
+      setCommittedSnap({ type, forms, style });
       setUndoCounts({ past: undoPastRef.current.length, future: 0 });
     }, 350);
-    return () => window.clearTimeout(t);
+    undoTimerRef.current = t;
+    return () => {
+      window.clearTimeout(t);
+      if (undoTimerRef.current === t) undoTimerRef.current = null;
+    };
   }, [type, forms, style]);
 
   const handleUndo = useCallback(() => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    const live = latestLiveRef.current;
+    const committed = lastCommittedRef.current;
+    if (live.type !== committed.type || live.forms !== committed.forms || live.style !== committed.style) {
+      undoPastRef.current = [...undoPastRef.current.slice(-(MAX_UNDO - 1)), committed];
+      lastCommittedRef.current = live;
+    }
     const prev = undoPastRef.current.pop();
     if (!prev) return;
     undoFutureRef.current.push(lastCommittedRef.current);
     applyingUndoRef.current = true;
     setType(prev.type);
     setForms(prev.forms);
-    setStyle(prev.style);
+    setStyleState(prev.style);
+    setCommittedSnap(prev);
+    setAutoFixSnapshot(null);
     setUndoCounts({ past: undoPastRef.current.length, future: undoFutureRef.current.length });
     toast("info", "Undid last change");
   }, [toast]);
 
   const handleRedo = useCallback(() => {
+    if (undoTimerRef.current !== null) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
     const next = undoFutureRef.current.pop();
     if (!next) return;
     undoPastRef.current.push(lastCommittedRef.current);
     applyingUndoRef.current = true;
     setType(next.type);
     setForms(next.forms);
-    setStyle(next.style);
+    setStyleState(next.style);
+    setCommittedSnap(next);
+    setAutoFixSnapshot(null);
     setUndoCounts({ past: undoPastRef.current.length, future: undoFutureRef.current.length });
     toast("info", "Redid change");
   }, [toast]);
+
+  /* Persist active draft & Batch CSV buffer in sessionStorage so refreshes never wipe work,
+     while never re-writing drafts while the encrypted vault is locked. */
+  const latestDraftRef = useRef({ type, forms, style, substrate, batchRawText });
+  const vaultLockedRef = useRef(false);
+  const suppressDraftFlushRef = useRef(false);
+  useEffect(() => {
+    if (vaultLockedRef.current) return;
+    suppressDraftFlushRef.current = false;
+    latestDraftRef.current = { type, forms, style, substrate, batchRawText };
+    const t = window.setTimeout(() => {
+      if (!suppressDraftFlushRef.current && !vaultLockedRef.current) {
+        saveDraftSession(latestDraftRef.current);
+      }
+    }, 200);
+    return () => window.clearTimeout(t);
+  }, [type, forms, style, substrate, batchRawText]);
+
+  useEffect(() => {
+    const flush = () => {
+      if (!suppressDraftFlushRef.current && !vaultLockedRef.current) {
+        saveDraftSession(latestDraftRef.current);
+      }
+    };
+    window.addEventListener("pagehide", flush);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      flush();
+    };
+  }, []);
+
+  /* Wire PWA manifest share_target URL cleanup + toast and file_handlers (.csv / .tsv) */
+  useEffect(() => {
+    const cleanedShare = consumeShareTargetParams(undefined, true);
+    if (cleanedShare) {
+      toast("success", cleanedShare.type === "url" ? "Shared link loaded into Step 01" : "Shared text loaded into Step 01");
+    }
+    subscribeLaunchQueueFiles(
+      (filename, content) => {
+        setStudioMode("pro");
+        setWorkspace("batch");
+        setBatchRawText(content);
+        setBatchSampleIndex(0);
+        toast("success", `Opened ${filename} in Batch CSV`);
+      },
+      (msg) => toast("error", msg),
+    );
+  }, [toast]);
+
+  const proMode = studioMode === "pro";
+  const isBatchMode = proMode && workspace === "batch";
+
+  /* Guard accidental tab close/reload when user has unsaved Batch CSV rows */
+  useEffect(() => {
+    if (!isBatchMode || !batchRawText.trim()) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [isBatchMode, batchRawText]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -869,7 +1076,11 @@ function Workbench() {
       }
       const key = e.key.toLowerCase();
       if (key === "z" && !e.shiftKey) {
-        if (undoPastRef.current.length > 0) {
+        const live = latestLiveRef.current;
+        const committed = lastCommittedRef.current;
+        const hasPendingDiff =
+          live.type !== committed.type || live.forms !== committed.forms || live.style !== committed.style;
+        if (undoPastRef.current.length > 0 || hasPendingDiff) {
           e.preventDefault();
           handleUndo();
         }
@@ -888,9 +1099,6 @@ function Workbench() {
     setBatchPreview((prev) => (isSameBatchPreview(prev, next) ? prev : next));
   }, []);
 
-  const proMode = studioMode === "pro";
-  const isBatchMode = proMode && workspace === "batch";
-
   const switchStudioMode = (next: StudioMode) => {
     setStudioMode(next);
     try {
@@ -908,7 +1116,12 @@ function Workbench() {
      clobber stored builds with a single-entry list */
   const [historyLoaded, setHistoryLoaded] = useState(false);
   const [vaultLocked, setVaultLocked] = useState(false);
+  const [vaultUnavailable, setVaultUnavailable] = useState(false);
   const [hasPassphrase, setHasPassphrase] = useState(false);
+
+  useEffect(() => {
+    vaultLockedRef.current = vaultLocked;
+  }, [vaultLocked]);
 
   // Open the encrypted vault, then load history (cancellable — the promise
   // can resolve after StrictMode's unmount/remount cycle). While a
@@ -919,6 +1132,11 @@ function Workbench() {
       const status = await openVault();
       if (cancelled) return;
       setHasPassphrase(isPassphraseProtected());
+      if (status === "unavailable") {
+        setVaultUnavailable(true);
+        setHistoryLoaded(true);
+        return;
+      }
       if (status === "locked") {
         setVaultLocked(true);
         return;
@@ -928,7 +1146,10 @@ function Workbench() {
       setHistory(sortHistory(items));
       setHistoryLoaded(true);
     })().catch(() => {
-      if (!cancelled) setHistoryLoaded(true);
+      if (!cancelled) {
+        setVaultUnavailable(true);
+        setHistoryLoaded(true);
+      }
     });
     return () => {
       cancelled = true;
@@ -936,16 +1157,20 @@ function Workbench() {
   }, []);
 
   const onUnlock = async (pass: string) => {
-    const ok = await unlockVault(pass);
-    if (!ok) {
-      toast("error", "Wrong passphrase — try again");
-      return;
+    try {
+      const ok = await unlockVault(pass);
+      if (!ok) {
+        toast("error", "Wrong passphrase — try again");
+        return;
+      }
+      setVaultLocked(false);
+      const items = await loadHistory();
+      setHistory(sortHistory(items));
+      setHistoryLoaded(true);
+      toast("success", "History unlocked");
+    } catch {
+      toast("error", "Couldn't unlock history — browser storage may be blocked");
     }
-    setVaultLocked(false);
-    const items = await loadHistory();
-    setHistory(sortHistory(items));
-    setHistoryLoaded(true);
-    toast("success", "History unlocked");
   };
 
   const [unlockInput, setUnlockInput] = useState("");
@@ -964,19 +1189,26 @@ function Workbench() {
       toast("error", "Passphrases don't match — type both fields identically");
       return;
     }
-    const ok = await setPassphrase(pass);
-    if (ok) {
-      setHasPassphrase(true);
-      setPassInput("");
-      setPassConfirmInput("");
-      toast("success", "History protected — remember that passphrase, it can't be recovered");
-    } else {
-      toast("error", "Couldn't set the passphrase — try again");
+    try {
+      const ok = await setPassphrase(pass);
+      if (ok) {
+        setHasPassphrase(true);
+        setPassInput("");
+        setPassConfirmInput("");
+        toast("success", "History protected — remember that passphrase, it can't be recovered");
+      } else {
+        toast("error", "Couldn't set the passphrase — try again");
+      }
+    } catch {
+      toast("error", "Couldn't protect history — browser storage may be blocked");
     }
   };
 
   const onLockNow = () => {
     lockVault();
+    vaultLockedRef.current = true;
+    suppressDraftFlushRef.current = true;
+    clearDraftSession();
     setHistory([]);
     setHistoryLoaded(false);
     setVaultLocked(true);
@@ -985,20 +1217,30 @@ function Workbench() {
   };
 
   const onRemovePassphrase = async () => {
-    await removePassphrase();
-    setHasPassphrase(false);
-    setConfirmRemovePass(false);
-    toast("info", "Passphrase removed — history is back to device-only obfuscation");
+    try {
+      await removePassphrase();
+      setHasPassphrase(false);
+      setConfirmRemovePass(false);
+      toast("info", "Passphrase removed — history is back to standard local saving");
+    } catch {
+      toast("error", "Couldn't remove passphrase — try again");
+    }
   };
 
   const onResetLockedVault = async () => {
-    await resetVault();
-    setVaultLocked(false);
-    setHasPassphrase(false);
-    setConfirmWipeVault(false);
-    setHistory([]);
-    setHistoryLoaded(true);
-    toast("info", "Locked vault wiped — starting fresh on this device");
+    try {
+      await resetVault();
+      suppressDraftFlushRef.current = true;
+      clearDraftSession();
+      setVaultLocked(false);
+      setHasPassphrase(false);
+      setConfirmWipeVault(false);
+      setHistory([]);
+      setHistoryLoaded(true);
+      toast("info", "Locked vault wiped — starting fresh on this device");
+    } catch {
+      toast("error", "Couldn't reset vault — browser storage may be blocked");
+    }
   };
   
   const saveTimer = useRef<number | null>(null);
@@ -1106,17 +1348,20 @@ function Workbench() {
     enabled: true,
   });
 
-  /* autosave history (debounced). The updater is PURE — ids and timestamps
-     are created outside it, and persistence happens in the effect below. */
+  /* autosave history (debounced). Skips when private browsing blocks storage. */
   useEffect(() => {
-    if (isBatchMode || !payload || !singleMatrix || validationErrors.length > 0 || !historyLoaded) return;
+    if (isBatchMode || vaultUnavailable || !payload || !singleMatrix || validationErrors.length > 0 || !historyLoaded) return;
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(() => {
+      const sanitizedForms: FormState =
+        forms.wifi.encryption === "nopass" && forms.wifi.password
+          ? { ...forms, wifi: { ...forms.wifi, password: "" } }
+          : forms;
       const item: HistoryItem = {
         id: newHistoryId(),
         ts: Date.now(),
         type,
-        forms,
+        forms: sanitizedForms,
         style,
         payload,
       };
@@ -1125,13 +1370,12 @@ function Workbench() {
     return () => {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
     };
-  }, [isBatchMode, payload, singleMatrix, validationErrors.length, type, forms, style, historyLoaded]);
+  }, [isBatchMode, vaultUnavailable, payload, singleMatrix, validationErrors.length, type, forms, style, historyLoaded]);
 
-  /* single persistence point: every history change (autosave, pin, rename,
-     remove, clear) flows through here — debounced, with pinned-safe quota rescue */
+  /* single persistence point: skips cleanly when IndexedDB is unavailable */
   const persistTimer = useRef<number | null>(null);
   useEffect(() => {
-    if (!historyLoaded) return;
+    if (!historyLoaded || vaultUnavailable) return;
     if (persistTimer.current) window.clearTimeout(persistTimer.current);
     persistTimer.current = window.setTimeout(async () => {
       try {
@@ -1158,7 +1402,7 @@ function Workbench() {
     return () => {
       if (persistTimer.current) window.clearTimeout(persistTimer.current);
     };
-  }, [history, historyLoaded, toast]);
+  }, [history, historyLoaded, vaultUnavailable, toast]);
 
   const restore = (item: HistoryItem) => {
     const mergedForms: FormState = {
@@ -1201,8 +1445,18 @@ function Workbench() {
   };
 
   const removeItem = (id: string) => {
-    /* pure update — the persistence effect writes it through */
+    const previous = history;
+    const removed = history.find((x) => x.id === id);
     setHistory((h) => h.filter((x) => x.id !== id));
+    if (removed) {
+      toast("info", removed.pinned ? "Pinned build removed" : "Build removed from history", {
+        label: "Undo",
+        onClick: () => {
+          setHistory(previous);
+          toast("success", "Build restored to history");
+        },
+      });
+    }
   };
 
   const clearAll = () => {
@@ -1267,19 +1521,29 @@ function Workbench() {
     );
   };
 
-  const filenameBase = `stitchcode-${type}-${summarize(type, forms).toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 24) || "code"}`;
+  const rawSlug = summarize(type, forms)
+    .replace(/^https?:\/\//i, "")
+    .replace(/^www\./i, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const cleanSlug =
+    rawSlug.length <= 28
+      ? rawSlug
+      : rawSlug.slice(0, 28).replace(/-[^-]*$/, "") || rawSlug.slice(0, 28);
+  const filenameBase = `stitchcode-${type}-${cleanSlug || "code"}`;
 
   /* one-tap rescue: fix only the broken settings (logo sliders only when a logo exists,
-     contrast & polarity against effective background/substrate, quiet zone, dot gain, inlay EC) */
+     contrast & polarity against effective background/substrate, quiet zone, dot gain,
+     inlay EC, and unreadable small PNG sizes) */
   const autoFix = () => {
     const before = style;
-    setAutoFixSnapshot(before);
-    setStyle((s) => {
+    setStyleState((s) => {
       const fixes: Partial<StyleState> = {};
 
       if (s.logo !== null) {
-        fixes.logoFade = Math.max(s.logoFade, 0.4);
-        fixes.logoBrightness = Math.max(s.logoBrightness, 1.5);
+        fixes.logoFade = Math.max(s.logoFade, 0.35);
+        fixes.logoBrightness = Math.max(s.logoBrightness, 1.35);
         fixes.logoContrast = Math.max(s.logoContrast, 1.3);
         if (s.logoMode === "inlay" && s.logoScale > 0.4) {
           fixes.logoScale = 0.4;
@@ -1297,6 +1561,10 @@ function Workbench() {
         fixes.dotGain = 0.08;
       }
 
+      if (verification.pngTooSmall) {
+        fixes.exportPx = Math.max(512, Math.ceil(verification.minReadablePngPx / 64) * 64);
+      }
+
       const effectiveBg = s.transparentBg ? getSubstrate(substrate).color : s.bg;
       if (contrastRatio(s.fg, effectiveBg) < 4.5 || luminance(s.fg) >= luminance(effectiveBg)) {
         fixes.fg = "#1c1c1a";
@@ -1312,10 +1580,11 @@ function Workbench() {
 
       return { ...s, ...fixes };
     });
+    setAutoFixSnapshot(before);
     toast("info", "Applied scan-safe settings — checking again…", {
       label: "Undo",
       onClick: () => {
-        setStyle(before);
+        setStyleState(before);
         setAutoFixSnapshot(null);
       },
     });
@@ -1323,10 +1592,42 @@ function Workbench() {
 
   const undoAutoFix = () => {
     if (!autoFixSnapshot) return;
-    setStyle(autoFixSnapshot);
+    setStyleState(autoFixSnapshot);
     setAutoFixSnapshot(null);
     toast("info", "Restored previous settings");
   };
+
+  const isEmptyUntouched = useMemo(() => {
+    if (isBatchMode) return false;
+    switch (type) {
+      case "url":
+        return !forms.url.trim();
+      case "text":
+        return !forms.text.trim();
+      case "wifi":
+        return !forms.wifi.ssid.trim() && !forms.wifi.password.trim();
+      case "vcard":
+        return !Object.values(forms.vcard).some((v) => v.trim());
+      case "email":
+        return !forms.email.to.trim() && !forms.email.subject.trim() && !forms.email.body.trim();
+      case "sms":
+        return !forms.sms.number.trim() && !forms.sms.message.trim();
+      case "phone":
+        return !forms.phone.trim();
+      case "gs1":
+        return !forms.gs1.gtin.trim();
+    }
+  }, [isBatchMode, type, forms]);
+
+  const jumpToStep1 = useCallback(() => {
+    setMobileStep("content");
+    window.requestAnimationFrame(() => {
+      const target = document.getElementById(isBatchMode ? "batch" : "content");
+      target?.scrollIntoView?.({ behavior: reduced ? "auto" : "smooth", block: "start" });
+      const firstInput = target?.querySelector<HTMLElement>("input:not([type='hidden']), textarea");
+      firstInput?.focus?.({ preventScroll: true });
+    });
+  }, [isBatchMode, reduced]);
 
   return (
     <>
@@ -1335,7 +1636,12 @@ function Workbench() {
         onStudioModeChange={switchStudioMode}
         workspace={workspace}
         onWorkspaceChange={setWorkspace}
-        canUndo={undoCounts.past > 0}
+        canUndo={
+          undoCounts.past > 0 ||
+          committedSnap.type !== type ||
+          committedSnap.forms !== forms ||
+          committedSnap.style !== style
+        }
         canRedo={undoCounts.future > 0}
         onUndo={handleUndo}
         onRedo={handleRedo}
@@ -1349,7 +1655,10 @@ function Workbench() {
               logoGrid={logoGrid}
               logoN={logoN}
               hasValidationErrors={activeValidationErrors.length > 0}
+              isEmptyUntouched={isEmptyUntouched}
               verification={verification}
+              activeStep={mobileStep}
+              onSelectStep={setMobileStep}
               title={
                 isBatchMode
                   ? batchPreview.hasRows
@@ -1357,53 +1666,64 @@ function Workbench() {
                     : "Sample row preview"
                   : "Live QR preview"
               }
-              actionLabel={isBatchMode ? "Proof" : "Export"}
+              actionLabel={isBatchMode ? "See proof" : "See my QR"}
             />
-            {/* on desktop the live proof sits side-by-side with content/batch & style controls */}
-            <div className="grid grid-cols-1 items-stretch gap-6 lg:grid-cols-[minmax(0,1fr)_430px]">
+            {/* On desktop (>=1024px) all 3 cards sit side-by-side; on phone/tablet (<1024px) the sticky 3-step tabs show the active step at 0px scroll! */}
+            <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_436px]">
               <div className="min-w-0 space-y-6">
-                {isBatchMode ? (
-                  <Suspense
-                    fallback={
-                      <section
-                        aria-busy="true"
-                        className="rounded-[14px] border-[1.5px] border-ink bg-surface p-6 font-mono text-[12px] font-bold text-ink-muted shadow-brutal-sm"
-                      >
-                        Loading Batch CSV studio…
-                      </section>
-                    }
-                  >
-                    <LazyBatchPanel
-                      style={style}
-                      setStyle={setStyle}
-                      rawText={batchRawText}
-                      onRawTextChange={setBatchRawText}
-                      sampleRowIndex={batchSampleIndex}
-                      onSampleRowIndexChange={setBatchSampleIndex}
-                      onPreviewChange={handleBatchPreviewChange}
+                <div
+                  id="step-panel-content"
+                  className={mobileStep === "content" ? "block" : "hidden lg:block"}
+                >
+                  {isBatchMode ? (
+                    <Suspense
+                      fallback={
+                        <section
+                          aria-busy="true"
+                          className="rounded-[14px] border-[1.5px] border-ink bg-surface p-6 font-mono text-[12px] font-bold text-ink-muted shadow-brutal-sm"
+                        >
+                          Loading Batch CSV studio…
+                        </section>
+                      }
+                    >
+                      <LazyBatchPanel
+                        style={style}
+                        setStyle={setStyle}
+                        rawText={batchRawText}
+                        onRawTextChange={setBatchRawText}
+                        sampleRowIndex={batchSampleIndex}
+                        onSampleRowIndexChange={setBatchSampleIndex}
+                        onPreviewChange={handleBatchPreviewChange}
+                      />
+                    </Suspense>
+                  ) : (
+                    <ContentForms
+                      type={type}
+                      setType={setType}
+                      forms={forms}
+                      patch={setForms}
+                      validation={validation}
+                      proMode={proMode}
                     />
-                  </Suspense>
-                ) : (
-                  <ContentForms
-                    type={type}
-                    setType={setType}
-                    forms={forms}
-                    patch={setForms}
-                    validation={validation}
+                  )}
+                </div>
+                <div
+                  id="step-panel-style"
+                  className={mobileStep === "style" ? "block" : "hidden lg:block"}
+                >
+                  <StylePanel
+                    style={style}
+                    setStyle={setStyle}
+                    mergePct={mergePct}
+                    logoWarning={logoWarning}
+                    inlaySafety={inlaySafety}
+                    inlayClamped={inlayClamped}
                     proMode={proMode}
+                    onSwitchToPro={() => switchStudioMode("pro")}
                   />
-                )}
-                <StylePanel
-                  style={style}
-                  setStyle={setStyle}
-                  mergePct={mergePct}
-                  logoWarning={logoWarning}
-                  inlaySafety={inlaySafety}
-                  inlayClamped={inlayClamped}
-                  proMode={proMode}
-                />
+                </div>
               </div>
-              <div className="min-w-0">
+              <div className={`min-w-0 ${mobileStep === "preview" ? "block" : "hidden lg:block"}`}>
                 <PreviewPanel
                   payload={activePayload}
                   matrix={activeMatrix}
@@ -1424,6 +1744,8 @@ function Workbench() {
                   onAutoFix={autoFix}
                   canUndoAutoFix={autoFixSnapshot !== null}
                   onUndoAutoFix={undoAutoFix}
+                  onDismissAutoFix={() => setAutoFixSnapshot(null)}
+                  onGoToStep1={jumpToStep1}
                   proMode={proMode}
                   substrate={substrate}
                   onSubstrateChange={setSubstrate}
@@ -1593,31 +1915,33 @@ function Workbench() {
           onRemove={removeItem}
           onClearAll={clearAll}
           onImportHistory={importHistory}
+          hasPassphrase={hasPassphrase}
+          vaultUnavailable={vaultUnavailable}
         />
       )}
 
-      {/* history privacy controls — honest about what protection means */}
-      {historyLoaded && !vaultLocked && (
+      {/* history privacy controls — hidden gracefully when private mode blocks storage */}
+      {historyLoaded && !vaultLocked && !vaultUnavailable && (
         <details className="mt-4 rounded-[12px] border-[1.5px] border-line bg-surface2/40">
-          <summary className="flex min-h-[44px] cursor-pointer select-none items-center gap-2 px-5 py-3.5 font-mono text-[10.5px] font-bold uppercase tracking-[0.12em] text-ink-muted">
+          <summary className="flex min-h-[44px] cursor-pointer select-none items-center gap-2 px-5 py-3.5 font-mono text-[11px] font-bold uppercase tracking-[0.1em] text-ink-muted">
             <Lock size={12} className="shrink-0" />
             {hasPassphrase
               ? "History is passphrase-protected on this device"
               : "Protect your history with a passphrase"}
           </summary>
           <div className="max-w-2xl px-5 pb-4">
-            <p className="text-[12px] font-medium leading-relaxed text-ink-muted">
+            <p className="text-[12.5px] font-medium leading-relaxed text-ink-muted">
               {hasPassphrase ? (
                 <>
-                  Saved builds are encrypted with your passphrase — without it they can't be read,
+                  Saved builds are locked with your passphrase — without it they can&apos;t be read,
                   on this device or any other. It cannot be recovered or reset; if you forget it,
                   the locked history is gone for good.
                 </>
               ) : (
                 <>
-                  Right now saved builds are only <em>obfuscated</em> on this device — anyone with
-                  access to this browser profile could read them. A passphrase encrypts them for
-                  real (AES-256-GCM, PBKDF2 600k). It cannot be recovered if forgotten.
+                  Right now saved builds are only stored for quick local access on this browser
+                  profile. Adding a passphrase scrambles them privately on your device with
+                  bank-grade encryption. It cannot be recovered if forgotten.
                 </>
               )}
             </p>

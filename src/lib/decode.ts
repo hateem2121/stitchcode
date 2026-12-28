@@ -134,26 +134,39 @@ function invert(image: ImageData): ImageData {
   return new ImageData(out, image.width, image.height);
 }
 
-async function runDetect(backend: DetectorBackend, image: ImageData): Promise<string | null> {
+export interface DecodeQROptions {
+  /** When false, skip inverted-polarity retry so light-on-dark codes don't falsely pass standard phone scan checks. Defaults to true. */
+  allowInvert?: boolean;
+}
+
+async function runDetect(
+  backend: DetectorBackend,
+  image: ImageData,
+  allowInvert = true,
+): Promise<string | null> {
   const found = await backend.detector.detect(image);
   if (found.length > 0) return found[0].rawValue;
-  if (backend.handlesInvertInternally) return null;
+  if (!allowInvert || backend.handlesInvertInternally) return null;
   const inverted = await backend.detector.detect(invert(image));
   if (inverted.length > 0) return inverted[0].rawValue;
   return null;
 }
 
-export async function decodeQR(image: ImageData): Promise<string | null> {
+export async function decodeQR(
+  image: ImageData,
+  opts?: DecodeQROptions,
+): Promise<string | null> {
+  const allowInvert = opts?.allowInvert ?? true;
   const backend = await getDetector();
   try {
-    return await runDetect(backend, image);
+    return await runDetect(backend, image, allowInvert);
   } catch (err) {
     // If native BarcodeDetector fails at runtime, seamlessly fall back to local ZXing-WASM
     if (backend.isNative) {
       try {
         const fallback = await getPonyfillDetector();
         detectorPromise = Promise.resolve(fallback);
-        return await runDetect(fallback, image);
+        return await runDetect(fallback, image, allowInvert);
       } catch (fallbackErr) {
         if (fallbackErr instanceof DecodeUnavailableError) throw fallbackErr;
         throw new DecodeUnavailableError("QR decoder failed during scan", { cause: fallbackErr });

@@ -4,10 +4,9 @@ import userEvent from "@testing-library/user-event";
 import App from "./App";
 import { openVault, vaultSet, __resetVaultForTests } from "./lib/crypto";
 import * as historyMod from "./lib/history";
-import { DEFAULT_FORMS } from "./lib/payloads";
+import { DEFAULT_FORMS, DEFAULT_STARTER_URL } from "./lib/payloads";
 import * as styleMod from "./lib/style";
 import { DEFAULT_STYLE } from "./lib/style";
-import { SITE_URL } from "./lib/site";
 import { Decode } from "./components/ui";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 
@@ -21,6 +20,7 @@ afterEach(() => {
 describe("App component & progressive disclosure", () => {
   beforeEach(async () => {
     window.localStorage.clear();
+    window.sessionStorage.clear();
     __resetVaultForTests();
     await new Promise<void>((resolve) => {
       const req = indexedDB.deleteDatabase("stitchcode-vault");
@@ -38,7 +38,7 @@ describe("App component & progressive disclosure", () => {
 
     // 7 everyday tabs visible
     for (const label of ["Link", "Text", "Wi-Fi", "Card", "Email", "Message", "Phone"]) {
-      expect(screen.getByText(label)).toBeInTheDocument();
+      expect(screen.getByRole("tab", { name: new RegExp(`^${label}$`, "i") })).toBeInTheDocument();
     }
 
     // Print Pro controls hidden in default Studio mode
@@ -48,8 +48,15 @@ describe("App component & progressive disclosure", () => {
     expect(screen.queryByText(/Ink spread/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Save PDF/i)).not.toBeInTheDocument();
 
-    // Initial URL defaults to canonical SITE_URL
-    expect(screen.getByPlaceholderText("your-site.com")).toHaveValue(SITE_URL);
+    // Initial URL defaults to live GitHub starter URL with visible Example badge
+    expect(screen.getByPlaceholderText("your-site.com")).toHaveValue(DEFAULT_STARTER_URL);
+    expect(screen.getByText(/Example · Edit in Step 01/i)).toBeInTheDocument();
+
+    // Wait for lazy below-the-fold sections (FAQ & Anatomy) to mount
+    await waitFor(() => {
+      expect(document.getElementById("faq-panel-0")).not.toBeNull();
+      expect(document.querySelector('#anatomy button[aria-controls="anatomy-panel-finder"]')).not.toBeNull();
+    });
 
     // Skip link & main landmark
     const skipLink = document.querySelector('a[href="#main-content"]');
@@ -189,11 +196,11 @@ describe("App component & progressive disclosure", () => {
     await user.click(screen.getByRole("tab", { name: /wi-fi/i }));
 
     // Exports are immediately disabled for invalid Wi-Fi state
-    expect(screen.getByRole("button", { name: /save image/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /save png/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /save svg/i })).toBeDisabled();
-    expect(screen.getByTitle("Copy to clipboard")).toBeDisabled();
+    expect(screen.getByTitle("Copy PNG picture to clipboard")).toBeDisabled();
     expect(screen.getByTitle("Open a ready-to-print sheet")).toBeDisabled();
-    expect(screen.getByText("fix errors to export")).toBeInTheDocument();
+    expect(screen.getByText("fix step 01")).toBeInTheDocument();
 
     const ssidInput = screen.getByLabelText("Network name (SSID)");
     const passInput = screen.getByLabelText("Password");
@@ -216,77 +223,14 @@ describe("App component & progressive disclosure", () => {
 
     expect(screen.getByPlaceholderText("your-site.com")).toHaveValue("wikipedia.org/wiki/QR_code");
     expect(screen.queryByText(/Plain HTTP/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /save image/i })).toBeEnabled();
+    expect(screen.getByRole("button", { name: /save png/i })).toBeEnabled();
   }, 15_000);
 
-  it("reacts to live prefers-reduced-motion MediaQueryList changes in Decode", () => {
-    let matches = false;
-    const listeners = new Set<(e: MediaQueryListEvent) => void>();
-    const removeEventListener = vi.fn((_event: string, cb: EventListenerOrEventListenerObject) => {
-      if (typeof cb === "function") listeners.delete(cb as (e: MediaQueryListEvent) => void);
-    });
-    window.matchMedia = vi.fn((query: string) => ({
-      get matches() {
-        return query.includes("prefers-reduced-motion") ? matches : false;
-      },
-      media: query,
-      onchange: null,
-      addEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
-        if (typeof cb === "function") listeners.add(cb as (e: MediaQueryListEvent) => void);
-      },
-      removeEventListener,
-      dispatchEvent: () => true,
-    })) as unknown as typeof window.matchMedia;
-
-    let ioCallback: IntersectionObserverCallback | null = null;
-    const originalIO = window.IntersectionObserver;
-    window.IntersectionObserver = class MockIntersectionObserver {
-      constructor(cb: IntersectionObserverCallback) {
-        ioCallback = cb;
-      }
-      observe() {}
-      unobserve() {}
-      disconnect() {}
-      takeRecords() {
-        return [];
-      }
-    } as unknown as typeof IntersectionObserver;
-
-    try {
-      const { container, unmount } = render(<Decode text="Pick, style, print." />);
-      const span = container.querySelector("span.decode-text");
-      expect(span).not.toBeNull();
-      expect(span?.textContent).toBe("Pick, style, print.");
-      expect(span?.querySelector(".sr-only")).toBeNull();
-      expect(span?.querySelector('[aria-hidden="true"]')).toBeNull();
-      expect(span).not.toHaveAttribute("data-decode");
-      expect(listeners.size).toBe(1);
-
-      act(() => {
-        ioCallback?.(
-          [{ isIntersecting: true } as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        );
-      });
-
-      expect(span).toHaveAttribute("data-decode");
-      expect(span?.getAttribute("data-decode")).not.toBe("Pick, style, print.");
-      expect(span?.textContent).toBe("Pick, style, print.");
-
-      act(() => {
-        matches = true;
-        listeners.forEach((cb) => cb({ matches: true } as MediaQueryListEvent));
-      });
-
-      expect(span).not.toHaveAttribute("data-decode");
-      expect(span?.textContent).toBe("Pick, style, print.");
-
-      unmount();
-      expect(removeEventListener).toHaveBeenCalledWith("change", expect.any(Function));
-      expect(listeners.size).toBe(0);
-    } finally {
-      window.IntersectionObserver = originalIO;
-    }
+  it("renders Decode headings cleanly without block-glyph scrambling under any motion preference", () => {
+    const { container } = render(<Decode text="Pick, style, print." />);
+    expect(container.textContent).toBe("Pick, style, print.");
+    expect(container.querySelector("[data-decode]")).toBeNull();
+    expect(container.querySelector(".sr-only")).toBeNull();
   });
 
   it("renders hero h1 immediately without reveal hiding and keeps every h2 at exact textContent", async () => {
@@ -298,16 +242,18 @@ describe("App component & progressive disclosure", () => {
     expect(h1.closest(".reveal-pending")).toBeNull();
     expect(window.getComputedStyle(h1).opacity).not.toBe("0");
 
-    const h2Texts = Array.from(container.querySelectorAll("h2")).map((el) =>
-      el.textContent?.trim(),
-    );
-    expect(h2Texts).toContain("01 · What it says");
-    expect(h2Texts).toContain("03 · Your QR code");
-    expect(h2Texts).toContain("What's inside a code?");
-    expect(h2Texts).toContain("Before you ask the internet.");
-    for (const text of h2Texts) {
-      expect(text).not.toMatch(/[█▓▒░▚▞▟]/);
-    }
+    await waitFor(() => {
+      const h2Texts = Array.from(container.querySelectorAll("h2")).map((el) =>
+        el.textContent?.trim(),
+      );
+      expect(h2Texts).toContain("01 · What it says");
+      expect(h2Texts).toContain("03 · Your QR code");
+      expect(h2Texts).toContain("What's inside a code?");
+      expect(h2Texts).toContain("Before you ask the internet.");
+      for (const text of h2Texts) {
+        expect(text).not.toMatch(/[█▓▒░▚▞▟]/);
+      }
+    });
   }, 15_000);
 
   it("catches render errors in ErrorBoundary and recovers without losing surrounding controls", () => {
@@ -391,9 +337,6 @@ describe("App component & progressive disclosure", () => {
     fireEvent.click(screen.getByRole("button", { name: /See the tips/i }));
     expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto" });
 
-    fireEvent.click(screen.getByRole("button", { name: /jump to qr preview and export/i }));
-    expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto", block: "start" });
-
     fireEvent.click(restoreBtn);
     expect(scrollSpy).toHaveBeenLastCalledWith({ behavior: "auto" });
   }, 15_000);
@@ -426,7 +369,7 @@ describe("App component & progressive disclosure", () => {
     }
   }, 15_000);
 
-  it("renders compact mobile preview bar with synced live status updates, checkerboard transparency, and jump-to-preview action", async () => {
+  it("renders sticky 3-step mobile switcher and live preview bar with synced status, light-mat transparency, and 1-tap Step 03 switch", async () => {
     const user = userEvent.setup();
     const styleMod = await import("./lib/style");
     const decodeSpy = vi
@@ -441,9 +384,12 @@ describe("App component & progressive disclosure", () => {
     const thumb = screen.getByTestId("mobile-preview-thumb");
     expect(bar).toBeInTheDocument();
     expect(bar.querySelector("svg")).not.toBeNull();
+    expect(screen.getByRole("tab", { name: /01 Content/i })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: /02 Style/i })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /03 Your QR/i })).toBeInTheDocument();
 
-    // Immediately on mount while debounced decode runs, shows warning "checking..."
-    expect(status).toHaveTextContent(/checking\.\.\./i);
+    // Immediately on mount while debounced decode runs, shows warning "checking…"
+    expect(status).toHaveTextContent(/checking/i);
     expect(status).toHaveClass("text-warn");
 
     // Once decode passes and all scan checks pass, transitions to green "ready to scan"
@@ -456,35 +402,32 @@ describe("App component & progressive disclosure", () => {
     );
     expect(decodeSpy).toHaveBeenCalled();
 
-    // Enabling Transparent paper applies bg-checkerboard to the mobile thumbnail
+    // Enabling Transparent paper applies bg-checkerboard-light to the mobile thumbnail
     expect(thumb).toHaveClass("bg-white");
-    expect(thumb).not.toHaveClass("bg-checkerboard");
     await user.click(screen.getByRole("checkbox", { name: /transparent paper/i }));
-    expect(thumb).toHaveClass("bg-checkerboard");
+    expect(thumb).toHaveClass("bg-checkerboard-light");
     expect(thumb).not.toHaveClass("bg-white");
 
-    // Low-contrast white ink on white paper immediately switches to warning "check notes"
+    // Low-contrast white ink on white paper immediately switches to danger "scan risk"
     const fgInput = screen.getByLabelText("Code colour hex value");
     fireEvent.change(fgInput, { target: { value: "#ffffff" } });
-    expect(status).toHaveTextContent(/check notes/i);
-    expect(status).toHaveClass("text-warn");
+    expect(status).toHaveTextContent(/scan risk/i);
+    expect(status).toHaveClass("text-danger");
 
-    // Clicking jump button scrolls smoothly to #preview and transfers focus
+    // Clicking "See my QR" switches immediately to Step 03 tab with zero scroll needed
     const previewEl = document.getElementById("preview");
     expect(previewEl).not.toBeNull();
     expect(previewEl).toHaveAttribute("tabindex", "-1");
     expect(previewEl).toHaveAttribute("aria-labelledby", "preview-heading");
     expect(document.getElementById("preview-heading")).toHaveTextContent("03 · Your QR code");
-    const scrollIntoView = vi.fn();
-    previewEl!.scrollIntoView = scrollIntoView;
-    await user.click(screen.getByRole("button", { name: /jump to qr preview and export/i }));
-    expect(scrollIntoView).toHaveBeenCalledTimes(1);
-    expect(document.activeElement).toBe(previewEl);
+    await user.click(screen.getByRole("button", { name: /See my QR \(Step 03 Your QR code\)/i }));
+    expect(screen.getByRole("tab", { name: /03 Your QR/i })).toHaveAttribute("aria-selected", "true");
 
-    // Switching to invalid Wi-Fi updates mobile bar status to danger "fix errors"
+    // Switch back to Step 01 and open empty untouched Wi-Fi — calm neutral "ready when you type" (never red FIX ERRORS!)
+    await user.click(screen.getByRole("tab", { name: /01 Content/i }));
     await user.click(screen.getByRole("tab", { name: /wi-fi/i }));
-    expect(status).toHaveTextContent(/fix errors/i);
-    expect(status).toHaveClass("text-danger");
+    expect(screen.getByTestId("mobile-preview-status")).toHaveTextContent(/ready when you type/i);
+    expect(screen.getByTestId("mobile-preview-status")).toHaveClass("text-ink-muted");
 
     // Switching to Batch CSV keeps the mobile preview bar mounted in sample-row proof mode
     await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
@@ -492,11 +435,6 @@ describe("App component & progressive disclosure", () => {
     const batchBar = screen.getByTestId("mobile-preview-bar");
     expect(batchBar).toBeInTheDocument();
     expect(batchBar).toHaveTextContent(/Sample row preview/i);
-    const batchJumpBtn = screen.getByRole("button", { name: /jump to live qr proof/i });
-    expect(batchJumpBtn).toBeInTheDocument();
-    await user.click(batchJumpBtn);
-    expect(scrollIntoView).toHaveBeenCalledTimes(2);
-    expect(document.activeElement).toBe(previewEl);
   }, 15_000);
 
   it("switches between Single code and Batch CSV without .reveal wrappers and positions loupe with translate3d", async () => {
@@ -581,9 +519,9 @@ describe("App component & progressive disclosure", () => {
 
     const { unmount } = render(<App />);
 
-    // Default summaries appear on every card
+    // Default summaries appear on every card (clean domain without https:// prefix)
     expect(
-      await screen.findByText("https://acme.coffee/menu", {}, { timeout: 5_000 }),
+      await screen.findByText("acme.coffee/menu", {}, { timeout: 5_000 }),
     ).toBeInTheDocument();
     expect(screen.getByText("Acme Guest Wi-Fi")).toBeInTheDocument();
     expect(screen.getByText("Alex Rivera")).toBeInTheDocument();
@@ -600,21 +538,21 @@ describe("App component & progressive disclosure", () => {
     }
 
     // Inline rename with Escape cancels without saving and restores focus to Rename button
-    await user.click(screen.getByRole("button", { name: "Rename https://acme.coffee/menu (URL)" }));
+    await user.click(screen.getByRole("button", { name: "Rename acme.coffee/menu (URL)" }));
     const escapeInput = screen.getByRole("textbox", {
-      name: "Edit name for https://acme.coffee/menu (URL)",
+      name: "Edit name for acme.coffee/menu (URL)",
     });
     await user.clear(escapeInput);
     await user.type(escapeInput, "Cancelled Name{Escape}");
-    expect(screen.getByText("https://acme.coffee/menu")).toBeInTheDocument();
+    expect(screen.getByText("acme.coffee/menu")).toBeInTheDocument();
     expect(screen.queryByText("Cancelled Name")).not.toBeInTheDocument();
     expect(document.activeElement).toBe(
-      screen.getByLabelText("Rename https://acme.coffee/menu (URL)"),
+      screen.getByLabelText("Rename acme.coffee/menu (URL)"),
     );
 
     // Inline rename with Enter commits immediately and restores focus to Rename button
-    await user.click(screen.getByLabelText("Rename https://acme.coffee/menu (URL)"));
-    const renameInput = screen.getByLabelText("Edit name for https://acme.coffee/menu (URL)");
+    await user.click(screen.getByLabelText("Rename acme.coffee/menu (URL)"));
+    const renameInput = screen.getByLabelText("Edit name for acme.coffee/menu (URL)");
     await user.clear(renameInput);
     await user.type(renameInput, "Table Menu QR{Enter}");
     expect(screen.getByText("Table Menu QR")).toBeInTheDocument();
@@ -702,13 +640,13 @@ describe("App component & progressive disclosure", () => {
 
     const { unmount } = render(<App />);
     expect(
-      await screen.findByText("https://first.example", {}, { timeout: 5_000 }),
+      await screen.findByText("first.example", {}, { timeout: 5_000 }),
     ).toBeInTheDocument();
 
     // Blur commit saves the new name without stealing focus back to the Rename button
-    await user.click(screen.getByRole("button", { name: "Rename https://first.example (URL)" }));
+    await user.click(screen.getByRole("button", { name: "Rename first.example (URL)" }));
     const blurInput = screen.getByRole("textbox", {
-      name: "Edit name for https://first.example (URL)",
+      name: "Edit name for first.example (URL)",
     });
     await user.clear(blurInput);
     await user.type(blurInput, "Blur Renamed");
@@ -722,18 +660,18 @@ describe("App component & progressive disclosure", () => {
     await user.click(screen.getByRole("button", { name: "Delete Blur Renamed (URL)" }));
     expect(screen.queryByText("Blur Renamed")).not.toBeInTheDocument();
     expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Delete https://second.example (URL)" }),
+      screen.getByRole("button", { name: "Delete second.example (URL)" }),
     );
 
     // Deleting the last card moves focus to the previous card's Delete button
-    await user.click(screen.getByRole("button", { name: "Delete https://third.example (URL)" }));
-    expect(screen.queryByText("https://third.example")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Delete third.example (URL)" }));
+    expect(screen.queryByText("third.example")).not.toBeInTheDocument();
     expect(document.activeElement).toBe(
-      screen.getByRole("button", { name: "Delete https://second.example (URL)" }),
+      screen.getByRole("button", { name: "Delete second.example (URL)" }),
     );
 
     // Deleting the sole remaining card moves focus to the empty-state container
-    await user.click(screen.getByRole("button", { name: "Delete https://second.example (URL)" }));
+    await user.click(screen.getByRole("button", { name: "Delete second.example (URL)" }));
     const emptyStateText = screen.getByText(/Your builds will land here/i);
     const emptyStateContainer = emptyStateText.closest("[tabindex='-1']");
     expect(emptyStateContainer).not.toBeNull();
@@ -766,7 +704,7 @@ describe("App component & progressive disclosure", () => {
 
     render(<App />);
     expect(
-      await screen.findByText("https://clear-one.example", {}, { timeout: 5_000 }),
+      await screen.findByText("clear-one.example", {}, { timeout: 5_000 }),
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Clear all/i }));
     const clearedEmptyContainer = screen
@@ -859,190 +797,28 @@ describe("App component & progressive disclosure", () => {
     });
     await user.click(screen.getByRole("button", { name: "Next sample row" }));
     expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent("Row 2 of 2 · SN0002");
-    expect(screen.getByText(/Fix row 2 \(SN0002\) to generate this code/i)).toBeInTheDocument();
+    expect(screen.getByText(/Fix row 2 \(SN0002\) to build this code/i)).toBeInTheDocument();
     expect(screen.getByText(/valid calendar date/i)).toBeInTheDocument();
-    expect(screen.getByTestId("mobile-preview-status")).toHaveTextContent(/fix errors/i);
+    expect(screen.getByTestId("mobile-preview-status")).toHaveTextContent(/fix step 01/i);
   }, 20_000);
 
-  it("hides MobilePreviewBar when #preview intersects, blurs focused descendant, restores on leave, and gates transition on reduced motion", async () => {
-    let matches = false;
-    const listeners = new Set<(e: MediaQueryListEvent) => void>();
-    window.matchMedia = vi.fn((query: string) => ({
-      get matches() {
-        return query.includes("prefers-reduced-motion") ? matches : false;
-      },
-      media: query,
-      onchange: null,
-      addListener: vi.fn(),
-      removeListener: vi.fn(),
-      addEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
-        if (typeof cb === "function") listeners.add(cb as (e: MediaQueryListEvent) => void);
-      },
-      removeEventListener: (_event: string, cb: EventListenerOrEventListenerObject) => {
-        if (typeof cb === "function") listeners.delete(cb as (e: MediaQueryListEvent) => void);
-      },
-      dispatchEvent: () => true,
-    })) as unknown as typeof window.matchMedia;
+  it("keeps MobilePreviewBar 3-step tabs accessible across steps and collapses secondary strip when viewing Step 03", async () => {
+    const user = userEvent.setup();
+    render(<App />);
+    await act(async () => {});
 
-    const observed: Array<{
-      target: Element;
-      cb: IntersectionObserverCallback;
-      options?: IntersectionObserverInit;
-      disconnect: ReturnType<typeof vi.fn>;
-    }> = [];
-    const originalIO = window.IntersectionObserver;
-    window.IntersectionObserver = class MockIntersectionObserver {
-      private cb: IntersectionObserverCallback;
-      private options?: IntersectionObserverInit;
-      disconnect = vi.fn();
-      constructor(cb: IntersectionObserverCallback, options?: IntersectionObserverInit) {
-        this.cb = cb;
-        this.options = options;
-      }
-      observe(target: Element) {
-        observed.push({ target, cb: this.cb, options: this.options, disconnect: this.disconnect });
-      }
-      unobserve() {}
-      takeRecords() {
-        return [];
-      }
-    } as unknown as typeof IntersectionObserver;
+    const bar = screen.getByTestId("mobile-preview-bar");
+    expect(bar).toBeInTheDocument();
+    expect(screen.getByTestId("mobile-preview-thumb")).toBeInTheDocument();
 
-    try {
-      const { unmount } = render(<App />);
-      await act(async () => {});
+    // Selecting "03 Your QR" tab hides the compact live preview strip while keeping 3-step tabs visible
+    await user.click(screen.getByRole("tab", { name: /03 Your QR/i }));
+    expect(screen.queryByTestId("mobile-preview-thumb")).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: /03 Your QR/i })).toHaveAttribute("aria-selected", "true");
 
-      const previewEl = document.getElementById("preview");
-      expect(previewEl).not.toBeNull();
-      expect(previewEl).toHaveAttribute("tabindex", "-1");
-      expect(previewEl).toHaveAttribute("aria-labelledby", "preview-heading");
-      expect(previewEl).toHaveClass("scroll-mt-[76px]", "lg:scroll-mt-24");
-
-      const previewObs = observed.find((entry) => entry.target === previewEl);
-      expect(previewObs).toBeDefined();
-      expect(previewObs?.options?.rootMargin).toBe("-61px 0px 0px 0px");
-
-      const bar = screen.getByTestId("mobile-preview-bar");
-      const jumpBtn = screen.getByRole("button", { name: /jump to qr preview and export/i });
-
-      // Initially visible and animated
-      expect(bar).toHaveClass("opacity-100", "visible", "transition-[opacity,transform,visibility]");
-      expect(bar).not.toHaveAttribute("aria-hidden", "true");
-      expect(bar).not.toHaveAttribute("inert");
-
-      // Focus button inside bar before #preview enters viewport
-      jumpBtn.focus();
-      expect(document.activeElement).toBe(jumpBtn);
-
-      act(() => {
-        previewObs!.cb(
-          [{ isIntersecting: true, target: previewEl! } as unknown as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        );
-      });
-
-      expect(bar).toHaveClass("opacity-0", "-translate-y-2", "invisible", "pointer-events-none");
-      expect(bar).toHaveAttribute("aria-hidden", "true");
-      expect(bar).toHaveAttribute("inert");
-      expect(bar.contains(document.activeElement)).toBe(false);
-
-      // Returns when user scrolls back above #preview
-      act(() => {
-        previewObs!.cb(
-          [{ isIntersecting: false, target: previewEl! } as unknown as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        );
-      });
-
-      expect(bar).toHaveClass("opacity-100", "translate-y-0", "visible");
-      expect(bar).not.toHaveClass("opacity-0");
-      expect(bar).not.toHaveClass("invisible");
-      expect(bar).not.toHaveClass("pointer-events-none");
-      expect(bar).not.toHaveAttribute("aria-hidden", "true");
-      expect(bar).not.toHaveAttribute("inert");
-
-      // Activating Single mode jump button moves focus to #preview and preserves it when bar becomes inert
-      const scrollIntoView = vi.fn();
-      previewEl!.scrollIntoView = scrollIntoView;
-      fireEvent.click(jumpBtn);
-      expect(scrollIntoView).toHaveBeenCalledTimes(1);
-      expect(document.activeElement).toBe(previewEl);
-
-      act(() => {
-        previewObs!.cb(
-          [{ isIntersecting: true, target: previewEl! } as unknown as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        );
-      });
-
-      expect(bar).toHaveAttribute("aria-hidden", "true");
-      expect(bar).toHaveAttribute("inert");
-      expect(document.activeElement).toBe(previewEl);
-
-      act(() => {
-        previewObs!.cb(
-          [{ isIntersecting: false, target: previewEl! } as unknown as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        );
-      });
-
-      // Activating Batch CSV mode jump button also moves focus to #preview and preserves it when bar becomes inert
-      fireEvent.click(screen.getByRole("radio", { name: /Print Pro/i }));
-      fireEvent.click(screen.getByRole("radio", { name: /Batch CSV/i }));
-      const batchBar = screen.getByTestId("mobile-preview-bar");
-      const batchJumpBtn = screen.getByRole("button", { name: /jump to live qr proof/i });
-      fireEvent.click(batchJumpBtn);
-      expect(scrollIntoView).toHaveBeenCalledTimes(2);
-      expect(document.activeElement).toBe(previewEl);
-
-      const latestObs = observed.filter((entry) => entry.target === previewEl).at(-1);
-      expect(latestObs).toBeDefined();
-      act(() => {
-        latestObs!.cb(
-          [{ isIntersecting: true, target: previewEl! } as unknown as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        );
-      });
-
-      expect(batchBar).toHaveAttribute("aria-hidden", "true");
-      expect(batchBar).toHaveAttribute("inert");
-      expect(document.activeElement).toBe(previewEl);
-
-      act(() => {
-        latestObs!.cb(
-          [{ isIntersecting: false, target: previewEl! } as unknown as IntersectionObserverEntry],
-          {} as IntersectionObserver,
-        );
-      });
-
-      // Reduced motion disables transition classes
-      act(() => {
-        matches = true;
-        listeners.forEach((cb) => cb({ matches: true } as MediaQueryListEvent));
-      });
-      expect(batchBar).not.toHaveClass("transition-[opacity,transform,visibility]");
-
-      unmount();
-      expect(previewObs!.disconnect).toHaveBeenCalled();
-    } finally {
-      window.IntersectionObserver = originalIO;
-    }
-  }, 15_000);
-
-  it("keeps MobilePreviewBar visible when IntersectionObserver is unavailable", async () => {
-    const originalIO = window.IntersectionObserver;
-    window.IntersectionObserver = undefined as unknown as typeof IntersectionObserver;
-    try {
-      render(<App />);
-      await act(async () => {});
-
-      const bar = screen.getByTestId("mobile-preview-bar");
-      expect(bar).toHaveClass("opacity-100", "visible");
-      expect(bar).not.toHaveAttribute("aria-hidden", "true");
-      expect(bar).not.toHaveAttribute("inert");
-    } finally {
-      window.IntersectionObserver = originalIO;
-    }
+    // Switching back to "01 Content" brings back the live mini preview strip
+    await user.click(screen.getByRole("tab", { name: /01 Content/i }));
+    expect(screen.getByTestId("mobile-preview-thumb")).toBeInTheDocument();
   }, 15_000);
 
   it("preserves Batch CSV data across Batch <-> Single view switches and renders WYSIWYG dark background on Swap colours", async () => {
@@ -1069,5 +845,36 @@ describe("App component & progressive disclosure", () => {
 
     await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
     expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent("Row 1 of 3 · TEE-BLK-S");
+  }, 15_000);
+
+  it("flushes debounced typing on fast Undo (<350ms), restores active draft from sessionStorage, and imports share_target URLs cleanly", async () => {
+    const user = userEvent.setup();
+
+    // 1. Share target query param imports URL into Step 01 and scrubs URL bar
+    window.history.replaceState(null, "", "/?url=https%3A%2F%2Fshared.example%2Ftag");
+    const first = render(<App />);
+    await act(async () => {});
+    const input = screen.getByPlaceholderText("your-site.com") as HTMLInputElement;
+    expect(input.value).toBe("https://shared.example/tag");
+    expect(window.location.search).toBe("");
+
+    // 2. Fast typing followed immediately (<350ms) by Undo restores previous URL
+    await user.clear(input);
+    await user.type(input, "https://fast-edit.example");
+    const undoBtn = screen.getByRole("button", { name: /Undo last change/i });
+    expect(undoBtn).not.toBeDisabled();
+    await user.click(undoBtn);
+    expect(input.value).toBe("https://shared.example/tag");
+
+    // 3. Re-typing saves draft into sessionStorage so a fresh mount restores it
+    await user.clear(input);
+    await user.type(input, "https://draft-survived-reload.example");
+    first.unmount();
+
+    render(<App />);
+    await act(async () => {});
+    const restoredInput = screen.getByPlaceholderText("your-site.com") as HTMLInputElement;
+    expect(restoredInput.value).toBe("https://draft-survived-reload.example");
+    sessionStorage.clear();
   }, 15_000);
 });

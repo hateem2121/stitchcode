@@ -673,7 +673,7 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     expect(screen.getByRole("radio", { name: "Print Pro" })).toHaveAttribute("aria-checked", "false");
 
     // Hero stat displays 8 ways to share
-    const waysLabel = screen.getByText("ways to share");
+    const waysLabel = screen.getByText(/ways to share/i);
     expect(waysLabel.parentElement).toHaveTextContent("8");
 
     // Crawlable Print Pro capability summary is rendered in default Studio mode
@@ -917,7 +917,7 @@ describe("SEO structured data, sitemap, and AI manifests", () => {
     // Desktop and mobile primary navigation share PRIMARY_NAV_LINKS
     const desktopNav = screen.getByRole("navigation", { name: "Primary" });
     const mobileNav = screen.getByRole("navigation", { name: "Primary mobile" });
-    expect(mobileNav.className).toContain("md:hidden");
+    expect(mobileNav.className).toContain("lg:hidden");
     for (const { label, href } of PRIMARY_NAV_LINKS) {
       expect(within(desktopNav).getByRole("link", { name: label })).toHaveAttribute("href", href);
       expect(within(mobileNav).getByRole("link", { name: label })).toHaveAttribute("href", href);

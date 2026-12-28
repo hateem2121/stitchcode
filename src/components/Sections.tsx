@@ -220,7 +220,7 @@ export function Anatomy() {
         id: "timing",
         name: "Counting line",
         body: "The dotted line running between the corner squares. It lets the camera count the squares and measure the whole grid, row by row.",
-        dot: { x: p(3 + size / 2), y: p(9.5) },
+        dot: { x: p(3 + size * 0.48), y: p(11.5) },
         region: { left: p(11), top: p(9), w: p(size - 16), h: p(1) },
       },
       {
@@ -255,7 +255,7 @@ export function Anatomy() {
         id: "quiet",
         name: "Clear border",
         body: "The empty space around the code — at least four squares wide. It shows the camera exactly where the code begins and ends. Crowding it is the #1 reason codes fail.",
-        dot: { x: 0.5, y: p(2.2) },
+        dot: { x: 0.78, y: p(1.8) },
         ring: true,
       },
     ];
@@ -327,7 +327,7 @@ export function Anatomy() {
                     onClick={() => setActive(pt.id)}
                     aria-pressed={on}
                     aria-label={`${idx + 1}. ${pt.name}`}
-                    className={`absolute z-10 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border-2 font-mono text-[10px] font-black transition-[transform,color,background-color,border-color,box-shadow] duration-200 ${
+                    className={`absolute z-10 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border-2 font-mono text-[11px] font-black transition-[transform,color,background-color,border-color,box-shadow] duration-200 ${
                       on
                         ? "scale-125 border-white bg-accent text-accent-ink shadow-[0_0_0_2px_#141412]"
                         : "border-white bg-[#141412] text-white shadow-[0_1px_4px_rgba(0,0,0,0.45)] hover:scale-115 hover:bg-accent2"

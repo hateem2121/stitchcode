@@ -6,6 +6,7 @@
 import type { BatchFormat } from "./capabilities";
 import {
   buildGs1DigitalLink,
+  hasDangerousUriScheme,
   sanitizeText,
   validateGs1Fields,
 } from "./payloads";
@@ -124,6 +125,9 @@ export function resolveRowPayload(
 
   const raw = sanitizeText(row[mapping.payloadCol] ?? "").trim();
   if (!raw) return { ok: false, error: "Empty payload cell" };
+  if (hasDangerousUriScheme(raw)) {
+    return { ok: false, error: "Unsafe link scheme blocked (javascript/vbscript/html data URI)" };
+  }
   return { ok: true, payload: raw };
 }
 

@@ -39,6 +39,7 @@ export function StylePanel({
   inlaySafety,
   inlayClamped,
   proMode = false,
+  onSwitchToPro,
 }: {
   style: StyleState;
   setStyle: (fn: (s: StyleState) => StyleState) => void;
@@ -52,6 +53,8 @@ export function StylePanel({
   inlayClamped?: boolean;
   /** reveals Print Pro frame & ISO 15415:2024 dot-gain controls */
   proMode?: boolean;
+  /** lets Studio users jump straight to Print Pro if a Print Pro frame/dot-gain is active */
+  onSwitchToPro?: () => void;
 }) {
   const toast = useToast();
   const fileRef = useRef<HTMLInputElement>(null);
@@ -151,9 +154,9 @@ export function StylePanel({
                     onClick: () => setStyle(() => prev),
                   });
                 }}
-                className="inline-flex min-h-[28px] cursor-pointer items-center gap-1 rounded-full border border-line bg-surface px-2.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
+                className="inline-flex min-h-[44px] cursor-pointer items-center gap-1 rounded-full border border-line bg-surface px-3 py-1 font-mono text-[11.5px] font-bold uppercase tracking-[0.05em] text-ink-dim transition-colors hover:border-ink hover:text-ink lg:min-h-[30px] lg:px-2.5 lg:text-[11px]"
               >
-                <RotateCcw size={11} aria-hidden="true" /> Reset style
+                <RotateCcw size={12} aria-hidden="true" /> Reset style
               </button>
             )}
             <Tele tone="accent">
@@ -177,12 +180,12 @@ export function StylePanel({
           <button
             type="button"
             onClick={() => patch({ fg: style.bg, bg: style.fg, transparentBg: false })}
-            className="inline-flex min-h-[30px] cursor-pointer items-center gap-1.5 rounded-full border border-line px-3 py-1 text-[11px] font-extrabold uppercase tracking-[0.06em] text-ink-dim transition-colors hover:border-ink hover:text-ink"
+            className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border border-line px-3.5 py-1.5 text-[12px] font-extrabold uppercase tracking-[0.05em] text-ink-dim transition-colors hover:border-ink hover:text-ink lg:min-h-[32px] lg:text-[11.5px]"
           >
-            <ArrowDownUp size={12} aria-hidden="true" /> Swap colours
+            <ArrowDownUp size={13} aria-hidden="true" /> Swap colours
           </button>
           <div className="flex items-center gap-1.5">
-            <label className="flex min-h-[30px] cursor-pointer items-center gap-2 text-[11.5px] font-bold text-ink-dim">
+            <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-[12px] font-bold text-ink-dim lg:min-h-[32px]">
               <input
                 id="style-transparent-paper"
                 name="transparentPaper"
@@ -195,7 +198,7 @@ export function StylePanel({
             </label>
             <Tip
               label="Transparent paper"
-              text="Exports without a solid background rectangle (true hollow finders + clear quiet zone) — ideal for printing on coloured fabrics, stickers, or hangtags."
+              text="Removes the solid white box behind your QR code so it sits directly on coloured paper, stickers, or hangtags. Avoid dark surfaces unless you use bright ink."
             />
           </div>
         </div>
@@ -213,7 +216,7 @@ export function StylePanel({
                   title={p.name}
                   aria-pressed={active}
                   onClick={() => patch({ fg: p.fg, bg: p.bg })}
-                  className={`flex min-h-[30px] cursor-pointer items-center gap-1 rounded-full border-[1.5px] py-1 pl-1 pr-2.5 text-[10.5px] font-extrabold transition-[color,background-color,border-color,box-shadow] ${
+                  className={`flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-full border-[1.5px] py-1.5 pl-1.5 pr-3 text-[12px] font-extrabold transition-[color,background-color,border-color,box-shadow] lg:min-h-[32px] lg:py-1 lg:pl-1 lg:pr-2.5 lg:text-[11.5px] ${
                     active
                       ? "border-ink bg-active-bg text-active-ink shadow-brutal-accent"
                       : "border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"
@@ -339,11 +342,26 @@ export function StylePanel({
               </span>
             ) : (
               <span className="flex flex-wrap items-center gap-1.5">
-                <Pill variant="ghost" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => applyLogo(SAMPLE_LOGO_URL, "Added a sample picture")}>
-                  <Sparkles size={12} aria-hidden="true" /> Try a sample
+                <Pill
+                  variant="ghost"
+                  className="min-h-[44px] px-3.5! py-1.5! text-[11.5px]! lg:min-h-[32px]"
+                  onClick={() => {
+                    patch({
+                      logo: SAMPLE_LOGO_URL,
+                      logoMode: "stitch",
+                      logoScale: 0.48,
+                      logoBrightness: 1.1,
+                      logoContrast: 1.45,
+                      logoFade: 0.15,
+                      logoEdge: "crisp",
+                    });
+                    toast("success", "Added a sample picture — tuned to stand out cleanly");
+                  }}
+                >
+                  <Sparkles size={13} aria-hidden="true" /> Try a sample
                 </Pill>
-                <Pill variant="dark" className="px-3.5! py-1.5! text-[10.5px]!" onClick={() => fileRef.current?.click()}>
-                  <Upload size={12} aria-hidden="true" /> Upload
+                <Pill variant="dark" className="min-h-[44px] px-3.5! py-1.5! text-[11.5px]! lg:min-h-[32px]" onClick={() => fileRef.current?.click()}>
+                  <Upload size={13} aria-hidden="true" /> Upload
                 </Pill>
               </span>
             )}
@@ -372,13 +390,19 @@ export function StylePanel({
                   className="bg-checkerboard-sm h-11 w-11 shrink-0 rounded-[8px] border-[1.5px] border-ink object-contain p-0.5"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[11.5px] font-extrabold text-ink">
-                    {style.logoMode === "stitch" ? "Stitched behind lattice (3× halftone)" : "Inlaid into data modules"}
-                  </p>
-                  <p className="text-[10.5px] font-medium text-ink-muted">
+                  <p className="text-[12px] font-extrabold text-ink">
                     {style.logoMode === "stitch"
-                      ? "100% full-bleed safe · ISO finders protected"
-                      : "Auto-clamped to Reed-Solomon block budget"}
+                      ? proMode
+                        ? "Stitched behind lattice (3× halftone)"
+                        : "Blended softly behind the squares"
+                      : proMode
+                        ? "Inlaid into data modules"
+                        : "Cut neatly into the center"}
+                  </p>
+                  <p className="text-[11.5px] font-medium text-ink-muted">
+                    {style.logoMode === "stitch"
+                      ? "Corner targets protected — scans reliably"
+                      : "Size auto-capped so your code still scans"}
                   </p>
                 </div>
               </div>
@@ -429,7 +453,7 @@ export function StylePanel({
                       type="button"
                       onClick={() => patch({ logoScale: p / 100 })}
                       aria-pressed={Math.round(style.logoScale * 100) === p}
-                      className={`min-h-[28px] cursor-pointer rounded-full border-[1.5px] px-2.5 py-1 font-mono text-micro font-bold transition-[color,background-color,border-color,box-shadow] ${
+                      className={`min-h-[44px] cursor-pointer rounded-full border-[1.5px] px-3 py-1 font-mono text-[11.5px] font-bold transition-[color,background-color,border-color,box-shadow] lg:min-h-[30px] lg:px-2.5 lg:text-[11px] ${
                         Math.round(style.logoScale * 100) === p
                           ? "border-ink bg-active-bg text-active-ink shadow-brutal-accent"
                           : "border-line text-ink-muted hover:border-ink hover:text-ink"
@@ -533,13 +557,56 @@ export function StylePanel({
           )}
         </div>
 
+        {/* Notice in Studio mode if Print Pro frame or dot-gain is still active (never trap users!) */}
+        {!proMode && (style.frameStyle !== "none" || style.dotGain > 0) && (
+          <div
+            role="note"
+            data-testid="studio-pro-settings-notice"
+            className="mt-5 flex flex-wrap items-center justify-between gap-2 rounded-[12px] border-[1.5px] border-warn/45 bg-warn/10 px-3.5 py-2.5 text-[12px] font-bold text-ink"
+          >
+            <span>
+              Print Pro{" "}
+              {style.frameStyle !== "none" && style.dotGain > 0
+                ? `"${style.frameText || "SCAN ME"}" frame & ink-spread`
+                : style.frameStyle !== "none"
+                  ? `"${style.frameText || "SCAN ME"}" frame`
+                  : "ink-spread adjustment"}{" "}
+              is active on this code.
+            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  patch({ frameStyle: "none", dotGain: 0 });
+                  toast("info", "Removed Print Pro frame & ink settings");
+                }}
+                className="inline-flex min-h-[44px] cursor-pointer items-center rounded-full border border-ink bg-surface px-3 py-1 text-[11.5px] font-extrabold text-ink hover:bg-surface2 lg:min-h-[30px]"
+              >
+                Remove
+              </button>
+              {onSwitchToPro && (
+                <button
+                  type="button"
+                  onClick={onSwitchToPro}
+                  className="inline-flex min-h-[44px] cursor-pointer items-center rounded-full border border-ink bg-active-bg px-3 py-1 text-[11.5px] font-extrabold text-active-ink lg:min-h-[30px]"
+                >
+                  Edit in Print Pro
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {/* Print Pro: CTA frame & ISO/IEC 15415:2024 dot-gain compensation */}
         {proMode && (
           <div className="mt-5 space-y-4 rounded-[12px] border-[1.5px] border-ink/25 bg-surface2/55 p-3.5">
             <div>
               <span id={frameStyleId} className="mb-1.5 flex items-center gap-1.5 text-[12px] font-bold text-ink-dim">
                 Frame & caption
-                <Tip text="Adds a call-to-action strip strictly outside the 4-module quiet zone so scanning is never affected." />
+                <Tip
+                  label="Frame & caption"
+                  text="Adds a call-to-action strip strictly outside the 4-square blank border so scanning is never affected."
+                />
               </span>
               <Seg<FrameStyle>
                 aria-labelledby={frameStyleId}
@@ -616,7 +683,7 @@ export function StylePanel({
                               type="button"
                               onClick={() => patch({ frameColor: null })}
                               title="Match code foreground colour"
-                              className="min-h-[24px] cursor-pointer rounded-full border border-line bg-surface px-2 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.08em] text-ink-dim hover:border-ink hover:text-ink"
+                              className="min-h-[36px] cursor-pointer rounded-full border border-line bg-surface px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-[0.06em] text-ink-dim hover:border-ink hover:text-ink lg:min-h-[26px]"
                             >
                               Match code
                             </button>
@@ -633,7 +700,7 @@ export function StylePanel({
                             aria-pressed={isAutoCaption}
                             onClick={() => patch({ frameTextColor: null })}
                             title="Automatically pick high-contrast caption ink"
-                            className={`min-h-[24px] cursor-pointer rounded-full px-2.5 py-0.5 font-mono text-[9.5px] font-bold uppercase tracking-[0.08em] transition-colors ${
+                            className={`min-h-[36px] cursor-pointer rounded-full px-2.5 py-0.5 font-mono text-[11px] font-bold uppercase tracking-[0.06em] transition-colors lg:min-h-[26px] ${
                               isAutoCaption
                                 ? "bg-active-bg text-active-ink"
                                 : "border border-line bg-surface text-ink-dim hover:border-ink hover:text-ink"

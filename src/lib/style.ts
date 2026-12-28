@@ -2,6 +2,7 @@ import {
   createMatrix,
   logoRegionModules,
   logoToGrid,
+  luminance,
   renderCanvas,
   renderSVG,
   type ECLevel,
@@ -240,6 +241,8 @@ export interface VerifyQRCanvasDecodeOptions {
   px: number;
   /** Background colour used when `renderOpts.bg === "transparent"`. */
   fallbackBg: string;
+  /** When false, reject inverted light-on-dark polarity so standard phone scan checks stay honest. */
+  allowInvert?: boolean;
 }
 
 /**
@@ -252,17 +255,20 @@ export async function verifyQRCanvasDecode(
   matrix: QRMatrix,
   renderOpts: QRRenderOptions,
   expectedPayload: string,
-  { px, fallbackBg }: VerifyQRCanvasDecodeOptions,
+  { px, fallbackBg, allowInvert = true }: VerifyQRCanvasDecodeOptions,
 ): Promise<DecodeVerificationResult> {
   try {
     const scanOpts =
       renderOpts.bg === "transparent" ? { ...renderOpts, bg: fallbackBg } : renderOpts;
+    if (!allowInvert && luminance(scanOpts.fg) >= luminance(scanOpts.bg)) {
+      return { status: "fail" };
+    }
     const canvas = await renderCanvas(matrix, scanOpts, px, { willReadFrequently: true });
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     if (!ctx) return { status: "error" };
     const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const t0 = performance.now();
-    const decoded = await decodeQR(imageData);
+    const decoded = await decodeQR(imageData, { allowInvert });
     return decoded === expectedPayload
       ? { status: "pass", ms: Math.max(1, Math.round(performance.now() - t0)) }
       : { status: "fail" };

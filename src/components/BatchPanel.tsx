@@ -8,8 +8,8 @@ import {
   CircleCheck,
   TriangleAlert,
   Archive,
-  FolderOutput,
 } from "lucide-react";
+import { csvCell } from "../lib/batchShared";
 import {
   BATCH_MAX_ROWS,
   autoDetectBatchMapping,
@@ -209,7 +209,16 @@ export function BatchPanel({
       setFilenameCol("0");
       setCaptionCol("2");
     }
-    toast("success", "Loaded 3-row demo CSV");
+    if (setStyle && style.frameStyle === "none") {
+      const prevFrame = style.frameStyle;
+      setStyle((s) => ({ ...s, frameStyle: "bottom" }));
+      toast("success", "Loaded 3-row demo CSV & turned on Bottom frame for captions", {
+        label: "Undo frame",
+        onClick: () => setStyle((s) => ({ ...s, frameStyle: prevFrame })),
+      });
+    } else {
+      toast("success", "Loaded 3-row demo CSV");
+    }
   };
 
   const downloadSampleCsv = () => {
@@ -304,11 +313,6 @@ export function BatchPanel({
     }
   };
 
-  /* Progressive enhancement: File System Access API folder export on Chromium */
-  const supportsDirectoryPicker =
-    typeof window !== "undefined" &&
-    typeof (window as unknown as { showDirectoryPicker?: unknown }).showDirectoryPicker === "function";
-
   const exportFailedRowsCsv = () => {
     if (!results) return;
     const failed = results.filter((r) => r.status !== "ok" || r.decoded === "fail");
@@ -317,10 +321,10 @@ export function BatchPanel({
       "row,filename,payload,error",
       ...failed.map((r) =>
         [
-          r.index,
-          `"${r.filename.replace(/"/g, '""')}"`,
-          `"${r.payload.replace(/"/g, '""')}"`,
-          `"${(r.error ?? "scan verification failed").replace(/"/g, '""')}"`,
+          String(r.index),
+          csvCell(r.filename),
+          csvCell(r.payload),
+          csvCell(r.error ?? "scan verification failed"),
         ].join(","),
       ),
     ];
@@ -454,23 +458,31 @@ export function BatchPanel({
           </p>
         )}
 
-        {/* Interactive parsed preview table — click any row to inspect live in Card 03 */}
+        {/* Interactive parsed preview table — mouse & keyboard accessible */}
         {parsed.rows.length > 0 && (
           <div className="mt-3 overflow-hidden rounded-[10px] border border-line bg-surface">
-            <div className="flex items-center justify-between border-b border-line bg-surface2/55 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.08em] text-ink-muted">
-              <span>Preview rows (click to proof in Card 03)</span>
-              <span>Showing {Math.min(5, parsed.rows.length)} of {parsed.rows.length}</span>
+            <div className="flex flex-wrap items-center justify-between gap-1 border-b border-line bg-surface2/55 px-3 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.06em] text-ink-muted">
+              <span>Preview rows (click or press Enter to proof in Card 03)</span>
+              <span>
+                Showing {Math.min(5, parsed.rows.length)} of {parsed.rows.length}
+                {parsed.headers.length > 5 ? ` · +${parsed.headers.length - 5} more cols` : ""}
+              </span>
             </div>
             <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-left font-mono text-[11px]">
+              <table className="w-full border-collapse text-left font-mono text-[11.5px]">
                 <thead>
-                  <tr className="border-b border-line-soft bg-surface2/30 text-[10px] uppercase text-ink-muted">
-                    <th className="px-2.5 py-1">#</th>
+                  <tr className="border-b border-line-soft bg-surface2/30 text-[11px] uppercase text-ink-muted">
+                    <th className="px-2.5 py-1.5">#</th>
                     {parsed.headers.slice(0, 5).map((h, i) => (
-                      <th key={i} className="max-w-[140px] truncate px-2.5 py-1">
+                      <th key={i} className="max-w-[140px] truncate px-2.5 py-1.5">
                         {h}
                       </th>
                     ))}
+                    {parsed.headers.length > 5 && (
+                      <th className="whitespace-nowrap px-2.5 py-1.5 text-accent2">
+                        +{parsed.headers.length - 5} more
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-line-soft">
@@ -479,19 +491,45 @@ export function BatchPanel({
                     return (
                       <tr
                         key={rIdx}
+                        tabIndex={0}
+                        aria-selected={selected}
                         onClick={() => onSampleRowIndexChange?.(rIdx)}
-                        className={`cursor-pointer transition-colors ${
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onSampleRowIndexChange?.(rIdx);
+                          }
+                        }}
+                        className={`cursor-pointer transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-accent2 ${
                           selected
                             ? "bg-accent/15 font-bold text-ink"
                             : "text-ink-dim hover:bg-surface2/60"
                         }`}
                       >
-                        <td className="px-2.5 py-1 text-ink-muted">{rIdx + 1}</td>
+                        <td className="px-2.5 py-2 text-ink-muted">
+                          <button
+                            type="button"
+                            tabIndex={-1}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onSampleRowIndexChange?.(rIdx);
+                            }}
+                            aria-label={`Proof row ${rIdx + 1} in Card 03`}
+                            className="cursor-pointer font-mono font-bold text-inherit"
+                          >
+                            {rIdx + 1}
+                          </button>
+                        </td>
                         {r.slice(0, 5).map((cell, cIdx) => (
-                          <td key={cIdx} className="max-w-[140px] truncate px-2.5 py-1">
+                          <td key={cIdx} className="max-w-[140px] truncate px-2.5 py-2">
                             {cell || "—"}
                           </td>
                         ))}
+                        {parsed.headers.length > 5 && (
+                          <td className="max-w-[120px] truncate px-2.5 py-2 text-ink-muted">
+                            {r[5] || "—"}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}
@@ -689,6 +727,30 @@ export function BatchPanel({
               </div>
             )}
 
+            {captionCol !== "none" && style.frameStyle === "none" && (
+              <div
+                role="note"
+                data-testid="batch-caption-frame-notice"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-warn/50 bg-warn/10 px-3 py-2 text-[12px] font-bold text-ink"
+              >
+                <span>
+                  Frame is currently Off — your mapped captions won&apos;t appear on the QR codes or ZIP files until you turn a frame on.
+                </span>
+                {setStyle && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setStyle((s) => ({ ...s, frameStyle: "bottom" }));
+                      toast("success", "Turned on Bottom frame so batch captions print cleanly");
+                    }}
+                    className="inline-flex min-h-[40px] cursor-pointer items-center rounded-full border-[1.5px] border-ink bg-active-bg px-3 py-1 text-[11.5px] font-extrabold text-active-ink lg:min-h-[30px]"
+                  >
+                    Turn on Bottom frame
+                  </button>
+                )}
+              </div>
+            )}
+
             {running && (
               <div aria-live="polite" className="space-y-1">
                 <div className="flex justify-between font-mono text-[10.5px] font-bold text-ink-dim">
@@ -732,11 +794,6 @@ export function BatchPanel({
                     ? `Building ${progress.done} / ${progress.total}…`
                     : "Build & download ZIP"}
                 </Pill>
-                {supportsDirectoryPicker && parsed.rows.length > 0 && (
-                  <span className="sr-only">
-                    <FolderOutput size={12} aria-hidden="true" />
-                  </span>
-                )}
               </div>
             </div>
           </div>

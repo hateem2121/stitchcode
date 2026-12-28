@@ -314,7 +314,7 @@ describe("Shared UI primitives accessibility", () => {
 
       const shareBtn = screen.getByRole("button", { name: "Share QR code" });
       expect(shareBtn).toHaveAttribute("aria-label", "Share QR code");
-      expect(shareBtn.textContent?.trim()).toBe("Share");
+      expect(shareBtn.textContent?.trim()).toBe("Share QR Code");
       expect(shareBtn.getAttribute("aria-label")).toMatch(/^Share\b/);
       expect(shareBtn.querySelector("svg")).toHaveAttribute("aria-hidden", "true");
 

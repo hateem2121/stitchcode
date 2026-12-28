@@ -10,9 +10,8 @@ import {
   type ReactNode,
   type Ref,
 } from "react";
-import { createPortal } from "react-dom";
 import { m, AnimatePresence, type HTMLMotionProps } from "motion/react";
-import { Select as RadixSelect, Tooltip as RadixTooltip } from "radix-ui";
+import { Popover as RadixPopover, Select as RadixSelect, Tooltip as RadixTooltip } from "radix-ui";
 import { Check, ChevronDown, Info, TriangleAlert, CircleCheck, X } from "lucide-react";
 import { normalizeHexColor } from "../lib/qr";
 import { usePrefersReducedMotion } from "../lib/usePrefersReducedMotion";
@@ -33,6 +32,7 @@ export const useToast = () => useContext(ToastCtx);
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const toastsRef = useRef<Toast[]>([]);
   const idRef = useRef(0);
   const timersRef = useRef<Map<number, number>>(new Map());
 
@@ -42,7 +42,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       window.clearTimeout(timer);
       timersRef.current.delete(id);
     }
-    setToasts((t) => t.filter((x) => x.id !== id));
+    const next = toastsRef.current.filter((x) => x.id !== id);
+    toastsRef.current = next;
+    setToasts(next);
   }, []);
 
   const scheduleDismiss = useCallback(
@@ -53,7 +55,9 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         id,
         window.setTimeout(() => {
           timersRef.current.delete(id);
-          setToasts((t) => t.filter((x) => x.id !== id));
+          const next = toastsRef.current.filter((x) => x.id !== id);
+          toastsRef.current = next;
+          setToasts(next);
         }, ms),
       );
     },
@@ -62,10 +66,31 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
   const push = useCallback<ToastFn>(
     (kind, msg, action) => {
-      const id = ++idRef.current;
       const duration = kind === "error" || msg.length > 56 || action ? 5500 : 3400;
-      setToasts((t) => [...t.slice(-3), { id, kind, msg, action }]);
-      scheduleDismiss(id, duration);
+      const prev = toastsRef.current;
+      const dupIdx = prev.findIndex((item) => item.kind === kind && item.msg === msg);
+      let targetId: number;
+      let next: Toast[];
+      if (dupIdx !== -1) {
+        targetId = prev[dupIdx].id;
+        next = [...prev];
+        next[dupIdx] = { id: targetId, kind, msg, action };
+      } else {
+        targetId = ++idRef.current;
+        const kept = prev.slice(-3);
+        const dropped = prev.slice(0, Math.max(0, prev.length - 3));
+        for (const item of dropped) {
+          const oldTimer = timersRef.current.get(item.id);
+          if (oldTimer !== undefined) {
+            window.clearTimeout(oldTimer);
+            timersRef.current.delete(item.id);
+          }
+        }
+        next = [...kept, { id: targetId, kind, msg, action }];
+      }
+      toastsRef.current = next;
+      setToasts(next);
+      scheduleDismiss(targetId, duration);
     },
     [scheduleDismiss],
   );
@@ -324,7 +349,7 @@ export function Tele({
   }[tone];
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-[5px] border px-2 py-[3px] font-mono text-[10px] font-bold uppercase tracking-[0.12em] ${tones} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-[5px] border px-2 py-[3px] font-mono text-[11px] font-bold uppercase tracking-[0.1em] ${tones} ${className}`}
     >
       {children}
     </span>
@@ -332,80 +357,17 @@ export function Tele({
 }
 
 /* ------------------------------------------------------------------ */
-/* Decode title — glyphs resolve into the real text when scrolled in   */
+/* Calm section heading (no distracting block-glyph scramble flash)    */
 /* ------------------------------------------------------------------ */
-const DECODE_GLYPHS = "█▓▒░▚▞▟#*+x=";
-const scramble = (s: string) =>
-  s
-    .split("")
-    .map((ch, i) => (ch === " " ? " " : DECODE_GLYPHS[(i * 7 + 3) % DECODE_GLYPHS.length]))
-    .join("");
-
 export function Decode({
   text,
-  delay = 0,
   className = "",
 }: {
   text: string;
   delay?: number;
   className?: string;
 }) {
-  const reduced = usePrefersReducedMotion();
-  const ref = useRef<HTMLSpanElement>(null);
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-
-    const clearOverlay = () => {
-      delete el.dataset.decode;
-    };
-
-    if (reduced || typeof IntersectionObserver !== "function") {
-      clearOverlay();
-      return;
-    }
-
-    let raf = 0;
-    const io = new IntersectionObserver(
-      (entries) => {
-        if (!entries.some((e) => e.isIntersecting)) return;
-        io.disconnect();
-        el.dataset.decode = scramble(text);
-        const start = performance.now() + delay;
-        const tick = (now: number) => {
-          const t = Math.max(0, now - start);
-          const settled = Math.floor(t / 42);
-          if (settled >= text.length) {
-            clearOverlay();
-            return;
-          }
-          let s = "";
-          const phase = Math.floor(t / 50) * 3;
-          for (let i = 0; i < text.length; i++) {
-            const ch = text[i];
-            s += ch === " " ? " " : i < settled ? ch : DECODE_GLYPHS[(i * 7 + phase) % DECODE_GLYPHS.length];
-          }
-          el.dataset.decode = s;
-          raf = requestAnimationFrame(tick);
-        };
-        raf = requestAnimationFrame(tick);
-      },
-      { threshold: 0.5 },
-    );
-    io.observe(el);
-    return () => {
-      cancelAnimationFrame(raf);
-      io.disconnect();
-      clearOverlay();
-    };
-  }, [text, delay, reduced]);
-
-  return (
-    <span ref={ref} className={`decode-text${className ? ` ${className}` : ""}`}>
-      {text}
-    </span>
-  );
+  return <span className={className || undefined}>{text}</span>;
 }
 
 /* ------------------------------------------------------------------ */
@@ -473,10 +435,10 @@ export function Seg<T extends string>({
             tabIndex={active ? 0 : -1}
             title={o.title}
             onClick={() => onChange(o.value)}
-            className={`relative min-w-0 rounded-full py-1.5 font-extrabold uppercase leading-tight tracking-[0.04em] transition-colors sm:flex-1 sm:px-2 sm:text-[11.5px] sm:tracking-[0.05em] ${
+            className={`relative min-h-[40px] min-w-0 rounded-full py-2 font-extrabold uppercase leading-tight tracking-[0.04em] transition-colors sm:min-h-[34px] sm:flex-1 sm:px-2 sm:py-1.5 sm:text-[12px] sm:tracking-[0.05em] ${
               compactWrap
-                ? "flex-auto px-2 text-[10.5px]"
-                : "flex-1 px-2 text-[11px]"
+                ? "flex-auto px-2.5 text-[11.5px]"
+                : "flex-1 px-2.5 text-[12px]"
             } ${
               active ? "text-active-ink" : "text-ink-dim hover:text-ink"
             }`}
@@ -629,14 +591,14 @@ export function ColorField({
 /* ------------------------------------------------------------------ */
 const CLAMPED_INPUT_STYLES = {
   md: {
-    wrapper: "rounded-[10px] px-2.5 py-1",
+    wrapper: "min-h-[44px] rounded-[10px] px-2.5 py-1 lg:min-h-[36px]",
     input: "w-14 text-[12.5px]",
-    unit: "ml-1 text-[11px]",
+    unit: "ml-1 text-[11.5px]",
   },
   sm: {
-    wrapper: "rounded-[8px] px-2 py-0.5 min-h-[26px]",
-    input: "w-10 text-[11px]",
-    unit: "ml-0.5 text-[10px]",
+    wrapper: "min-h-[44px] rounded-[8px] px-2 py-1 lg:min-h-[30px] lg:py-0.5",
+    input: "w-11 text-[12px]",
+    unit: "ml-0.5 text-[11px]",
   },
 } as const;
 
@@ -746,170 +708,55 @@ export function SpecCell({
 }
 
 /* ------------------------------------------------------------------ */
-/* Accessible help popover / tooltip                                   */
+/* Accessible help popover (Radix Popover — full keyboard Tab/Escape   */
+/* support + flips above inputs on short phone keyboard viewports)     */
 /* ------------------------------------------------------------------ */
 function HelpPopover({ text, label }: { text: string; label?: string }) {
-  const [pinned, setPinned] = useState(false);
-  const [hovered, setHovered] = useState(false);
-  const [pos, setPos] = useState<{ top: number; left: number; placement: "bottom" | "top" }>({
-    top: 0,
-    left: 0,
-    placement: "bottom",
-  });
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
-  const closeTimer = useRef<number | null>(null);
-  const popoverId = useId();
-  const open = pinned || hovered;
-
-  const clearCloseTimer = useCallback(() => {
-    if (closeTimer.current !== null) {
-      window.clearTimeout(closeTimer.current);
-      closeTimer.current = null;
-    }
-  }, []);
-
-  const updatePos = useCallback(() => {
-    const el = triggerRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    const vw = window.visualViewport?.width ?? window.innerWidth;
-    const vh = window.visualViewport?.height ?? window.innerHeight;
-    const popWidth = Math.min(264, vw - 24);
-    const spaceBelow = vh - rect.bottom;
-    const placement: "bottom" | "top" = spaceBelow < 150 && rect.top > spaceBelow ? "top" : "bottom";
-    const rawLeft = rect.left + rect.width / 2 - popWidth / 2;
-    const left = Math.max(12, Math.min(rawLeft, vw - popWidth - 12));
-    const top = placement === "bottom" ? rect.bottom + 8 : rect.top - 8;
-    setPos({ top, left, placement });
-  }, []);
-
-  const close = useCallback(
-    (returnFocus = false) => {
-      clearCloseTimer();
-      setPinned(false);
-      setHovered(false);
-      if (returnFocus) {
-        triggerRef.current?.focus();
-      }
-    },
-    [clearCloseTimer],
-  );
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        e.preventDefault();
-        close(true);
-      }
-    };
-    const onPointerDown = (e: PointerEvent) => {
-      const target = e.target as Node | null;
-      if (
-        target &&
-        !triggerRef.current?.contains(target) &&
-        !popoverRef.current?.contains(target)
-      ) {
-        close(false);
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    document.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("scroll", updatePos, true);
-    window.addEventListener("resize", updatePos);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown);
-      document.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("scroll", updatePos, true);
-      window.removeEventListener("resize", updatePos);
-    };
-  }, [open, close, updatePos]);
-
-  useEffect(() => () => clearCloseTimer(), [clearCloseTimer]);
-
-  const onTriggerPointerEnter = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.pointerType !== "mouse") return;
-    clearCloseTimer();
-    updatePos();
-    setHovered(true);
-  };
-
-  const onTriggerPointerLeave = (e: React.PointerEvent<HTMLButtonElement>) => {
-    if (e.pointerType !== "mouse") return;
-    clearCloseTimer();
-    closeTimer.current = window.setTimeout(() => setHovered(false), 150);
-  };
-
-  const onTriggerClick = () => {
-    clearCloseTimer();
-    if (pinned) {
-      setPinned(false);
-      setHovered(false);
-    } else {
-      updatePos();
-      setPinned(true);
-    }
-  };
+  const [open, setOpen] = useState(false);
 
   return (
-    <>
-      <button
-        ref={triggerRef}
-        type="button"
-        aria-expanded={open}
-        aria-controls={popoverId}
-        aria-label={label ? `More information about ${label}` : "More information"}
-        onClick={onTriggerClick}
-        onPointerEnter={onTriggerPointerEnter}
-        onPointerLeave={onTriggerPointerLeave}
-        className={`inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-[1.5px] transition-colors ${
-          open
-            ? "border-ink bg-ink text-bg"
-            : "border-ink/40 bg-surface text-ink-dim hover:border-ink hover:bg-ink hover:text-bg"
-        }`}
-      >
-        <Info size={13} aria-hidden="true" />
-      </button>
-      {open &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <div
-            ref={popoverRef}
-            id={popoverId}
-            role="region"
-            aria-label={label ? `${label} help` : "Help information"}
-            onPointerEnter={(e) => {
-              if (e.pointerType === "mouse") clearCloseTimer();
-            }}
-            onPointerLeave={(e) => {
-              if (e.pointerType === "mouse") {
-                clearCloseTimer();
-                closeTimer.current = window.setTimeout(() => setHovered(false), 150);
-              }
-            }}
-            style={{
-              position: "fixed",
-              top: pos.top,
-              left: pos.left,
-              width: "min(264px, calc(100vw - 24px))",
-              transform: pos.placement === "top" ? "translateY(-100%)" : undefined,
-            }}
-            className="z-80 rounded-[10px] border-[1.5px] border-chrome-border bg-chrome py-2.5 pl-3 pr-9 text-[11.5px] font-semibold leading-snug text-chrome-ink shadow-brutal-accent"
+    <RadixPopover.Root open={open} onOpenChange={setOpen}>
+      <RadixPopover.Trigger asChild>
+        <button
+          type="button"
+          aria-label={label ? `More information about ${label}` : "More information"}
+          className={`inline-flex h-11 w-11 -m-2 shrink-0 cursor-pointer items-center justify-center rounded-full lg:m-0 lg:h-7 lg:w-7`}
+        >
+          <span
+            aria-hidden="true"
+            className={`inline-flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] transition-colors ${
+              open
+                ? "border-ink bg-ink text-bg"
+                : "border-ink/45 bg-surface text-ink-dim hover:border-ink hover:bg-ink hover:text-bg"
+            }`}
           >
-            <p>{text}</p>
-            <button
-              type="button"
-              aria-label="Close help"
-              onClick={() => close(true)}
-              className="absolute right-1.5 top-1.5 inline-flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-chrome-muted transition-colors hover:bg-white/15 hover:text-chrome-ink"
-            >
-              <X size={13} aria-hidden="true" />
-            </button>
-          </div>,
-          document.body,
-        )}
-    </>
+            <Info size={13} aria-hidden="true" />
+          </span>
+        </button>
+      </RadixPopover.Trigger>
+      <RadixPopover.Portal>
+        <RadixPopover.Content
+          role="region"
+          side="top"
+          align="center"
+          sideOffset={8}
+          collisionPadding={12}
+          avoidCollisions
+          aria-label={label ? `${label} help` : "Help information"}
+          className="z-80 w-[min(272px,calc(100vw-24px))] rounded-[10px] border-[1.5px] border-chrome-border bg-chrome py-2.5 pl-3.5 pr-10 text-[12px] font-semibold leading-snug text-chrome-ink shadow-brutal-accent focus-visible:outline-hidden"
+        >
+          <p>{text}</p>
+          <RadixPopover.Close
+            type="button"
+            aria-label="Close help"
+            className="absolute right-1.5 top-1.5 inline-flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-chrome-muted transition-colors hover:bg-white/15 hover:text-chrome-ink"
+          >
+            <X size={14} aria-hidden="true" />
+          </RadixPopover.Close>
+          <RadixPopover.Arrow className="fill-chrome" />
+        </RadixPopover.Content>
+      </RadixPopover.Portal>
+    </RadixPopover.Root>
   );
 }
 
@@ -1078,13 +925,14 @@ export function TextInput({
           id={id}
           name={id}
           type={type}
+          dir="auto"
           value={value}
           disabled={disabled}
           {...ariaProps}
           onChange={(e) => onChange(e.target.value)}
           onBlur={onBlur}
           placeholder={placeholder}
-          className={fieldControlClassName(hasError, "rounded-full py-2")}
+          className={fieldControlClassName(hasError, "min-h-[44px] rounded-full py-2 lg:min-h-[40px]")}
         />
       )}
     </FieldShell>
@@ -1125,6 +973,7 @@ export function TextArea({
         <textarea
           id={id}
           name={id}
+          dir="auto"
           value={value}
           disabled={disabled}
           {...ariaProps}

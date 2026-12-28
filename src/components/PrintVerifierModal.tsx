@@ -1,7 +1,10 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog as RadixDialog } from "radix-ui";
 import { Camera, CircleCheck, ScanLine, TriangleAlert, Upload, X } from "lucide-react";
 import { decodeQR } from "../lib/decode";
+
+const MAX_PHOTO_BYTES = 20 * 1024 * 1024; // 20 MB
+const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif|bmp|avif)$/i;
 
 interface ParsedGs1 {
   gtin?: string;
@@ -48,22 +51,59 @@ export function PrintVerifierModal({
   const [decoded, setDecoded] = useState<string | null>(null);
   const [status, setStatus] = useState<"idle" | "match" | "mismatch" | "none" | "error">("idle");
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [prevOpen, setPrevOpen] = useState(open);
+  const reqIdRef = useRef(0);
+
+  if (prevOpen !== open) {
+    setPrevOpen(open);
+    if (!open) {
+      setPreviewUrl(null);
+      setDecoded(null);
+      setStatus("idle");
+      setErrorMsg(null);
+      setBusy(false);
+    }
+  }
+
+  /* Automatically revokes any previous blob URL on replace, modal close, or unmount. */
+  useEffect(() => {
+    if (!previewUrl) return;
+    return () => {
+      URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
+
+  useEffect(() => {
+    const reqRef = reqIdRef;
+    return () => {
+      reqRef.current++;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!open) {
+      reqIdRef.current++;
+    }
+  }, [open]);
 
   const inspectFile = async (file: File | undefined) => {
     if (!file) return;
-    if (!file.type.startsWith("image/")) {
+    if (!file.type.startsWith("image/") && !IMAGE_EXT_RE.test(file.name)) {
       setStatus("error");
       setErrorMsg("Choose a photo (PNG, JPG, WebP) of your printed QR code.");
       return;
     }
+    if (file.size > MAX_PHOTO_BYTES) {
+      setStatus("error");
+      setErrorMsg("Photo file is too large — keep it under 20 MB.");
+      return;
+    }
+    const reqId = ++reqIdRef.current;
     setBusy(true);
     setErrorMsg(null);
     setDecoded(null);
     const objUrl = URL.createObjectURL(file);
-    setPreviewUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return objUrl;
-    });
+    setPreviewUrl(objUrl);
 
     try {
       const img = await new Promise<HTMLImageElement>((resolve, reject) => {
@@ -72,6 +112,7 @@ export function PrintVerifierModal({
         el.onerror = () => reject(new Error("Could not decode image file"));
         el.src = objUrl;
       });
+      if (reqId !== reqIdRef.current) return;
       const maxDim = 1200;
       const scale = Math.min(1, maxDim / Math.max(img.naturalWidth || 1, img.naturalHeight || 1));
       const w = Math.max(1, Math.round((img.naturalWidth || 600) * scale));
@@ -87,6 +128,7 @@ export function PrintVerifierModal({
       canvas.height = 0;
 
       const value = await decodeQR(imageData);
+      if (reqId !== reqIdRef.current) return;
       if (value === null) {
         setStatus("none");
       } else {
@@ -94,10 +136,11 @@ export function PrintVerifierModal({
         setStatus(value === expectedPayload ? "match" : "mismatch");
       }
     } catch (err) {
+      if (reqId !== reqIdRef.current) return;
       setStatus("error");
       setErrorMsg(err instanceof Error ? err.message : "Could not scan that photo.");
     } finally {
-      setBusy(false);
+      if (reqId === reqIdRef.current) setBusy(false);
     }
   };
 
@@ -117,16 +160,16 @@ export function PrintVerifierModal({
                 <Camera size={17} className="text-accent2" aria-hidden="true" />
                 Offline Print Verifier
               </RadixDialog.Title>
-              <RadixDialog.Description className="mt-1 text-[12px] font-medium leading-snug text-ink-muted">
-                Snap or upload a photo of your printed hangtag, label, or garment. Decoded 100% locally via bundled ZXing-WASM — nothing leaves your device.
+              <RadixDialog.Description className="mt-1 text-[12.5px] font-medium leading-snug text-ink-muted">
+                Snap or upload a photo of your printed hangtag, label, or garment. Checked privately right on your device — nothing is ever uploaded.
               </RadixDialog.Description>
             </div>
             <RadixDialog.Close
               type="button"
               aria-label="Close print verifier"
-              className="inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-full border border-line text-ink-dim transition-colors hover:border-ink hover:text-ink"
+              className="inline-flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-full border border-line text-ink-dim transition-colors hover:border-ink hover:text-ink lg:h-9 lg:w-9"
             >
-              <X size={15} aria-hidden="true" />
+              <X size={16} aria-hidden="true" />
             </RadixDialog.Close>
           </div>
 
@@ -155,8 +198,8 @@ export function PrintVerifierModal({
               <span className="text-[13px] font-extrabold text-ink">
                 {busy ? "Scanning photo locally…" : "Upload or snap a photo of your printed QR"}
               </span>
-              <span className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
-                PNG · JPG · WebP · 100% local WASM decode
+              <span className="font-mono text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-muted">
+                PNG · JPG · WebP · Checked privately offline
               </span>
             </button>
           </div>
@@ -206,7 +249,7 @@ export function PrintVerifierModal({
                     </code>
                   )}
                   {gs1 && (
-                    <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-[8px] border border-line bg-surface p-2 font-mono text-[10.5px] text-ink">
+                    <div className="mt-2 grid grid-cols-2 gap-1.5 rounded-[8px] border border-line bg-surface p-2 font-mono text-[11px] text-ink">
                       {gs1.gtin && <div><span className="text-ink-muted">GTIN (01):</span> {gs1.gtin}</div>}
                       {gs1.cpv && <div><span className="text-ink-muted">CPV (22):</span> {gs1.cpv}</div>}
                       {gs1.lot && <div><span className="text-ink-muted">Lot (10):</span> {gs1.lot}</div>}

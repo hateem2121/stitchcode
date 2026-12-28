@@ -1330,6 +1330,11 @@ export interface RenderCanvasOptions {
   willReadFrequently?: boolean;
 }
 
+/** Minimum PNG width in px targeting at least 4 crisp integer pixels per QR module. */
+export function getMinReadablePngPx(matrixSize: number, margin: number): number {
+  return (matrixSize + 2 * Math.max(4, margin)) * 4;
+}
+
 export async function renderCanvas(
   m: QRMatrix,
   o: QRRenderOptions,
@@ -1338,8 +1343,21 @@ export async function renderCanvas(
 ): Promise<HTMLCanvasElement> {
   const plan = buildDrawPlan(m, o);
   const { layout } = plan;
-  const s = px / layout.totalW;
-  const outH = Math.round(layout.totalH * s);
+  const rawScale = px / layout.totalW;
+
+  /* Crisp integer-module snapping for square codes (eliminates fuzzy gray anti-aliased
+     edge pixels and preserves exact >= 4.00-module quiet zones on all 4 sides). */
+  const useIntegerGrid =
+    o.dotStyle === "square" &&
+    (o.dotGain ?? 0) === 0 &&
+    px >= layout.totalW * 2;
+  const s = useIntegerGrid ? Math.floor(px / layout.totalW) : rawScale;
+  const outH = useIntegerGrid
+    ? Math.max(Math.round(layout.totalH * rawScale), Math.ceil(layout.totalH * s))
+    : Math.round(layout.totalH * rawScale);
+  const ox = useIntegerGrid ? Math.max(0, Math.floor((px - layout.totalW * s) / 2)) : 0;
+  const oy = useIntegerGrid ? Math.max(0, Math.floor((outH - layout.totalH * s) / 2)) : 0;
+
   const canvas = document.createElement("canvas");
   canvas.width = px;
   canvas.height = outH;
@@ -1370,8 +1388,8 @@ export async function renderCanvas(
         ctx.beginPath();
         pathOpen = true;
       }
-      const cx = cmd.cx * s;
-      const cy = cmd.cy * s;
+      const cx = ox + cmd.cx * s;
+      const cy = oy + cmd.cy * s;
       const r = cmd.r * s;
       ctx.moveTo(cx + r, cy);
       ctx.arc(cx, cy, r, 0, Math.PI * 2);
@@ -1383,7 +1401,7 @@ export async function renderCanvas(
         ctx.beginPath();
         pathOpen = true;
       }
-      ctx.roundRect(cmd.x * s, cmd.y * s, cmd.w * s, cmd.h * s, cmd.rx * s);
+      ctx.roundRect(ox + cmd.x * s, oy + cmd.y * s, cmd.w * s, cmd.h * s, cmd.rx * s);
       continue;
     }
 
@@ -1392,15 +1410,30 @@ export async function renderCanvas(
     if (cmd.kind === "evenOddFinder") {
       const g = cmd.gain / 2;
       ctx.beginPath();
-      ctx.roundRect((cmd.x + g) * s, (cmd.y + g) * s, (7 - cmd.gain) * s, (7 - cmd.gain) * s, cmd.rOuter * s);
-      ctx.roundRect((cmd.x + 1 - g) * s, (cmd.y + 1 - g) * s, (5 + cmd.gain) * s, (5 + cmd.gain) * s, cmd.rInner * s);
-      ctx.roundRect((cmd.x + 2 + g) * s, (cmd.y + 2 + g) * s, (3 - cmd.gain) * s, (3 - cmd.gain) * s, cmd.rCore * s);
+      if (useIntegerGrid && cmd.rOuter === 0 && cmd.rInner === 0 && cmd.rCore === 0) {
+        ctx.roundRect(ox + cmd.x * s, oy + cmd.y * s, 7 * s, 7 * s, 0);
+        ctx.roundRect(ox + (cmd.x + 1) * s, oy + (cmd.y + 1) * s, 5 * s, 5 * s, 0);
+        ctx.roundRect(ox + (cmd.x + 2) * s, oy + (cmd.y + 2) * s, 3 * s, 3 * s, 0);
+      } else {
+        ctx.roundRect(ox + (cmd.x + g) * s, oy + (cmd.y + g) * s, (7 - cmd.gain) * s, (7 - cmd.gain) * s, cmd.rOuter * s);
+        ctx.roundRect(ox + (cmd.x + 1 - g) * s, oy + (cmd.y + 1 - g) * s, (5 + cmd.gain) * s, (5 + cmd.gain) * s, cmd.rInner * s);
+        ctx.roundRect(ox + (cmd.x + 2 + g) * s, oy + (cmd.y + 2 + g) * s, (3 - cmd.gain) * s, (3 - cmd.gain) * s, cmd.rCore * s);
+      }
       ctx.fill("evenodd");
       continue;
     }
 
     if (cmd.seam === "background") {
       ctx.fillRect(0, 0, px, outH);
+      continue;
+    }
+
+    if (useIntegerGrid) {
+      const x1 = ox + Math.round(cmd.x * s);
+      const y1 = oy + Math.round(cmd.y * s);
+      const x2 = ox + Math.round((cmd.x + cmd.w) * s);
+      const y2 = oy + Math.round((cmd.y + cmd.h) * s);
+      ctx.fillRect(x1, y1, Math.max(1, x2 - x1), Math.max(1, y2 - y1));
       continue;
     }
 
@@ -1417,12 +1450,12 @@ export async function renderCanvas(
     ctx.fillStyle = frame.fill;
     if (frame.style === "box") {
       ctx.beginPath();
-      ctx.roundRect(frame.outer.x * s, frame.outer.y * s, frame.outer.w * s, frame.outer.h * s, r);
-      ctx.roundRect(frame.cutout.x * s, frame.cutout.y * s, frame.cutout.w * s, frame.cutout.h * s, 0);
+      ctx.roundRect(ox + frame.outer.x * s, oy + frame.outer.y * s, frame.outer.w * s, frame.outer.h * s, r);
+      ctx.roundRect(ox + frame.cutout.x * s, oy + frame.cutout.y * s, frame.cutout.w * s, frame.cutout.h * s, 0);
       ctx.fill("evenodd");
     } else {
       ctx.beginPath();
-      ctx.roundRect(frame.bar.x * s, frame.bar.y * s, frame.bar.w * s, frame.bar.h * s, r);
+      ctx.roundRect(ox + frame.bar.x * s, oy + frame.bar.y * s, frame.bar.w * s, frame.bar.h * s, r);
       ctx.fill();
     }
     const fontPx = Math.max(10, frame.fontModules * s);
@@ -1430,7 +1463,7 @@ export async function renderCanvas(
     ctx.font = `800 ${fontPx.toFixed(1)}px Inter, system-ui, -apple-system, Helvetica, Arial, sans-serif`;
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(frame.caption, frame.captionX * s, frame.captionY * s);
+    ctx.fillText(frame.caption, ox + frame.captionX * s, oy + frame.captionY * s);
   }
 
   return canvas;

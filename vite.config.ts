@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { defineConfig, type Plugin, type ResolvedConfig } from "vite";
 import react, { reactCompilerPreset } from "@vitejs/plugin-react";
 import babel from "@rolldown/plugin-babel";
@@ -191,6 +192,75 @@ function siteMetaPlugin(): Plugin {
   };
 }
 
+/**
+ * Injects preload hints for critical local Latin fonts (eliminating slow-mobile
+ * font-swap shifts) and SHA-384 Subresource Integrity (`integrity="..."`) hashes
+ * computed from the final written JS/CSS bytes on disk in `writeBundle`.
+ */
+function fontPreloadAndSriPlugin(): Plugin {
+  let outDir = "dist";
+  return {
+    name: "stitchcode-font-preload-and-sri",
+    apply: "build",
+    enforce: "post",
+    configResolved(config: ResolvedConfig) {
+      outDir = resolve(config.root, config.build.outDir);
+    },
+    generateBundle(_options, bundle) {
+      const htmlAsset = bundle["index.html"];
+      if (!htmlAsset || htmlAsset.type !== "asset" || typeof htmlAsset.source !== "string") return;
+
+      /* Preload primary local Latin WOFF2 font faces */
+      const preloadFonts = Object.keys(bundle)
+        .filter((name) =>
+          /(?:^|\/)(?:inter-latin-wght|jetbrains-mono-latin-700)-normal-[^/]+\.woff2$/i.test(name),
+        )
+        .sort();
+      if (preloadFonts.length > 0) {
+        const preloadTags = preloadFonts
+          .map(
+            (name) =>
+              `    <link rel="preload" as="font" type="font/woff2" href="./${name}" crossorigin />`,
+          )
+          .join("\n");
+        htmlAsset.source = htmlAsset.source.replace("</head>", `${preloadTags}\n  </head>`);
+      }
+    },
+    writeBundle(outputOptions) {
+      const targetDir = outputOptions.dir ? resolve(outputOptions.dir) : outDir;
+      const htmlPath = resolve(targetDir, "index.html");
+      if (!existsSync(htmlPath)) return;
+
+      const sriFor = (relPath: string): string | null => {
+        const clean = relPath.replace(/^\.\//, "");
+        const abs = resolve(targetDir, clean);
+        if (!existsSync(abs)) return null;
+        const digest = createHash("sha384").update(readFileSync(abs)).digest("base64");
+        return `sha384-${digest}`;
+      };
+
+      let html = readFileSync(htmlPath, "utf8");
+      html = html.replace(
+        /<script\b([^>]*?)\bsrc="(\.\/assets\/[^"]+\.js)"([^>]*)>/g,
+        (full, before: string, src: string, after: string) => {
+          const sri = sriFor(src);
+          if (!sri || /\bintegrity=/.test(full)) return full;
+          return `<script${before}src="${src}" integrity="${sri}"${after}>`;
+        },
+      );
+      html = html.replace(
+        /<link\b([^>]*?)\bhref="(\.\/assets\/[^"]+\.(?:css|js))"([^>]*)>/g,
+        (full, before: string, href: string, after: string) => {
+          const sri = sriFor(href);
+          if (!sri || /\bintegrity=/.test(full)) return full;
+          return `<link${before}href="${href}" integrity="${sri}"${after}>`;
+        },
+      );
+      writeFileSync(htmlPath, html, "utf8");
+    },
+  };
+}
+
 export default defineConfig({
   plugins: [
     react(),
@@ -202,6 +272,7 @@ export default defineConfig({
     devCspPlugin(),
     serviceWorkerVersionPlugin(),
     seoMetadataPlugin(),
+    fontPreloadAndSriPlugin(),
   ],
   base: "./",
   server: {

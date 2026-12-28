@@ -7,7 +7,7 @@
  * without `navigator.modelContext` or `document.modelContext`.
  */
 import { contrastRatio, createMatrix, luminance, renderSVG, type ECLevel } from "./qr";
-import { buildGs1DigitalLink, validateGs1Fields } from "./payloads";
+import { buildGs1DigitalLink, hasDangerousUriScheme, validateGs1Fields } from "./payloads";
 import { computeIso15415Grade } from "./isoGrade";
 import { clampExportPx, DEFAULT_STYLE, exportMargin, toExportRenderOptions } from "./style";
 
@@ -92,6 +92,9 @@ export function buildWebMcpTools(): readonly WebMcpToolDefinition[] {
         const payload = typeof args.payload === "string" ? args.payload.trim() : "";
         if (!payload) {
           return { ok: false, error: "payload must be a non-empty string" };
+        }
+        if (hasDangerousUriScheme(payload)) {
+          return { ok: false, error: "Unsafe URI scheme blocked (javascript/vbscript/html data URI)" };
         }
         const ec = parseEc(args.ec);
         const fg = parseHex(args.fg, DEFAULT_STYLE.fg);

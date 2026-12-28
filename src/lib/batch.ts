@@ -94,13 +94,46 @@ function finalizeField(
   return prefix.length === 0 ? tail : prefix + tail;
 }
 
+/** Linear-time outer blank-line stripper (avoids regex backtracking while preserving leading/trailing `\t` on TSV rows). */
+function stripOuterBlankLines(input: string): string {
+  const s = input.startsWith("\uFEFF") ? input.slice(1) : input;
+  const len = s.length;
+  let start = 0;
+  while (start < len) {
+    let lineEnd = start;
+    let onlySpaces = true;
+    while (lineEnd < len) {
+      const ch = s.charCodeAt(lineEnd);
+      if (ch === CHAR_LF || ch === CHAR_CR) break;
+      if (ch !== 0x20) onlySpaces = false;
+      lineEnd++;
+    }
+    if (!onlySpaces || lineEnd === len) break;
+    start = lineEnd + (s.charCodeAt(lineEnd) === CHAR_CR && s.charCodeAt(lineEnd + 1) === CHAR_LF ? 2 : 1);
+  }
+  let end = len;
+  while (end > start) {
+    let lineStart = end;
+    let onlySpaces = true;
+    while (lineStart > start) {
+      const ch = s.charCodeAt(lineStart - 1);
+      if (ch === CHAR_LF || ch === CHAR_CR) break;
+      if (ch !== 0x20) onlySpaces = false;
+      lineStart--;
+    }
+    if (!onlySpaces || lineStart === start) break;
+    end = lineStart - (lineStart >= 2 && s.charCodeAt(lineStart - 1) === CHAR_LF && s.charCodeAt(lineStart - 2) === CHAR_CR ? 2 : 1);
+  }
+  return s.slice(start, end);
+}
+
 /** RFC 4180 CSV/TSV/semicolon parser with automatic delimiter detection, quoted
  *  commas, escaped double quotes, and CRLF/LF handling. Preserves leading/trailing
  *  tabs on empty TSV cells. Materializes at most BATCH_MAX_ROWS (+ optional header)
  *  rows and counts overflow rows with zero per-cell allocations. */
 export function parseBatchTable(input: string, hasHeader = true): ParsedTable {
   // Strip BOM and outer blank lines ONLY — never .trim(), which destroys leading/trailing \t empty TSV cells
-  const cleaned = input.replace(/^\uFEFF/, "").replace(/^(?:[ \r\n]*\r?\n)+/, "").replace(/(?:\r?\n[ \r\n]*)+$/, "");
+  const cleaned = stripOuterBlankLines(input);
   if (!cleaned.trim()) return { headers: [], rows: [], delimiter: ",", totalRowCount: 0, truncated: false };
 
   const firstLineEnd = cleaned.search(/\r?\n/);

@@ -33,6 +33,16 @@ export type DecodeStatus =
   | { status: "pass" | "fail" | "error"; ms?: number }
   | null;
 
+export interface PrintRulerPreset {
+  id: "card" | "hangtag" | "poster";
+  label: string;
+  widthCm: number;
+  widthMm: number;
+  status: "ok" | "warn" | "risk";
+}
+
+export type EffectiveVerdict = "ready" | "verifying" | "caution" | "risk";
+
 export interface ScanVerification {
   substrate: Substrate;
   checks: ScanCheck[];
@@ -46,6 +56,18 @@ export interface ScanVerification {
   subContrast: number;
   isoGrade: Iso15415Report | null;
   targetWidthMm: number;
+  /** Minimum physical print width in cm for reliable scanning at 0.40 mm/module. */
+  minSafePrintCm: number;
+  /** Minimum PNG width in px targeting >= 4 integer pixels per QR module. */
+  minReadablePngPx: number;
+  /** True in Studio mode when exportPx falls below 4 px/module (risk of blurry unreadable PNG). */
+  pngTooSmall: boolean;
+  /** Plain-English warning whenever transparentBg is active (dark-mode/dark-surface hazard). */
+  transparentWarning: string | null;
+  /** Unified honest verdict — never shows green ready when ISO is D/F, decode fails, or PNG is too small. */
+  effectiveVerdict: EffectiveVerdict;
+  /** Real-world centimeter print size benchmarks for the current QR density & logo. */
+  printRuler: PrintRulerPreset[];
 }
 
 export interface UseScanVerificationParams {
@@ -137,28 +159,34 @@ export function useScanVerification({
   const liveEpoch = scanInputsChanged ? decodeEpoch + 1 : decodeEpoch;
 
   const decodeFallbackBg = effectiveSubColor || "#ffffff";
+  const safeExportPx = clampExportPx(style.exportPx);
   /* Real decode test: render the exact export to a canvas and scan it back,
-     confirming the payload round-trips. When transparentBg is enabled,
-     composite over the active substrate colour so contrast is tested realistically. */
+     confirming the payload round-trips. In Studio mode, cap decode resolution
+     at safeExportPx so unreadable small PNGs (e.g. 128px dense UTM links) are
+     caught honestly instead of falsely passing at 385px. */
   useEffect(() => {
     if (!effectiveMatrix) return;
     const id = ++decodeReq.current;
     const epoch = liveEpoch;
+    const targetPx = proMode
+      ? liveDecodePx(effectiveMatrix.size, style.margin)
+      : Math.min(liveDecodePx(effectiveMatrix.size, style.margin), safeExportPx);
     const t = window.setTimeout(async () => {
       const result = await verifyQRCanvasDecode(
         effectiveMatrix,
         toExportRenderOptions(style, logoGrid, logoN),
         payload,
         {
-          px: liveDecodePx(effectiveMatrix.size, style.margin),
+          px: targetPx,
           fallbackBg: decodeFallbackBg,
+          allowInvert: false,
         },
       );
       if (decodeReq.current !== id) return;
       setDecodeRes({ epoch, ...result });
     }, 450);
     return () => window.clearTimeout(t);
-  }, [effectiveMatrix, style, logoGrid, logoN, payload, decodeFallbackBg, liveEpoch]);
+  }, [effectiveMatrix, style, logoGrid, logoN, payload, decodeFallbackBg, liveEpoch, proMode, safeExportPx]);
 
   /* derived: pending while the newest epoch has no result */
   const decode: DecodeStatus =
@@ -173,6 +201,16 @@ export function useScanVerification({
     () => (effectiveMatrix ? contrastRatio(style.fg, effectiveBg) : 0),
     [effectiveMatrix, style.fg, effectiveBg],
   );
+
+  const totalModules = effectiveMatrix ? effectiveMatrix.size + 2 * exportMargin(style.margin) : 0;
+  const fullBleedUnfadedLogo = Boolean(
+    style.logo && style.logoMode === "stitch" && style.logoScale >= 0.85 && style.logoFade <= 0.15,
+  );
+  const minSafePrintCm = effectiveMatrix
+    ? Math.max(2.0, Number((((totalModules * 0.4) / 10) + (fullBleedUnfadedLogo ? 0.5 : 0)).toFixed(1)))
+    : 2.0;
+  const minReadablePngPx = effectiveMatrix ? totalModules * 4 : 128;
+  const pngTooSmall = Boolean(effectiveMatrix && !proMode && safeExportPx < minReadablePngPx);
 
   const checks = useMemo<ScanCheck[]>(() => {
     if (!effectiveMatrix) return [];
@@ -191,8 +229,8 @@ export function useScanVerification({
         label: "Dark vs light",
         detail: style.transparentBg
           ? ratio >= 4.5
-            ? `Transparent export — checked against ${sub.label.toLowerCase()} preview (${ratio.toFixed(1)}:1); test on your real material`
-            : `Transparent export is faint on ${sub.label.toLowerCase()} (${ratio.toFixed(1)}:1) — use a darker ink`
+            ? `See-through background — strong on ${sub.label.toLowerCase()} (${ratio.toFixed(1)}:1), but disappears on dark surfaces`
+            : `Too faint on ${sub.label.toLowerCase()} (${ratio.toFixed(1)}:1) — use darker ink or turn off Transparent paper`
           : ratio >= 4.5
             ? `The code stands out clearly from the background (${ratio.toFixed(1)}:1)`
             : `Too faint (${ratio.toFixed(1)}:1) — make the code darker or the background lighter`,
@@ -202,24 +240,29 @@ export function useScanVerification({
         label: "Right way round",
         detail: polarity
           ? "Dark code on a light background — easy for cameras"
-          : "Light code on dark — most phone cameras struggle with this",
+          : "Light code on dark — most phone cameras fail to scan this",
         pass: polarity,
       },
       {
         /* Synced to active export target (pdfWidthMm in Print Pro, 300-DPI width in Studio) */
         label: "Print size",
         detail: (() => {
-          const modules = effectiveMatrix.size + 2 * exportMargin(style.margin);
-          const xDimMm = targetWidthMm / modules;
-          const minCm = (modules * 0.4) / 10;
+          const xDimMm = targetWidthMm / totalModules;
           const widthLabel = proMode ? `${Math.round(targetWidthMm)} mm` : `${(targetWidthMm / 10).toFixed(1)} cm`;
-          return xDimMm >= 0.4
-            ? `At ${widthLabel} wide, each square prints ${xDimMm.toFixed(2)} mm — comfortably scannable from ~${Math.round(targetWidthMm)} cm`
-            : `Needs ≥ ${minCm.toFixed(1)} cm across (at ${widthLabel} squares print only ${xDimMm.toFixed(2)} mm — below the 0.40 mm floor)`;
+          return xDimMm >= 0.4 && targetWidthMm / 10 >= minSafePrintCm
+            ? `At ${widthLabel} wide, each square prints ${xDimMm.toFixed(2)} mm — safe to print from ${minSafePrintCm.toFixed(1)} cm+`
+            : `Needs at least ${minSafePrintCm.toFixed(1)} cm wide to scan reliably (at ${widthLabel}, squares are only ${xDimMm.toFixed(2)} mm)`;
         })(),
-        pass: targetWidthMm / (effectiveMatrix.size + 2 * exportMargin(style.margin)) >= 0.4,
+        pass: targetWidthMm / totalModules >= 0.4 && targetWidthMm / 10 >= minSafePrintCm,
       },
     ];
+    if (pngTooSmall) {
+      list.push({
+        label: "PNG picture size",
+        detail: `${safeExportPx} px is too small for this busy code (${(safeExportPx / totalModules).toFixed(1)} dots/square) — raise PNG size to at least ${Math.ceil(minReadablePngPx / 64) * 64} px`,
+        pass: false,
+      });
+    }
     if (style.logo) {
       const areaPct =
         logoN > 0
@@ -234,8 +277,10 @@ export function useScanVerification({
       });
       list.push({
         label: "Your picture",
-        detail: logoSafety.message,
-        pass: logoSafety.pass,
+        detail: fullBleedUnfadedLogo
+          ? "Full-size logo with very low fade can fail on small 2 cm prints — add 20–30% Fade or print larger"
+          : logoSafety.message,
+        pass: logoSafety.pass && !fullBleedUnfadedLogo,
       });
     }
     if (payload.startsWith("http://")) {
@@ -249,23 +294,31 @@ export function useScanVerification({
       label: "How busy it is",
       detail:
         effectiveMatrix.version <= 10
-          ? "Nice and simple — scans fast, even when small"
+          ? `Clean and simple — safe from ${minSafePrintCm.toFixed(1)} cm wide`
           : effectiveMatrix.version <= 20
-            ? "A fair bit going on — print it 3 cm wide or bigger"
-            : "Very busy — print it large, and always test it first",
+            ? `Busy link (${effectiveMatrix.size}×${effectiveMatrix.size} squares) — print at least ${minSafePrintCm.toFixed(1)} cm wide or shorten your link`
+            : `Very busy (${effectiveMatrix.size}×${effectiveMatrix.size} squares) — print at least ${minSafePrintCm.toFixed(1)} cm wide and test first`,
       pass: effectiveMatrix.version <= 20,
     });
     return list;
-  }, [effectiveMatrix, style, payload, logoN, inlaySafety, inlayClamped, effectiveBg, sub.label, targetWidthMm, proMode]);
-
-  const passed = checks.filter((c) => c.pass).length;
-  /* fold the real decode test into the headline pass count */
-  const totalChecks = checks.length + (decode ? 1 : 0);
-  const totalPassed = passed + (decode?.status === "pass" ? 1 : 0);
-  const verified =
-    effectiveMatrix !== null && totalChecks > 0 && totalPassed === totalChecks;
-  const verifying =
-    effectiveMatrix !== null && passed === checks.length && decode?.status === "testing";
+  }, [
+    effectiveMatrix,
+    style,
+    payload,
+    logoN,
+    inlaySafety,
+    inlayClamped,
+    effectiveBg,
+    sub.label,
+    targetWidthMm,
+    proMode,
+    totalModules,
+    minSafePrintCm,
+    minReadablePngPx,
+    pngTooSmall,
+    safeExportPx,
+    fullBleedUnfadedLogo,
+  ]);
 
   const isoGrade = useMemo(
     () =>
@@ -283,6 +336,64 @@ export function useScanVerification({
     [effectiveMatrix, style, sub.id, sub.color, targetWidthMm, decode?.status, inlaySafety],
   );
 
+  const isoFailed = isoGrade !== null && (isoGrade.letter === "D" || isoGrade.letter === "F");
+  const passed = checks.filter((c) => c.pass).length;
+  /* fold the real decode test into the headline pass count */
+  const totalChecks = checks.length + (decode ? 1 : 0);
+  const totalPassed = passed + (decode?.status === "pass" ? 1 : 0);
+  const verified =
+    effectiveMatrix !== null &&
+    totalChecks > 0 &&
+    totalPassed === totalChecks &&
+    !isoFailed &&
+    !pngTooSmall;
+  const verifying =
+    effectiveMatrix !== null &&
+    passed === checks.length &&
+    !isoFailed &&
+    !pngTooSmall &&
+    decode?.status === "testing";
+
+  const transparentWarning = style.transparentBg
+    ? "See-through background disappears on dark shirts, dark slides, and dark chat apps — add a white box if unsure."
+    : null;
+
+  const effectiveVerdict: EffectiveVerdict = (() => {
+    if (!effectiveMatrix) return "risk";
+    if (
+      decode?.status === "fail" ||
+      isoFailed ||
+      pngTooSmall ||
+      style.margin < 4 ||
+      subContrast < 4.5 ||
+      luminance(style.fg) >= luminance(effectiveBg)
+    ) {
+      return "risk";
+    }
+    if (verifying) return "verifying";
+    if (passed < checks.length || decode?.status === "error") return "caution";
+    return "ready";
+  })();
+
+  const printRuler = useMemo<PrintRulerPreset[]>(() => {
+    const presets: Array<{ id: PrintRulerPreset["id"]; label: string; widthCm: number }> = [
+      { id: "card", label: "Card", widthCm: 2.5 },
+      { id: "hangtag", label: "Hangtag", widthCm: 3.5 },
+      { id: "poster", label: "Poster", widthCm: 8.0 },
+    ];
+    return presets.map((p) => {
+      const status: PrintRulerPreset["status"] =
+        effectiveVerdict === "risk"
+          ? "risk"
+          : p.widthCm >= minSafePrintCm
+            ? "ok"
+            : p.widthCm >= minSafePrintCm * 0.8
+              ? "warn"
+              : "risk";
+      return { ...p, widthMm: Math.round(p.widthCm * 10), status };
+    });
+  }, [effectiveVerdict, minSafePrintCm]);
+
   return {
     substrate: sub,
     checks,
@@ -295,5 +406,11 @@ export function useScanVerification({
     subContrast,
     isoGrade,
     targetWidthMm,
+    minSafePrintCm,
+    minReadablePngPx,
+    pngTooSmall,
+    transparentWarning,
+    effectiveVerdict,
+    printRuler,
   };
 }

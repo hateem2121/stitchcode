@@ -319,4 +319,44 @@ describe("BatchPanel component", () => {
       }),
     );
   });
+
+  it("supports keyboard row selection in the preview table and shows a Caption Frame warning when captions are mapped with frameStyle=none", () => {
+    const onSampleRowIndexChange = vi.fn();
+    const setStyle = vi.fn();
+    render(
+      <ToastProvider>
+        <BatchPanel
+          style={{ ...DEFAULT_STYLE, frameStyle: "none" }}
+          setStyle={setStyle}
+          sampleRowIndex={0}
+          onSampleRowIndexChange={onSampleRowIndexChange}
+        />
+      </ToastProvider>,
+    );
+
+    const textarea = screen.getByLabelText(/CSV or TSV batch input/i);
+    fireEvent.change(textarea, {
+      target: {
+        value: [
+          "sku,url,caption,extra1,extra2,extra3,extra4",
+          "SKU-1,https://example.com/1,CAP-1,a,b,c,d",
+          "SKU-2,https://example.com/2,CAP-2,e,f,g,h",
+        ].join("\n"),
+      },
+    });
+
+    // Shows "+2 more cols" badge when table has >5 columns (7 total -> +2 more cols)
+    expect(screen.getByText(/\+2 more cols/i)).toBeInTheDocument();
+
+    // Caption warning appears because frameStyle is "none" and offers one-click Bottom frame enable
+    expect(screen.getByText(/Frame is currently Off/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Turn on Bottom frame/i }));
+    expect(setStyle).toHaveBeenCalled();
+
+    // Preview table rows are keyboard-focusable and activate on Enter/Space
+    const row2 = screen.getByText("SKU-2").closest("tr")!;
+    expect(row2).toHaveAttribute("tabindex", "0");
+    fireEvent.keyDown(row2, { key: "Enter" });
+    expect(onSampleRowIndexChange).toHaveBeenCalledWith(1);
+  });
 });

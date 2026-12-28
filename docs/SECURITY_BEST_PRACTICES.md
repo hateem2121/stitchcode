@@ -12,39 +12,38 @@ This document outlines the security architecture and best practices implemented 
 - **Local processing**: QR encoding, logo stitching, and decode testing happen entirely in-browser
 
 ### 2. Data Protection
-- **Encryption at rest**: All sensitive history items encrypted with AES-256-GCM
-- **Key derivation**: PBKDF2-SHA256 with 350,000 iterations (OWASP 2026 standard)
-- **Device fingerprinting**: Encryption keys derived from stable browser properties
+- **Encryption at rest (v2 Vault):** Saved builds are stored in an encrypted **IndexedDB** vault (`stitchcode-vault`) using **AES-256-GCM** with a random 256-bit Data Encryption Key (DEK) held only as a non-extractable `CryptoKey` in memory (raw key bytes are zeroed immediately after import).
+- **Two honest tiers:**
+  1. **Device-only tier (default):** Wraps the DEK with a random per-profile device key in `localStorage` (honestly documented as local device obfuscation, not passphrase secrecy).
+  2. **Optional Passphrase tier:** Derives a Key Encryption Key via **PBKDF2-SHA256 with 600,000 iterations** (OWASP 2026 standard) and a fresh 16-byte random salt, rotating the DEK and re-encrypting all vault records atomically.
+- **Encrypted backup option:** Passphrase-protected users can export backups encrypted with PBKDF2-SHA256 (600k) + AES-256-GCM, and all imported JSON backups pass strict schema + SVG sanitization checks.
 
 ### 3. Content Security
-- **Strict CSP**: No `'unsafe-inline'` in script-src directive
-- **No eval()**: Zero usage of dangerous code execution patterns
-- **SVG safety**: All SVG content internally generated with proper escaping
+- **Strict CSP:** No `'unsafe-inline'` in `script-src` (`script-src 'self' 'wasm-unsafe-eval' blob:; worker-src 'self' blob:; object-src 'none'`), paired with build-time SHA-384 Subresource Integrity (`SRI`) on emitted assets.
+- **No `eval()`:** Zero usage of dynamic code execution.
+- **SVG safety:** Uploaded SVGs are sanitized through DOMPurify's SVG profile with external `http(s)://` references and `@import` rules stripped.
 
 ### 4. Input Validation
-- **Protocol whitelisting**: Only http/https URLs allowed
-- **Payload size limits**: ISO/IEC 18004:2015 compliant capacity validation
-- **Email header injection prevention**: Newline characters stripped
-- **File type validation**: Magic number verification for image uploads
+- **Protocol allowlisting:** Only `http`/`https` URLs allowed in Link mode; `javascript:`, `vbscript:`, and HTML/SVG `data:` URIs are blocked across Link, Batch CSV, Web Share Target, and WebMCP.
+- **Payload size & spreadsheet safety:** ISO/IEC 18004 capacity validation, linear-time CSV parsing (ReDoS-safe), formula-neutralized CSV exports (`csvCell`), and IDN punycode (`xn--`) warnings.
+- **Email header injection prevention:** Newline characters stripped and RFC 6068 percent-encoded.
 
 ## Cryptographic Implementation
 
 ### Encryption Flow
 ```
-User Data → JSON.stringify → AES-256-GCM Encrypt → Base64 → localStorage
-                    ↓
-            PBKDF2 Key Derivation
-                    ↓
-        Device Fingerprint + Random Salt
+User Builds → JSON.stringify → AES-256-GCM (random 256-bit DEK, 12-byte IV) → IndexedDB
+                                          ↑
+                    Device Wrap Key OR PBKDF2-SHA256 (600,000 iters + 16-byte salt)
 ```
 
 ### Security Parameters
 | Parameter | Value | Standard |
 |-----------|-------|----------|
-| Encryption Algorithm | AES-GCM | NIST SP 800-38D |
+| Encryption Algorithm | AES-256-GCM | NIST SP 800-38D |
 | Key Size | 256 bits | FIPS 197 |
-| Key Derivation | PBKDF2-SHA256 | NIST SP 800-132 |
-| Iterations | 350,000 | OWASP 2026 |
+| Key Derivation (Passphrase) | PBKDF2-SHA256 | NIST SP 800-132 |
+| Iterations | 600,000 | OWASP 2026 |
 | Salt Length | 16 bytes | NIST recommendation |
 | IV Length | 12 bytes | GCM optimal size |
 

@@ -30,6 +30,7 @@ const CSP =
   "img-src 'self' data: blob:; " +
   "font-src 'self' data:; " +
   "connect-src 'self' blob:; " +
+  "worker-src 'self' blob:; " +
   "frame-ancestors 'none'; " +
   "object-src 'none'; " +
   "base-uri 'self'; " +
@@ -95,10 +96,15 @@ function createWindow() {
     backgroundColor: nativeTheme?.shouldUseDarkColors ? '#121316' : '#f0eedf',
   });
 
-  /* No child windows. External https links open in the system browser. */
+  /* No child windows. Only valid external https:// URLs open in the system browser. */
   win.webContents.setWindowOpenHandler((details) => {
-    if (/^https:\/\//i.test(details.url)) {
-      shell.openExternal(details.url).catch(() => {});
+    try {
+      const parsed = new URL(details.url);
+      if (parsed.protocol === 'https:' && parsed.hostname) {
+        shell.openExternal(parsed.toString()).catch(() => {});
+      }
+    } catch {
+      /* ignore malformed URLs */
     }
     return { action: 'deny' };
   });
@@ -133,11 +139,30 @@ app.on('web-contents-created', (_event, contents) => {
 app.whenReady().then(() => {
   if (app.isPackaged) minimalMenu();
 
-  /* The studio needs no powerful APIs — deny every permission request & check */
+  /* Allow safe clipboard writes from the trusted local app window only;
+     deny camera, mic, geolocation, notifications, clipboard-read, etc. */
+  /**
+   * @param {string} permission
+   * @param {string} originOrUrl
+   * @returns {boolean}
+   */
+  const isAllowedClipboardWrite = (permission, originOrUrl) =>
+    permission === 'clipboard-sanitized-write' &&
+    typeof originOrUrl === 'string' &&
+    isAppUrl(originOrUrl);
+
   session.defaultSession.setPermissionRequestHandler(
-    (_webContents, _permission, callback) => callback(false),
+    (webContents, permission, callback) => {
+      const currentUrl = webContents?.getURL?.() ?? '';
+      callback(isAllowedClipboardWrite(permission, currentUrl));
+    },
   );
-  session.defaultSession.setPermissionCheckHandler?.(() => false);
+  session.defaultSession.setPermissionCheckHandler?.(
+    (webContents, permission, requestingOrigin) => {
+      const urlOrOrigin = webContents?.getURL?.() || requestingOrigin || '';
+      return isAllowedClipboardWrite(permission, urlOrOrigin);
+    },
+  );
 
   protocol.handle(
     'app',

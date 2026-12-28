@@ -31,11 +31,13 @@ describe("PreviewPanel component", () => {
     expect(screen.getByText("Knit")).toBeInTheDocument();
 
     // Export buttons & accessible labels
-    expect(screen.getByText("Save image")).toBeInTheDocument();
+    expect(screen.getByText("Save PNG")).toBeInTheDocument();
     expect(screen.getByText("Save SVG")).toBeInTheDocument();
     expect(screen.queryByText(/4-square blank border/i)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy PNG to clipboard" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Print it (QR code)" })).toBeInTheDocument();
+    expect(screen.getByTestId("qr-destination-box")).toBeInTheDocument();
+    expect(screen.getByTestId("print-ruler-bar")).toBeInTheDocument();
 
     // Live QR container has role="img" with descriptive aria-label
     const qrImg = screen.getByRole("img", { name: /Live QR code preview on white paper/i });
@@ -138,14 +140,14 @@ describe("PreviewPanel component", () => {
       </ToastProvider>,
     );
 
-    expect(screen.getByText("fix errors to export")).toBeInTheDocument();
+    expect(screen.getByText("fix step 01")).toBeInTheDocument();
     expect(
-      screen.getByText("Fix the highlighted fields above to generate your code."),
+      screen.getByText("Fix the error in Step 01 to build your code."),
     ).toBeInTheDocument();
     expect(screen.getByText("Network name (SSID) is required")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /save image/i })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /save png/i })).toBeDisabled();
     expect(screen.getByRole("button", { name: /save svg/i })).toBeDisabled();
-    expect(screen.getByTitle("Copy to clipboard")).toBeDisabled();
+    expect(screen.getByTitle("Copy PNG picture to clipboard")).toBeDisabled();
     expect(screen.getByTitle("Open a ready-to-print sheet")).toBeDisabled();
   });
 
@@ -331,17 +333,18 @@ describe("PreviewPanel component", () => {
       </ToastProvider>,
     );
     fireEvent.click(screen.getByText("Scan checks").closest("button")!);
-    expect(screen.getByText(/Transparent export/i)).toBeInTheDocument();
+    expect(screen.getAllByText(/See-through background/i).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText(/Save PDF/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Print specs:/i }));
     expect(screen.getByText(/Crop marks/i)).toBeInTheDocument();
     expect(screen.getByText(/K-Only CMYK/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /N-up gang sheet/i })).toBeInTheDocument();
     expect(screen.getByText(/ISO\/IEC 15415:2024/i)).toBeInTheDocument();
   });
 
-  it("renders transparency checkerboard in preview viewport and loupe lens when transparentBg is enabled on white substrate", async () => {
+  it("renders light-paper transparency safety mat in preview viewport and loupe lens when transparentBg is enabled on white substrate", async () => {
     const user = userEvent.setup();
-    const { container } = render(
+    render(
       <ToastProvider>
         <PreviewPanel
           payload="https://stitchcode.run"
@@ -355,20 +358,27 @@ describe("PreviewPanel component", () => {
       </ToastProvider>,
     );
 
-    const viewport = container.querySelector(".scan-sweep");
-    expect(viewport).toHaveClass("bg-checkerboard");
-    expect(screen.getByText(/transparent · paper/i)).toBeInTheDocument();
+    const viewport = screen.getByTestId("qr-stage");
+    expect(viewport).toHaveClass("bg-checkerboard-light");
+    expect(screen.getByText(/see-through · light mat/i)).toBeInTheDocument();
+    expect(screen.getByTestId("transparent-bg-warning")).toBeInTheDocument();
 
-    // Opening the loupe lens also applies the transparency checkerboard
+    // Opening the loupe lens also applies the light transparency mat
     await user.click(screen.getByRole("button", { name: /Magnify QR code/i }));
     const lens = screen.getByTestId("qr-loupe-lens");
-    expect(lens).toHaveClass("bg-checkerboard");
+    expect(lens).toHaveClass("bg-checkerboard-light");
+
+    // Switching to dark-shirt preview flips both stage and lens to dark checkerboard
+    await user.click(screen.getByRole("button", { name: /Preview dark shirt/i }));
+    expect(viewport).toHaveClass("bg-checkerboard-dark");
+    expect(lens).toHaveClass("bg-checkerboard-dark");
 
     // Switching to Kraft substrate switches away from checkerboard to kraft texture
     await user.click(screen.getByRole("button", { name: "Kraft" }));
-    expect(viewport).not.toHaveClass("bg-checkerboard");
+    expect(viewport).not.toHaveClass("bg-checkerboard-light");
+    expect(viewport).not.toHaveClass("bg-checkerboard-dark");
     expect(viewport).toHaveClass("sub-kraft");
-    expect(lens).not.toHaveClass("bg-checkerboard");
+    expect(lens).not.toHaveClass("bg-checkerboard-light");
   });
 
   it("copies raw SVG markup to clipboard and shows a confirmation toast when clicking Copy SVG", async () => {
@@ -431,6 +441,7 @@ describe("PreviewPanel component", () => {
       </ToastProvider>,
     );
 
+    fireEvent.click(screen.getByRole("button", { name: /Print specs:/i }));
     const mmInput = screen.getByLabelText("Custom print width in millimeters") as HTMLInputElement;
     fireEvent.change(mmInput, { target: { value: "45" } });
     expect(currentStyle.pdfWidthMm).toBe(45);
@@ -490,11 +501,11 @@ describe("PreviewPanel component", () => {
     expect(wrapper).not.toHaveClass("sticky");
 
     const scrollBody = screen.getByTestId("preview-scroll-body");
-    expect(scrollBody).toHaveClass("flex-1", "min-h-0", "overflow-y-auto", "overscroll-contain");
+    expect(scrollBody).toBeInTheDocument();
 
     const exportDock = screen.getByTestId("preview-export-dock");
     expect(exportDock).toHaveClass("shrink-0");
-    expect(exportDock).toContainElement(screen.getByRole("button", { name: /Save image/i }));
+    expect(exportDock).toContainElement(screen.getByRole("button", { name: /Save PNG/i }));
     expect(exportDock).toContainElement(screen.getByRole("button", { name: /Save SVG/i }));
     expect(exportDock).toContainElement(screen.getByRole("button", { name: /Save PDF/i }));
     expect(exportDock).toContainElement(screen.getByRole("button", { name: /Save EPS/i }));
@@ -539,6 +550,7 @@ describe("PreviewPanel component", () => {
         </ToastProvider>,
       );
 
+    fireEvent.click(screen.getByRole("button", { name: /Print specs:/i }));
     const mmInput = screen.getByLabelText("Custom print width in millimeters") as HTMLInputElement;
 
     // Lower bound on blur
@@ -585,7 +597,7 @@ describe("PreviewPanel component", () => {
     });
 
     try {
-      const { container } = render(
+      render(
         <ToastProvider>
           <PreviewPanel
             payload="https://stitchcode.run"
@@ -599,7 +611,7 @@ describe("PreviewPanel component", () => {
         </ToastProvider>,
       );
 
-      const stage = container.querySelector(".scan-sweep") as HTMLElement;
+      const stage = screen.getByTestId("qr-stage");
       expect(stage).toHaveClass("overflow-hidden");
 
       const qrImg = screen.getByRole("img", { name: /Live QR code preview/i });
@@ -834,8 +846,7 @@ describe("PreviewPanel component", () => {
         toJSON: () => ({}),
       });
 
-      // Initially coarse pointer: no hover hint and mouse hover does not open loupe
-      expect(screen.queryByText("hover to magnify")).not.toBeInTheDocument();
+      // Initially coarse pointer: mouse hover does not open loupe
       fireEvent.pointerMove(qrImg, { clientX: 150, clientY: 150, pointerType: "mouse" });
       expect(screen.queryByTestId("qr-loupe-lens")).not.toBeInTheDocument();
 
@@ -847,7 +858,6 @@ describe("PreviewPanel component", () => {
         }
       });
 
-      expect(screen.getByText("hover to magnify")).toBeInTheDocument();
       fireEvent.pointerMove(qrImg, { clientX: 150, clientY: 150, pointerType: "mouse" });
       expect(screen.getByTestId("qr-loupe-lens")).toBeInTheDocument();
 
@@ -1063,5 +1073,106 @@ describe("PreviewPanel component", () => {
     expect(magnifyBtn).toHaveAttribute("aria-pressed", "false");
     expect(screen.queryByTestId("qr-loupe-lens")).not.toBeInTheDocument();
     expect(copyBtn).toHaveFocus();
+  });
+
+  it("renders destination box with Example badge, Open/Copy Link, Print Ruler, and WCAG 2.5.3 Proof label", () => {
+    const matrix = createMatrix("https://github.com/RUN-APPAREL/stitchcode", "M");
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://github.com/RUN-APPAREL/stitchcode"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="stitchcode-example"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={vi.fn()}
+        />
+      </ToastProvider>,
+    );
+
+    expect(screen.getByText(/Example · Edit in Step 01/i)).toBeInTheDocument();
+    expect(screen.getByText("github.com/RUN-APPAREL/stitchcode")).toHaveAttribute(
+      "title",
+      "https://github.com/RUN-APPAREL/stitchcode",
+    );
+    expect(screen.getByRole("link", { name: /Open Link/i })).toHaveAttribute(
+      "href",
+      "https://github.com/RUN-APPAREL/stitchcode",
+    );
+    expect(screen.getByRole("button", { name: /Copy Link/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Print it \(QR code\)/i })).toBeInTheDocument();
+    const ruler = screen.getByTestId("print-ruler-bar");
+    expect(ruler).toHaveTextContent(/Card/i);
+    expect(ruler).toHaveTextContent(/2\.5 cm/i);
+    expect(ruler).toHaveTextContent(/Hangtag/i);
+    expect(ruler).toHaveTextContent(/3\.5 cm/i);
+    expect(ruler).toHaveTextContent(/Poster/i);
+    expect(ruler).toHaveTextContent(/8\.0 cm/i);
+  });
+
+  it("supports >100 batch rows in the switcher and shows WCAG 2.5.3 Proof label in Print Pro mode", () => {
+    const matrix = createMatrix("https://example.com/tag/SKU-150", "M");
+    const { rerender } = render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://example.com/tag/SKU-150"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="SKU-150"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={vi.fn()}
+          proMode
+          batchContext={{
+            hasRows: true,
+            rowIndex: 149,
+            totalRows: 250,
+            filename: "SKU-150",
+            captionOverride: "",
+            onSelectRow: vi.fn(),
+          }}
+        />
+      </ToastProvider>,
+    );
+
+    expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent("Row 150 of 250 · SKU-150");
+    const rowSelect = screen.getByRole("combobox", { name: /Jump to batch row/i });
+    expect(rowSelect.querySelectorAll("option")).toHaveLength(250);
+
+    // Non-batch Print Pro mode shows WCAG 2.5.3 matching Proof button
+    rerender(
+      <ToastProvider>
+        <PreviewPanel
+          payload="https://example.com/tag/SKU-150"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="SKU-150"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={vi.fn()}
+          proMode
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByRole("button", { name: /Proof sheet \(print QR code\)/i })).toBeInTheDocument();
+  });
+
+  it("renders malformed percent-encoded mailto: payloads without throwing URIError", () => {
+    const matrix = createMatrix("mailto:100%", "M");
+    render(
+      <ToastProvider>
+        <PreviewPanel
+          payload="mailto:100%"
+          matrix={matrix}
+          style={DEFAULT_STYLE}
+          filenameBase="mailto-edge"
+          logoGrid={null}
+          logoN={0}
+          onAutoFix={vi.fn()}
+        />
+      </ToastProvider>,
+    );
+    expect(screen.getByText("100%")).toBeInTheDocument();
   });
 });

@@ -854,7 +854,11 @@ describe("qr.ts", () => {
               ...logo.patch,
             };
             const total = matrix.size + opts.margin * 2;
-            const s = px / total;
+            const useIntegerGrid =
+              opts.dotStyle === "square" && (opts.dotGain ?? 0) === 0 && px >= total * 2;
+            const s = useIntegerGrid ? Math.floor(px / total) : px / total;
+            const ox = useIntegerGrid ? Math.floor((px - total * s) / 2) : 0;
+            const oy = useIntegerGrid ? Math.floor((px - total * s) / 2) : 0;
 
             const svg = renderSVG(matrix, opts, px);
             const svgOps = parseSvgOps(svg);
@@ -870,38 +874,49 @@ describe("qr.ts", () => {
               expect(cv.fill).toBe(sv.fill);
 
               if (sv.kind === "circle" && cv.kind === "circle") {
-                expect(cv.cx / s).toBeCloseTo(sv.cx, 2);
-                expect(cv.cy / s).toBeCloseTo(sv.cy, 2);
+                expect((cv.cx - ox) / s).toBeCloseTo(sv.cx, 2);
+                expect((cv.cy - oy) / s).toBeCloseTo(sv.cy, 2);
                 expect(cv.r / s).toBeCloseTo(sv.r, 2);
               } else if (sv.kind === "roundRect" && cv.kind === "roundRect") {
-                expect(cv.x / s).toBeCloseTo(sv.x, 2);
-                expect(cv.y / s).toBeCloseTo(sv.y, 2);
+                expect((cv.x - ox) / s).toBeCloseTo(sv.x, 2);
+                expect((cv.y - oy) / s).toBeCloseTo(sv.y, 2);
                 expect(cv.w / s).toBeCloseTo(sv.w, 2);
                 expect(cv.h / s).toBeCloseTo(sv.h, 2);
                 expect(cv.rx / s).toBeCloseTo(sv.rx, 2);
               } else if (sv.kind === "rect" && cv.kind === "rect") {
-                expect(cv.x / s).toBeCloseTo(sv.x, 2);
-                expect(cv.y / s).toBeCloseTo(sv.y, 2);
-
                 if (idx === 0) {
                   // Stage 1: background fill — exact canvas px, no seam overlap
                   expect(sv.w).toBe(total);
                   expect(sv.h).toBe(total);
+                  expect(cv.x).toBe(0);
+                  expect(cv.y).toBe(0);
                   expect(cv.w).toBeCloseTo(px, 4);
                   expect(cv.h).toBeCloseTo(px, 4);
+                } else if (useIntegerGrid) {
+                  // Integer-snapped crisp pixel grid — exact whole pixels, zero anti-aliasing blur
+                  expect(Number.isInteger(cv.x)).toBe(true);
+                  expect(Number.isInteger(cv.y)).toBe(true);
+                  expect(Number.isInteger(cv.w)).toBe(true);
+                  expect(Number.isInteger(cv.h)).toBe(true);
+                  expect((cv.x - ox) / s).toBeCloseTo(sv.x, 1);
+                  expect((cv.y - oy) / s).toBeCloseTo(sv.y, 1);
                 } else if (sv.h < 0.5) {
-                  // Stitch pass 1 halftone span: SVG adds 0.02 module overlap, Canvas adds 0.5px
+                  expect(cv.x / s).toBeCloseTo(sv.x, 2);
+                  expect(cv.y / s).toBeCloseTo(sv.y, 2);
                   const expectedModule = 1 / Math.max(1, Math.round(opts.logoRes));
                   expect(sv.h).toBeCloseTo(expectedModule + 0.02, 2);
                   expect(cv.w).toBeCloseTo((sv.w - 0.02) * s + 0.5, 1);
                   expect(cv.h).toBeCloseTo(expectedModule * s + 0.5, 4);
                 } else if (sv.h < 0.9) {
-                  // Stitch pass 2 square lattice dot (0.62×0.62): no seam overlap in either backend
+                  expect(cv.x / s).toBeCloseTo(sv.x, 2);
+                  expect(cv.y / s).toBeCloseTo(sv.y, 2);
                   expect(sv.w).toBeCloseTo(0.62, 2);
                   expect(sv.h).toBeCloseTo(0.62, 2);
                   expect(cv.w).toBeCloseTo(0.62 * s, 4);
                   expect(cv.h).toBeCloseTo(0.62 * s, 4);
                 } else if (sv.h > 2) {
+                  expect(cv.x / s).toBeCloseTo(sv.x, 2);
+                  expect(cv.y / s).toBeCloseTo(sv.y, 2);
                   // Hollow even-odd square finder subpaths (7×7, 5×5, 3×3) — no seam overlap
                   expect(cv.w / s).toBeCloseTo(sv.w, 2);
                   expect(cv.h / s).toBeCloseTo(sv.h, 2);
@@ -1504,6 +1519,50 @@ describe("qr.ts", () => {
 
         await renderCanvas(m, opts, 256, { willReadFrequently: true });
         expect(spy).toHaveBeenLastCalledWith("2d", { willReadFrequently: true });
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it("integer-snaps square module sizes and quiet-zone offsets in renderCanvas so exported PNGs have crisp zero-blur edges and >= 4-module quiet zone", async () => {
+      const m = createMatrix("https://github.com/RUN-APPAREL/stitchcode", "M");
+      const opts: QRRenderOptions = { ...baseOpts, bg: "#ffffff", dotStyle: "square", margin: 4 };
+      const rects: Array<[number, number, number, number]> = [];
+      const dummyCtx = {
+        fillStyle: "#000000",
+        fillRect(x: number, y: number, w: number, h: number) {
+          rects.push([x, y, w, h]);
+        },
+        beginPath() {},
+        moveTo() {},
+        arc() {},
+        roundRect(x: number, y: number, w: number, h: number) {
+          rects.push([x, y, w, h]);
+        },
+        fill() {},
+      } as unknown as CanvasRenderingContext2D;
+
+      const spy = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(dummyCtx);
+      try {
+        await renderCanvas(m, opts, 512);
+        // Filter out the full-canvas background fillRect(0, 0, 512, 512)
+        const moduleRects = rects.filter(([x, y, w, h]) => !(x === 0 && y === 0 && w === 512 && h === 512));
+        expect(moduleRects.length).toBeGreaterThan(20);
+        let minX = Infinity;
+        let maxRight = -Infinity;
+        let minW = Infinity;
+        for (const [x, y, w, h] of moduleRects) {
+          expect(Number.isInteger(x)).toBe(true);
+          expect(Number.isInteger(y)).toBe(true);
+          expect(Number.isInteger(w)).toBe(true);
+          expect(Number.isInteger(h)).toBe(true);
+          if (x < minX) minX = x;
+          if (x + w > maxRight) maxRight = x + w;
+          if (w < minW) minW = w;
+        }
+        // Quiet zone on both sides must be >= 4.00 integer module widths
+        expect(minX / minW).toBeGreaterThanOrEqual(4);
+        expect((512 - maxRight) / minW).toBeGreaterThanOrEqual(4);
       } finally {
         spy.mockRestore();
       }

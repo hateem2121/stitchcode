@@ -3,7 +3,9 @@
 /* ------------------------------------------------------------------ */
 
 import type { ECLevel } from "./qr";
-import { SITE_URL } from "./site";
+
+/** Live starter example URL encoded when the studio first opens (distinct from canonical SEO hosting URL). */
+export const DEFAULT_STARTER_URL = "https://github.com/RUN-APPAREL/stitchcode";
 
 export type QRType = "url" | "text" | "wifi" | "vcard" | "email" | "sms" | "phone" | "gs1";
 
@@ -74,7 +76,7 @@ export interface FormState {
 }
 
 export const DEFAULT_FORMS: FormState = {
-  url: SITE_URL,
+  url: DEFAULT_STARTER_URL,
   text: "",
   wifi: { ssid: "", password: "", encryption: "WPA", hidden: false },
   vcard: {
@@ -123,6 +125,38 @@ function vcardEscape(v: string): string {
 
 function vcardUrlEscape(v: string): string {
   return sanitizeText(v).replace(/\r\n|\r|\n/g, "\\n");
+}
+
+const DANGEROUS_URI_SCHEME_RE = /^\s*(?:javascript|vbscript):|^\s*data\s*:\s*(?:text\/html|image\/svg\+xml)/i;
+
+/** Returns true for executable or HTML/SVG script URI schemes that must never be encoded. */
+export function hasDangerousUriScheme(raw: string): boolean {
+  return DANGEROUS_URI_SCHEME_RE.test(raw);
+}
+
+/** Detects internationalized domain names (punycode `xn--`) that could disguise lookalike phishing links. */
+export function detectHomographUrl(raw: string): { asciiHost: string } | null {
+  const normalized = normalizeUrl(raw);
+  if (!normalized) return null;
+  try {
+    const host = new URL(normalized).hostname.toLowerCase();
+    if (host.split(".").some((label) => label.startsWith("xn--"))) {
+      return { asciiHost: host };
+    }
+  } catch {
+    /* ignore unparseable partial URLs */
+  }
+  return null;
+}
+
+/** Non-blocking advisory when a WPA/WPA2/WPA3 Wi-Fi password falls outside the standard 8–63 character length. */
+export function getWifiPasswordWarning(wifi: WifiForm): string | null {
+  if (wifi.encryption !== "WPA" && wifi.encryption !== "SAE") return null;
+  const len = wifi.password.length;
+  if (len === 0) return null;
+  if (len < 8) return "Most Wi-Fi routers require at least 8 characters — double-check your password.";
+  if (len > 63) return "Standard WPA/WPA2/WPA3 passwords are at most 63 characters (unless 64-digit hex).";
+  return null;
 }
 
 export function normalizeUrl(raw: string): string {
@@ -366,7 +400,10 @@ export function buildPayload(type: QRType, f: FormState): string {
       ];
       if (v.org) lines.push(`ORG:${vcardEscape(v.org)}`);
       if (v.title) lines.push(`TITLE:${vcardEscape(v.title)}`);
-      if (v.phone) lines.push(`TEL;TYPE=CELL:${sanitizePhone(v.phone)}`);
+      if (v.phone) {
+        const cleanPhone = sanitizePhone(v.phone);
+        if (/\d/.test(cleanPhone)) lines.push(`TEL;TYPE=CELL:${cleanPhone}`);
+      }
       if (v.email) lines.push(`EMAIL:${vcardEscape(v.email.trim())}`);
       if (v.website) {
         const u = normalizeUrl(v.website);
