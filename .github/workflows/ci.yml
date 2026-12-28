@@ -78,6 +78,7 @@ jobs:
         with:
           name: dist
           path: dist
+          include-hidden-files: true
           retention-days: ${{ github.ref == 'refs/heads/main' && 14 || 1 }}
 
   npm-audit:
