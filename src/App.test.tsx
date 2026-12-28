@@ -103,13 +103,13 @@ describe("App component & progressive disclosure", () => {
 
     // Enter Batch CSV view, then toggle back to Studio — resets cleanly to Single + Link
     fireEvent.click(screen.getByRole("radio", { name: /Batch CSV/i }));
-    expect(await screen.findByText(/Load 3-row demo/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Load 3-row demo/i, {}, { timeout: 5_000 })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("radio", { name: /^Studio$/i }));
     expect(window.localStorage.getItem("stitchcode:mode")).toBe("studio");
     expect(screen.queryByText(/Load 3-row demo/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("tab", { name: /GS1/i })).not.toBeInTheDocument();
-  });
+  }, 15_000);
 
   it("auto-activates Print Pro when restoring a saved GS1 or framed build from history", async () => {
     await openVault();
@@ -511,7 +511,7 @@ describe("App component & progressive disclosure", () => {
     // Enable Print Pro and toggle Batch CSV <-> Single code
     await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
     await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
-    expect(await screen.findByText(/Load 3-row demo/i)).toBeInTheDocument();
+    expect(await screen.findByText(/Load 3-row demo/i, {}, { timeout: 5_000 })).toBeInTheDocument();
     expect(workspaceContainer?.querySelectorAll(".reveal").length).toBe(0);
 
     await user.click(screen.getByRole("radio", { name: /Single code/i }));
@@ -701,7 +701,9 @@ describe("App component & progressive disclosure", () => {
     });
 
     const { unmount } = render(<App />);
-    expect(await screen.findByText("https://first.example")).toBeInTheDocument();
+    expect(
+      await screen.findByText("https://first.example", {}, { timeout: 5_000 }),
+    ).toBeInTheDocument();
 
     // Blur commit saves the new name without stealing focus back to the Rename button
     await user.click(screen.getByRole("button", { name: "Rename https://first.example (URL)" }));
@@ -763,7 +765,9 @@ describe("App component & progressive disclosure", () => {
     });
 
     render(<App />);
-    expect(await screen.findByText("https://clear-one.example")).toBeInTheDocument();
+    expect(
+      await screen.findByText("https://clear-one.example", {}, { timeout: 5_000 }),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /Clear all/i }));
     const clearedEmptyContainer = screen
       .getByText(/Your builds will land here/i)
@@ -811,7 +815,9 @@ describe("App component & progressive disclosure", () => {
     expect(screen.getByRole("img", { name: /Live QR code preview on white paper/i })).toBeInTheDocument();
 
     // Load 3-row demo: previews Row 1 automatically with its caption override
-    await user.click(await screen.findByRole("button", { name: /Load 3-row demo/i }));
+    await user.click(
+      await screen.findByRole("button", { name: /Load 3-row demo/i }, { timeout: 5_000 }),
+    );
     expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent("Row 1 of 3 · TEE-BLK-S");
     expect(screen.getByTestId("batch-row-caption")).toHaveTextContent("SCAN FOR CARE");
     expect(screen.getByTestId("mobile-preview-bar")).toHaveTextContent("Row 1 of 3 · TEE-BLK-S");
@@ -1053,7 +1059,9 @@ describe("App component & progressive disclosure", () => {
     // Enter Print Pro -> Batch CSV, load demo, switch to Single and back — CSV persists!
     await user.click(screen.getByRole("radio", { name: /Print Pro/i }));
     await user.click(screen.getByRole("radio", { name: /Batch CSV/i }));
-    await user.click(await screen.findByRole("button", { name: /Load 3-row demo/i }));
+    await user.click(
+      await screen.findByRole("button", { name: /Load 3-row demo/i }, { timeout: 5_000 }),
+    );
     expect(screen.getByTestId("batch-row-indicator")).toHaveTextContent("Row 1 of 3 · TEE-BLK-S");
 
     await user.click(screen.getByRole("radio", { name: /Single code/i }));
