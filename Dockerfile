@@ -15,7 +15,7 @@ RUN npm run build -- --base=./
 
 # Step 2 — the shop window. nginx-unprivileged runs as UID 101 and listens
 # on 8080 — no root process anywhere in the final image.
-FROM nginx/nginx-unprivileged:1.31-alpine@sha256:49e1d0154e09907c0042c8ac6c48b760c3f1a36d0859bbe29be7738134d794b8
+FROM nginx/nginx-unprivileged:1.31-alpine@sha256:91ef99031c8597c197829080207d8c44cf057ec0f9bbd3b1bfe5824281b4900c
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=bake /app/dist /usr/share/nginx/html
 EXPOSE 8080
